@@ -53,7 +53,10 @@ const body = (r: Rule | undefined): Rule | undefined => r?.patterns?.[0];
 
 function tagged(tag: string, raw: boolean): Rule | undefined {
   return strings.find(
-    (r) => contentScopes(body(r) ?? {}).includes(`meta.embedded.block.${tag}`) && (r.begin ?? "").startsWith("\\br") === raw,
+    (r) =>
+      contentScopes(body(r) ?? {}).includes(`meta.embedded.block.${tag}`) &&
+      !contentScopes(body(r) ?? {}).includes("meta.embedded.html-fragment.bynk") && // #3927: html""" has its own rule
+      (r.begin ?? "").startsWith("\\br") === raw,
   );
 }
 

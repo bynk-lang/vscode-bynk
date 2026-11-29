@@ -1,0 +1,38 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Bynk template placeholders in HTML",
+  "comment": "#3927 (typed HTML), bynk#4717: injected into text.html.basic so a plain .html file that a Bynk `template name: Fields = \"path\"` declaration names shows its `\\(name)` placeholders as holes, scoped like the main grammar's interpolation. The grammar cannot know which .html files are templates, so it colours every `\\(…)` in any HTML file; that is accepted, because the language server's semantic tokens mark only the real placeholders. `\\\\(` (an escaped backslash) is a literal, as in a Bynk string. The placeholder is a single-line match, not a begin/end rule, so an unbalanced `\\(` (a JS regex, say) cannot swallow the lines after it; the selector leaves out embedded JS and CSS and comments.",
+  "scopeName": "text.html.bynk.template",
+  "injectionSelector": "L:text.html.basic - source.js - source.css - comment",
+  "fileTypes": [],
+  "patterns": [
+    {
+      "include": "#placeholder"
+    }
+  ],
+  "repository": {
+    "placeholder": {
+      "patterns": [
+        {
+          "comment": "An escaped backslash is not the start of a placeholder.",
+          "match": "\\\\\\\\"
+        },
+        {
+          "name": "meta.embedded.interpolation.bynk",
+          "match": "(\\\\\\()\\s*([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)\\s*(\\))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.interpolation.begin.bynk"
+            },
+            "2": {
+              "name": "variable.other.bynk"
+            },
+            "3": {
+              "name": "punctuation.section.interpolation.end.bynk"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
