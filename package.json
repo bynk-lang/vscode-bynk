@@ -117,6 +117,13 @@
         "embeddedLanguages": {
           "meta.embedded.block.bynk": "bynk"
         }
+      },
+      {
+        "scopeName": "text.html.bynk.template",
+        "path": "./syntaxes/bynk.template-injection.tmLanguage.json",
+        "injectTo": [
+          "text.html.basic"
+        ]
       }
     ],
     "semanticTokenTypes": [
