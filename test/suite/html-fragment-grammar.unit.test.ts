@@ -24,6 +24,7 @@ interface Rule {
   repository?: Record<string, Rule>;
   injectionSelector?: string;
   scopeName?: string;
+  captures?: Record<string, { name?: string }>;
   beginCaptures?: Record<string, { name?: string }>;
   endCaptures?: Record<string, { name?: string }>;
 }
@@ -32,7 +33,6 @@ const readJson = <T>(rel: string): T => JSON.parse(fs.readFileSync(path.join(ROO
 const grammar = readJson<Rule>("syntaxes/bynk.tmLanguage.json");
 const injection = readJson<Rule>("syntaxes/bynk.template-injection.tmLanguage.json");
 const strings = grammar.repository!["strings"].patterns!;
-const keywords = JSON.stringify(grammar.repository);
 
 const FRAGMENT = "meta.embedded.html-fragment.bynk";
 const oneLine = strings[1];
@@ -42,8 +42,7 @@ describe("typed HTML grammar (#3927)", () => {
   describe("`template` keyword", () => {
     const rule = findKeyword();
     function findKeyword(): Rule {
-      const hit = JSON.parse(keywords, (_k, v) => v) as Record<string, { patterns?: Rule[] }>;
-      for (const entry of Object.values(hit)) {
+      for (const entry of Object.values(grammar.repository as Record<string, { patterns?: Rule[] }>)) {
         const r = entry.patterns?.find((p) => (p.match ?? "").startsWith("\\btemplate\\b"));
         if (r) return r;
       }
@@ -120,17 +119,24 @@ describe("typed HTML grammar (#3927)", () => {
       assert.strictEqual(entry?.path, "./syntaxes/bynk.template-injection.tmLanguage.json");
     });
 
-    it("scopes a placeholder like the main grammar's interpolation", () => {
+    it("scopes a placeholder like the main grammar's interpolation, on one line", () => {
       const holes = injection.repository!["placeholder"].patterns!;
       const hole = holes.find((p) => p.name === "meta.embedded.interpolation.bynk")!;
       const main = grammar.repository!["interpolation"];
       assert.strictEqual(hole.name, main.name);
-      assert.deepStrictEqual(hole.beginCaptures, main.beginCaptures);
-      assert.deepStrictEqual(hole.endCaptures, main.endCaptures);
-      const begin = new RegExp(hole.begin!);
-      assert.ok(begin.test("<h1>\\(title)</h1>"));
+      assert.strictEqual(hole.captures?.["1"]?.name, main.beginCaptures?.["0"]?.name);
+      assert.strictEqual(hole.captures?.["3"]?.name, main.endCaptures?.["0"]?.name);
+      assert.ok(!hole.begin && !hole.end, "a match rule, so an unbalanced `\\(` cannot leak past its line");
+      const re = new RegExp(hole.match!);
+      assert.strictEqual(re.exec("<h1>\\(title)</h1>")?.[2], "title");
+      assert.strictEqual(re.exec("\\( user.name )")?.[2], "user.name");
+      assert.ok(!re.test("/\\((\\d+)/"), "a JS regex group is not a placeholder");
       const escaped = new RegExp(holes[0].match!);
       assert.strictEqual(escaped.exec("\\\\(not)")?.[0], "\\\\", "an escaped backslash comes first");
+    });
+
+    it("leaves embedded JS, CSS and comments alone", () => {
+      for (const s of ["source.js", "source.css", "comment"]) assert.match(injection.injectionSelector ?? "", new RegExp(` - ${s}`));
     });
   });
 });
