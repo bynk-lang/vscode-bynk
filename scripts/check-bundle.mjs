@@ -80,7 +80,7 @@ function checkDesktopBudgets() {
 const WEB_BUDGETS = {
   "web/extension.js": 600 * 1024,
   "web/server.js": 400 * 1024,
-  "web/bynk_wasm_bg.wasm": 20 * 1024 * 1024, // v0.562.0 is ~16 MiB
+  "web/bynk_wasm_bg.wasm": 25 * 1024 * 1024, // v0.884.8 is ~22.5 MiB (v0.562.0 was ~16 MiB)
 };
 
 function checkWeb() {
