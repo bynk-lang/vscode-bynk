@@ -230,7 +230,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
       { location: vscode.ProgressLocation.Notification, title: "Checking the generated suite…", cancellable: true },
       (_p, token) => checkSuitesInCopy(root.fsPath, jobs.map((j) => ({ relative: path.relative(root.fsPath, j.target.fsPath), text: j.text })), token),
     );
-    console.log('[promote-debug] verdict', verdict.kind);
+    console.log('[promote-debug] verdict', verdict.kind, JSON.stringify(verdict).slice(0, 1500), jobs.map((j) => j.text).join('\n---\n'));
     if (verdict.kind !== "ok") {
       deps.output.appendLine(`── promote ${notebookName} (${label}) ──`);
       for (const j of jobs) deps.output.appendLine(`// ${vscode.workspace.asRelativePath(j.target, false)}\n${j.text}`);
