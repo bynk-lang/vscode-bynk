@@ -553,10 +553,39 @@ export interface EvalDiagnostic {
   file?: string;
 }
 
+/** One `expect` as a newer `bynk eval` reports it (the `expectations` array of
+ *  the result): every `expect` is run, so there is no stopping at the first
+ *  failure. `line` is 1-based, in the snippet. */
+export interface NativeExpectation {
+  line: number;
+  text: string;
+  passed: boolean;
+  expected?: string;
+  actual?: string;
+}
+
 export type EvalResult =
-  | { kind: "value"; value: unknown; type: string; diagnostics: EvalDiagnostic[] }
+  | { kind: "value"; value: unknown; type: string; diagnostics: EvalDiagnostic[]; expectations?: NativeExpectation[] }
   | { kind: "diagnostics"; diagnostics: EvalDiagnostic[] }
   | { kind: "error"; errorKind: "runtime" | "timeout" | "setup" | "unreadable"; message: string; diagnostics: EvalDiagnostic[] };
+
+function nativeExpectationsOf(raw: unknown): NativeExpectation[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: NativeExpectation[] = [];
+  for (const x of raw) {
+    if (x === null || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    if (typeof o.line !== "number" || typeof o.passed !== "boolean") continue;
+    out.push({
+      line: o.line,
+      text: typeof o.text === "string" ? o.text : "",
+      passed: o.passed,
+      expected: typeof o.expected === "string" ? o.expected : undefined,
+      actual: typeof o.actual === "string" ? o.actual : undefined,
+    });
+  }
+  return out;
+}
 
 function diagnosticsOf(raw: unknown): EvalDiagnostic[] {
   if (!Array.isArray(raw)) return [];
@@ -598,9 +627,10 @@ export function decodeEval(stdout: string, stderr: string, code: number | null):
     const k = e.kind === "timeout" ? "timeout" : e.kind === "setup" ? "setup" : "runtime";
     return { kind: "error", errorKind: k, message: typeof e.message === "string" ? e.message : "The evaluation failed.", diagnostics };
   }
-  if ("value" in o && o.value !== null && typeof o.type === "string") return { kind: "value", value: o.value, type: o.type, diagnostics };
+  const expectations = nativeExpectationsOf(o.expectations);
+  if ("value" in o && o.value !== null && typeof o.type === "string") return { kind: "value", value: o.value, type: o.type, diagnostics, ...(expectations ? { expectations } : {}) };
   // A `null` value with a type is the unit value.
-  if ("value" in o && typeof o.type === "string") return { kind: "value", value: null, type: o.type, diagnostics };
+  if ("value" in o && typeof o.type === "string") return { kind: "value", value: null, type: o.type, diagnostics, ...(expectations ? { expectations } : {}) };
   return { kind: "diagnostics", diagnostics };
 }
 
@@ -714,6 +744,20 @@ export interface ExpectOutcome {
   detail?: string;
 }
 
+/** The outcomes a newer `bynk eval` reported, matched to the cell's `expect`s by
+ *  the line each is on (through the snippet's origins) and its text. One the
+ *  report does not mention ran with the rest of a completed run: it passed. */
+export function nativeOutcomes(expects: readonly Expectation[], native: readonly NativeExpectation[], origins: readonly Origin[]): ExpectOutcome[] {
+  const used = new Set<NativeExpectation>();
+  return expects.map<ExpectOutcome>((x) => {
+    const n = native.find((m) => !used.has(m) && origins[m.line - 1]?.line === x.line && squash(withoutComments(m.text)) === squash(withoutComments(x.text)));
+    if (n) used.add(n);
+    if (!n || n.passed) return { expectation: x, status: "passed" };
+    const detail = [n.expected !== undefined ? `expected: ${n.expected}` : "", n.actual !== undefined ? `actual:   ${n.actual}` : ""].filter(Boolean).join("\n");
+    return { expectation: x, status: "failed", ...(detail ? { detail } : {}) };
+  });
+}
+
 /** Run a cell until every expectation has an outcome. `attempt` runs the cell
  *  with the expectations it is given blanked out and answers the run (its
  *  `result` is what `bynk eval` returned) or `"cancelled"`. The run that
@@ -723,7 +767,7 @@ export interface ExpectOutcome {
  *  An expectation before the one that failed passed in that run. When the last
  *  run completed, all the rest passed; when it did not (a cell that does not
  *  check, an error of its own), those not yet known are `not-run`. */
-export async function runWithExpectations<R extends { result: EvalResult }>(
+export async function runWithExpectations<R extends { result: EvalResult; snippet?: { origins: readonly Origin[] } }>(
   expects: readonly Expectation[],
   attempt: (blank: readonly Expectation[]) => Promise<R | "cancelled">,
 ): Promise<{ last: R; outcomes: ExpectOutcome[]; runs: number } | "cancelled"> {
@@ -735,6 +779,10 @@ export async function runWithExpectations<R extends { result: EvalResult }>(
     const r = await attempt([...failed.keys()]);
     if (r === "cancelled") return "cancelled";
     const res = r.result;
+    // A newer `bynk eval` runs every `expect` and says which failed: no re-runs.
+    if (res.kind === "value" && res.expectations && r.snippet) {
+      return { last: r, outcomes: nativeOutcomes(expects, res.expectations, r.snippet.origins), runs: round + 1 };
+    }
     const failure = res.kind === "error" && res.errorKind === "runtime" ? decodeExpectFailure(res.message) : undefined;
     const e = failure ? matchFailure(failure, expects.filter((x) => !failed.has(x)), after) : undefined;
     if (failure && e && round < expects.length) {
