@@ -76,6 +76,10 @@ describe("promote: names and narrative (#210)", () => {
 });
 
 describe("promote: a cell as a case (#210)", () => {
+  it("offers a queue verdict a newer `bynk eval` shows as a variant to match, not a record to read", () => {
+    const p = plan([code("outbox.message(job)", { kind: "value", value: { variant: "Ack" }, type: "QueueResult" })], 0);
+    assert.deepStrictEqual(p.offers.map((o) => o.line), ["expect result is Ack"]);
+  });
   it("carries an expression's value as an offer, bound to `result` only when one is ticked", () => {
     const cells = [code("discount(2000, 25)", { kind: "value", value: 1500, type: "Int" })];
     const p = plan(cells, 0);

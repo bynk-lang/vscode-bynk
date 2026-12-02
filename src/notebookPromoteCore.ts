@@ -288,6 +288,12 @@ function offersFor(kind: "expression" | "handler" | "refined", output: CellOutpu
         raw.left.push(...inner.left);
       }
     }
+  } else if (output?.kind === "value" && kind !== "refined" && output.type === "QueueResult") {
+    // A newer `bynk eval` shows the verdict, as `{ variant: "Ack" }`: a variant to match, not a record to read.
+    const name = (output.value as { variant?: unknown } | null)?.variant;
+    const v = QUEUE_RESULT_VARIANTS.find((x) => x.name === name);
+    if (v) raw.offers.push({ label: `${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, line: `expect ${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, scope: "top" });
+    else raw.left.push("the queue verdict is not one the notebook can assert");
   } else if (output?.kind === "value" && kind !== "refined") {
     // A call of another kind (#213) is bound by the case already: its checks are on that binding.
     const found = valueOffers(output.value, output.type, names.result, "top", undefined, !names.bound);
