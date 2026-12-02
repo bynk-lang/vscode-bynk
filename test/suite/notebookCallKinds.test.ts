@@ -163,11 +163,11 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     const cells = doc.getCells();
     await waitFor(() => [2, 4].every((i) => cells[i].outputs.length > 0), (v): v is true => v === true, "the cells' outputs", 150_000);
 
-    // A schedule's `Result[(), String]` is shown as a value; a `QueueResult` says there is none.
+    // A schedule's `Result[(), String]` is shown as a value; a `QueueResult` is shown as its variant (older servers had no wire shape for it).
     assert.strictEqual(cells[2].executionSummary?.success, true, textOf(cells[2]));
     assert.match(textOf(cells[2]), /Err\("bad hour"\)\s*: Result\[\(\), String\]/);
     assert.strictEqual(cells[4].executionSummary?.success, true, textOf(cells[4]));
-    assert.match(textOf(cells[4]), /The call ran\. Its value, of type `QueueResult`, has no wire shape.*no value to show/);
+    assert.match(textOf(cells[4]), /\{ variant: "Ack" \}\s*: QueueResult/);
 
     const target = await waitFor(
       () => vscode.commands.executeCommand<vscode.Uri | undefined>("bynk.notebook.promoteNotebook", { notebook: doc }),
