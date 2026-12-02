@@ -565,7 +565,7 @@ function diagnosticsOf(raw: unknown): EvalDiagnostic[] {
     if (d === null || typeof d !== "object") continue;
     const o = d as Record<string, unknown>;
     if (typeof o.message !== "string") continue;
-    const severity = o.severity === "warning" ? "warning" : o.severity === "info" ? "info" : "error";
+    const severity = o.severity === "warning" ? "warning" : o.severity === "info" || o.severity === "hint" ? "info" : "error";
     out.push({
       line: typeof o.line === "number" ? o.line : 1,
       col: typeof o.col === "number" ? o.col : 1,
