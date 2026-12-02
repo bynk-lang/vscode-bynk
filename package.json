@@ -2163,7 +2163,7 @@
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
     "@types/mocha": "^10.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/vscode": "^1.145.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/test-web": "^0.0.81",
