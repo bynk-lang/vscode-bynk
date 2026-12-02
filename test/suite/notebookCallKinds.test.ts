@@ -27,13 +27,13 @@ service sweeper from cron {
   on schedule("*/5 * * * *") () -> Effect[Result[(), String]] {
     Ok(())
   }
-  on schedule("0 * * * *") (at: Int) -> Effect[Result[(), String]] {
+  on schedule("0 * * * *") (at: Instant) -> Effect[Result[(), String]] {
     Err("bad hour")
   }
 }
 
 service outbox from queue("outbound-email") {
-  on message(message: EmailJob) -> Effect[QueueResult] {
+  on message(message: EmailJob) -> Effect[QueueResult] by Producer {
     Ack
   }
 }

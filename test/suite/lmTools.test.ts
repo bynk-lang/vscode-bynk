@@ -97,7 +97,7 @@ describe("Bynk language-model tools (#2463)", () => {
     const text = await invokeUntil("bynk_explain_diagnostic", { code: "bynk.resolve.unknown_type" }, (t) =>
       t.startsWith("# `bynk.resolve.unknown_type`"),
     );
-    assert.ok(text.includes("Book: https://bynk-lang.org/book/reference/types/"), text);
+    assert.ok(text.includes("Book: https://bynk-lang.org/d/bynk.resolve.unknown_type"), text);
   });
 
   it("bynk_describe_symbol finds a symbol by name on a line, with its definition", async function () {
