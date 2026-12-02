@@ -149,7 +149,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
     for (const plan of plans) {
       const cellLabel = `cell ${plan.cell + 1}`;
       const ticked = await chooseAssertions(plan, cellLabel);
-      if (!ticked) return undefined;
+      if (!ticked) { console.log('[promote-debug] no ticked'); return undefined; }
       accepted.push(ticked);
       const name = await vscode.window.showInputBox({
         title: `Promote ${cellLabel}: the case's name`,
@@ -158,7 +158,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
         ignoreFocusOut: true,
         validateInput: (v) => (v.trim() === "" ? "A case needs a name." : /[\u0000-\u001f]/.test(v) ? "A name can't hold a control character." : taken.has(v) ? "A case of that name is already in the suite." : undefined),
       });
-      if (name === undefined) return undefined;
+      if (name === undefined) { console.log('[promote-debug] no name'); return undefined; }
       taken.add(name);
       names.push(name);
     }
@@ -199,6 +199,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
         units = u ? [u] : [];
       }
     }
+    console.log('[promote-debug] units', JSON.stringify(units));
     if (units.length === 0) return undefined;
     const bad = units.find((u) => !isUnitName(u));
     if (bad) return fail(`\`${bad}\` is not a unit name.`);
@@ -210,7 +211,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
     const left: string[] = [];
     for (const unit of units) {
       const job = await prepare(cells, unit, cellIndex, root, notebookName);
-      if (job === undefined) return undefined;
+      if (job === undefined) { console.log('[promote-debug] prepare undefined'); return undefined; }
       if (typeof job === "string") {
         // One unit with nothing to write doesn't stop the others; it is listed in the summary.
         if (cellIndex === undefined && units.length > 1) {
@@ -229,6 +230,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
       { location: vscode.ProgressLocation.Notification, title: "Checking the generated suite…", cancellable: true },
       (_p, token) => checkSuitesInCopy(root.fsPath, jobs.map((j) => ({ relative: path.relative(root.fsPath, j.target.fsPath), text: j.text })), token),
     );
+    console.log('[promote-debug] verdict', verdict.kind);
     if (verdict.kind !== "ok") {
       deps.output.appendLine(`── promote ${notebookName} (${label}) ──`);
       for (const j of jobs) deps.output.appendLine(`// ${vscode.workspace.asRelativePath(j.target, false)}\n${j.text}`);
@@ -259,6 +261,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
       for (const j of jobs) await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "bynk", content: j.text }), { preview: false });
       return undefined;
     }
+    console.log('[promote-debug] pick', String(pick));
     if (pick !== WRITE) return undefined;
 
     // Every buffer is checked as it was read before the first write.
