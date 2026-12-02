@@ -169,7 +169,7 @@ describe("Bynk notebooks (#151)", () => {
     // A refined-type cell: one table, every candidate through the real constructor;
     // the candidate that doesn't check is set aside with a diagnostic on its line.
     const table = text(cells[5])[0];
-    assert.ok(table.startsWith("Percent: 2 of 5 accepted"), table);
+    assert.ok(table.startsWith("Percent: 2 of 5 accepted"), `${table}\n${JSON.stringify(vscode.languages.getDiagnostics(cells[5].document.uri).map((d) => [d.range.start.line, d.severity, d.message]))}`);
     assert.match(table, /^50\s+accepted$/m);
     assert.match(table, /^150\s+refused\s+must be in range \[0, 100\]$/m);
     assert.match(table, /^-1\s+refused\s+must be in range \[0, 100\]$/m);

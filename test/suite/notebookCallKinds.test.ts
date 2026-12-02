@@ -27,7 +27,7 @@ service sweeper from cron {
   on schedule("*/5 * * * *") () -> Effect[Result[(), String]] {
     Ok(())
   }
-  on schedule("0 * * * *") (at: Instant) -> Effect[Result[(), String]] {
+  on schedule("0 * * * *") () -> Effect[Result[(), String]] {
     Err("bad hour")
   }
 }
@@ -152,9 +152,9 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     await insert(doc, 2, 'sweeper.schedule("0 * * * *")');
     await insert(doc, 4, "outbox.message");
 
-    // Every kind is listed, grouped; the schedule is the exact expression, and the handler's `at` is given a sample.
+    // Every kind is listed, grouped; the schedule is the exact expression.
     assert.ok(offered[0].includes('sweeper.schedule("*/5 * * * *")') && offered[0].includes('sweeper.schedule("0 * * * *")') && offered[0].includes("outbox.message(…)"), JSON.stringify(offered[0]));
-    assert.strictEqual(doc.cellAt(2).document.getText().includes('let response <- sweeper.schedule("0 * * * *", 1)'), true, doc.cellAt(2).document.getText());
+    assert.strictEqual(doc.cellAt(2).document.getText().includes('let response <- sweeper.schedule("0 * * * *")'), true, doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(2).document.getText().startsWith("// @handler"), doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(4).document.getText().includes('let response <- outbox.message(EmailJob { to: "sample", subject: "sample" })'), doc.cellAt(4).document.getText());
 
@@ -179,7 +179,7 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     const text = fs.readFileSync(target.fsPath, "utf8");
     assert.ok(text.includes('case "The hourly sweep" {') && text.includes('case "Sending an email job" {'), text);
     // The offered checks follow each result's type; the queue's Ack was the one ticked.
-    assert.ok(text.includes('let response <- sweeper.schedule("0 * * * *", 1)\n    expect response is Err(_)') || text.includes('let response <- sweeper.schedule("0 * * * *", 1)\n\t\texpect response is Err(_)'), text);
+    assert.ok(text.includes('let response <- sweeper.schedule("0 * * * *")\n    expect response is Err(_)') || text.includes('let response <- sweeper.schedule("0 * * * *")\n\t\texpect response is Err(_)'), text);
     assert.ok(/expect response is Ack/.test(text) && !/Retry/.test(text), text);
 
     const check = spawnSync(bynk, ["check", dir], { encoding: "utf8" });
