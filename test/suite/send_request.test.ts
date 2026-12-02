@@ -135,10 +135,10 @@ describe("Bynk: Send Request (#67)", () => {
     // server): take the baseline once the count has stopped moving, so only the dev server's effect is counted.
     const state = () => vscode.commands.executeCommand<{ refreshes: number }>("bynk._liveViewState", "bynkSendRequest");
     let before = await state();
-    for (let i = 0; i < 10; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
+    for (let quiet = 0, i = 0; quiet < 8 && i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500));
       const now = await state();
-      if (now.refreshes === before.refreshes) break;
+      quiet = now.refreshes === before.refreshes ? quiet + 1 : 0;
       before = now;
     }
     await vscode.commands.executeCommand("bynk.startDevServer");
