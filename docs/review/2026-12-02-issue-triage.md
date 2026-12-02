@@ -72,7 +72,7 @@ should confirm against the compiler's changelog when writing the fix.
 | `bynk.cron.bad_params`: an `on schedule` parameter must be `Instant` or `CronSchedule`, got `Int` | integration, "Insert Handler Call for a cron and a queue handler (#213)" | `test/suite/notebookCallKinds.test.ts:30` declares `on schedule("0 * * * *") (at: Int)` |
 | `bynk.actor.missing_by_on_queue`: an `on message` handler must declare its actor with a `by` clause | same test | the `on message(message: EmailJob)` handler at `test/suite/notebookCallKinds.test.ts:36` has no `by` |
 | `bynk.actor.missing_by_on_call` (three times, on the KV unit) | web build, "analyses for cloudflare, as bynk-lsp does" (`test/web/suite/web.test.ts:98`) | the web fixture's KV unit has `on call` handlers with no `by` clause |
-| Explain links are now `https://bynk-lang.org/d/<code>` | integration, "Bynk explain (#2098)" and "bynk_explain_diagnostic returns the toolchain's explanation and Book link (#2463)" | `test/suite/explain.test.ts:72` and `test/suite/lmTools.test.ts:100` expect `…/book/reference/types/` (the fake `bynk` at `test/fixtures/fake-bynk/bynk:40` has the same old link, for the tests that use it) |
+| Explain links are now `https://bynk-lang.org/d/<code>` | integration, "Bynk explain (#2098)" and "bynk_explain_diagnostic returns the toolchain's explanation and Book link (#2463)" | `test/suite/explain.test.ts:72` and `test/suite/lmTools.test.ts:100` expect `…/book/reference/types/` (these run against the real toolchain; the fake `bynk`'s Book-search link at `test/fixtures/fake-bynk/bynk:40` is a different URL and is unaffected) |
 | `bynk eval` now prints a refined-type `Err` as a multi-line, key-sorted record (`Err({\n  field: "Percent", … rule: { hi: {tag: "IntBound", …} … }`) | integration, "Bynk notebooks (#151) runs the cells with bynk eval…" | `test/suite/notebook.test.ts:158` asserts the output `startsWith('Err({ field: "Percent"')` |
 | `test/fixtures/doctor.golden.json` differs from the compiler's golden `doctor` output | `npm run check:contract` | the fixture was last refreshed in #174 (`158c843`), and the contract's `goldens` has since moved |
 
@@ -86,8 +86,9 @@ should confirm against the compiler's changelog when writing the fix.
   [Run 46733148856](https://github.com/bynk-lang/vscode-bynk/actions/runs/46733148856)
   fails earlier, at **"Contract check against main"**: the doctor golden
   differs. Because that step precedes the integration step, **the integration
-  tests did not run**. Every red run since 22 November may be hiding further
-  integration failures. The ten runs on #238 are 22 November and each night
+  tests did not run**. Every nightly since the first one whose contract step
+  failed (somewhere between 22 November and 1 December; I did not check each)
+  may be hiding further integration failures. The ten runs on #238 are 22 November and each night
   from the 23rd to 1 December (comments on #238, linked there).
 - **#239 (pin v0.655.0), CI run
   [46493540611](https://github.com/bynk-lang/vscode-bynk/actions/runs/46493540611).**
@@ -145,20 +146,20 @@ pin and the nightly compat run catches the next drift.
 - Give the cron handler an `Instant` or `CronSchedule` parameter, and add `by`
   clauses where the compiler now requires them (the queue `on message`
   handler, the web KV unit's `on call` handlers).
-- Expect the new explain link (and update the fake `bynk`'s canned text only
-  where a test needs it to mirror the real one).
+- Expect the new explain link in the two assertions. The fake `bynk`'s
+  Book-search answer is a different URL and needs no change.
 - Relax the notebook assertion to the value, not its layout (or match the
   multi-line form).
 - Refresh `test/fixtures/doctor.golden.json` **from the contract's `goldens`**,
   as the check says, and read whatever consumes the doctor output for a new
   shape.
 - Run the compat workflow's two checks so a contract failure no longer masks
-  the integration run (`if: !cancelled()` on the integration step, or run
+  the integration run (`if: ${{ !cancelled() }}` on the integration step, or run
   them as two jobs). This is a separate small change.
 
 After it merges, #249 needs a re-run (the maintainer's or the coordinator's;
 I take no workflow action). Also confirm the nightly compat run goes green,
-which closes #238 by itself.
+then close #238 by hand: `compat.yml` only opens issues and comments on them.
 
 ## 2. Issues
 
@@ -367,17 +368,18 @@ nothing towards it.
   fixtures, not the compiler. Ten comments are the bot's "Still failing:"
   lines with run links.
 - **Action.** Keep open until the fix PR merges and one nightly run is green;
-  it then closes (the workflow reopens a new issue itself if the next night
-  fails). Suggested comment for the coordinator to post once the maintainer
+  close it by hand then (`compat.yml` never closes an issue; if the next night
+  fails it comments on #238 while open, or opens a new issue once closed). Suggested comment for the coordinator to post once the maintainer
   agrees: the cause table and the fix list from Section 1, and that the
-  integration step has been masked by the contract check since 1 December.
+  integration step has been masked by the contract check since the first nightly whose contract step
+  failed (between 22 November and 1 December).
 - No design document. Size S–M (one PR).
 
 ### #243 — Test explorer shows `actual` — KEEP
 
 - **Evidence.** No merged PR. `src/testReport.ts:176` builds the failure
   message from `c.message` and `location` only, and `JsonCase` in
-  `src/testPlan.ts:43` has no `actual` field. The compiler change is
+  `src/testPlan.ts:37` (`JsonCase`) has no `actual` field. The compiler change is
   `bynk#3980` (PR `bynk#4228`), which post-dates the issue (24 November) and so, presumably, the
   v0.639.1 pin (unverified).
 - **Dependency.** It needs a pin at or after the release carrying `#4228`
@@ -444,10 +446,11 @@ auto-merge (Open question 2). Lane: coordinator, one sitting.
 - *1a.* One PR "Update tests and fixtures for compiler v0.884.8", `Refs #238`
   (Section 1). Design first: no. Depends on nothing. S–M. One lane.
 - *1b.* Separate small PR: make the compat workflow report both the contract
-  check and the integration run (`if: !cancelled()`). S. May merge in either
+  check and the integration run (`if: ${{ !cancelled() }}`). S. May merge in either
   order, and is independent of 1a.
 - Then, by the maintainer or coordinator: re-run #249's CI; confirm tonight's
-  compat run is green (which lets #238 close). No lane writes this.
+  compat run is green, then close #238 by hand (Batch 0 housekeeping). No lane
+  writes this.
 
 **Batch 2: refresh the blockers (needs #249 merged).**
 - *2a.* Audit of the compiler issues listed in "Limits": which have shipped
