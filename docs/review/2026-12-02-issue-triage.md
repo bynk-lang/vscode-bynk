@@ -525,3 +525,30 @@ platform limits) and the new pin are releasable. Cutting the release
    will be 245 releases ahead. (a) Cut a release once the fix and #249 are
    merged; (b) wait for #243 and the first unblocked features. *Recommendation:
    (a)*, so users get the new pin sooner and the next release is smaller.
+
+## Addendum, 12:30 UTC
+
+Added at the coordinator's request. These facts were checked by the
+coordinator from `bynk-lang/bynk` (which this triage could not read), and are
+not independently verified here. The body above is unchanged.
+
+1. **Compiler blockers.** v0.884.8 was published on 2026-12-02 at 07:08 UTC, so
+   everything closed on or before 1 December is **expected** to be in it. That
+   is an expectation, not verified against a build.
+   - **Closed as completed:**
+     - 30 November: `#3773`, `#3784`, `#3785`, `#3786`, `#3788`, `#3791`,
+       `#3794`, `#3804`.
+     - 26 November: `#3787`, `#3793`.
+     - 27 November: `#3803`.
+     - 1 December: `#3790`, `#3792`.
+     - `#3980`, via PR `#4228` (merged 24 November).
+   - **Closed as not planned:** `#3805` (`cpu_ms`).
+   - **Still open:** `#3789` (gradual deployments) and `#3806` (`List` / `Map`
+     length refinements).
+
+   So once #249 merges, everything is unblocked except #222 part 2 and the #225
+   length-refinement item, and Batch 2a's audit is done.
+2. **Batch 1a** is being done by the maintainer directly on #249 (six commits
+   on the PR branch). The remaining notebook work is tracked in #251, with
+   draft PR #252. #239 was closed by the maintainer.
+3. **#248 is merged**, as recorded above.
