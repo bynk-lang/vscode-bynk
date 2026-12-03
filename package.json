@@ -16,6 +16,11 @@
   "engines": {
     "vscode": "^1.145.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
   "categories": [
     "Programming Languages",
     "Linters",
@@ -2152,7 +2157,7 @@
     "build:web": "node scripts/build-web.mjs",
     "check": "tsc -p . --noEmit",
     "check:contract": "node scripts/check-contract.mjs",
-    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
+    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "npm run build && npx @vscode/vsce package",
     "compile-tests": "tsc -p tsconfig.test.json",

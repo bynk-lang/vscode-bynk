@@ -22,6 +22,8 @@ version).
 
 ### Changed
 
+- The extension now declares `capabilities.untrustedWorkspaces.supported: false` in its manifest (#261). Behaviour is unchanged: VS Code already treated an undeclared extension this way and keeps it disabled in Restricted Mode until you trust the workspace; the declaration is now explicit and tested.
+
 - The sequence diagram labels each call and reply by its arguments' parameter names where an argument is long: `Raw(body, contentType)` instead of the whole expression, with simple arguments (`order.id`, literals) kept as written and `…` where a name is unknown or already written (a record field). The source text is in the tooltip and the accessible name, and **Show full labels** in the toolbar switches the diagram, and **Copy as Mermaid**, back to it (needs `bynk-lsp` v0.884.8 or later; an older server's labels are drawn as before) (#208).
 
 ### Fixed
