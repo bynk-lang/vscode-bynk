@@ -74,13 +74,13 @@ What the run does, which matters for refresh, trust and speed (section 5):
 
 ### 2.3 Older CLIs: require the fields
 
-The minimum is **v0.434.0**, but `bynk-lsp` and the `bynk` CLI are different binaries: the plan is the **CLI's**. The extension provisions both at the pinned release. **Decided (3 December 2026):** there are no known users on a custom `bynk.path` with an older CLI, so there are **no derived fallbacks** (no `bynk.toml`, ledger or `bynk/wireContract` stand-ins). The diagram requires the fields, and says which `bynk` is needed when they are missing.
+The minimum is **v0.434.0**, but `bynk-lsp` and the `bynk` CLI are different binaries: the plan is the **CLI's**. The extension provisions both at the pinned release. **Decided (3 December 2026):** there are no known users on a custom `bynk.bynkPath` with an older CLI, so there are **no derived fallbacks** (no `bynk.toml`, ledger or `bynk/wireContract` stand-ins). The diagram requires the fields, and says which `bynk` is needed when they are missing.
 
 **Detect by field, not by version.** The first release carrying #3786 and #3792 is **unverified** (the clone is shallow and the tag list is not reachable here); slice 1 reads the compiler's changelog and puts that version in the message. The parser records `capabilities = { members, triggers, queueRoles, size }` from the *presence of the keys*, and the renderer degrades per capability:
 
 | Missing | Behaviour |
 |---|---|
-| `contexts[].contexts`, or `triggers` | The diagram is not drawn. A message says "Show Deployment Diagram needs bynk v… or later (the plan reports each Worker's contexts and triggers); this is `<version>`", with the way to update (the extension's own provisioning, or the `bynk.path` setting). Nothing partial is shown, because a Worker without its contexts is the misleading picture G1 forbids. |
+| `contexts[].contexts`, or `triggers` | The diagram is not drawn. A message says "Show Deployment Diagram needs bynk v… or later (the plan reports each Worker's contexts and triggers); this is `<version>`", with the way to update (the extension's own provisioning, or the `bynk.bynkPath` setting). Nothing partial is shown, because a Worker without its contexts is the misleading picture G1 forbids. |
 | `queues[].role` | Queues are drawn as bindings, with no producer or consumer arrows (no arrow rather than a guess). Required together with the two above in practice, since all arrived in #3786. |
 | `size` | No size badge; the tooltip says "needs bynk v… or later, and an installed Wrangler". Sizes are also absent when Wrangler cannot bundle, so this is not an error. |
 | everything (a CLI that does not run `deploy --dry-run --format json`) | The same message. |
@@ -117,14 +117,14 @@ These are **overlays on the same Worker nodes**, keyed by *deployed Worker name*
 
 - **#223 error count facet**: `errors?: { count: number; windowSeconds: number; lastSeenMs: number }` on a Worker, drawn as a badge ("⚠ 14"). Click opens the Production Errors tree filtered to that Worker (a command, not a diagram feature). In memory only; the diagram holds no event.
 - **#224** adds nothing to the diagram beyond an optional "traced at 10 %" label from the plan's `trace_sample` (verified present). The trace picker lives on the sequence and timing diagrams.
-- **Extension point.** `OverlayProvider`: `(env: string) => Map<workerName, Facet>` plus an `onDidChange` event. The diagram merges providers' facets into nodes and redraws. #223's store, #226's size store and #222's version fetch each implement it. Overlays update in place (`postMessage({type:"update"})`, as `LivePanel` already does) and never re-run the plan.
+- **Extension point.** `OverlayProvider`: `(env: string) => Map<workerName, Facet>` plus an `onDidChange` event. The diagram merges providers' facets into nodes and redraws. #223's error store and #222's version fetch each implement it. #226's size is **not** an overlay: it arrives with the plan (3.2), so the model builder fills it as plan data and it changes only when the plan is re-run. Overlays update in place (`postMessage({type:"update"})`, as `LivePanel` already does) and never re-run the plan.
 
 ### 3.4 Extension points, summarised
 
 | Point | Defined by | Used by |
 |---|---|---|
 | Node `facets` (typed, optional, keyed) | `deploymentModel` (section 4) | size, versions, errors, drift |
-| `OverlayProvider` | section 3.3 | #222, #223, #226 |
+| `OverlayProvider` | section 3.3 | #222, #223 (size is plan data) |
 | Action allow-list | section 5.3 | revert, later promote |
 | Legend entries | one per facet | each issue adds its own line |
 | `capabilities` flags | section 2.3 | any later field from the compiler |
@@ -208,7 +208,7 @@ The plan is **expensive and not read-only** (builds, runs Wrangler, writes `bynk
 ### 4.6 Export
 
 - **Copy as Mermaid.** A pure `deploymentMermaid(model)`: `flowchart LR`, a `subgraph` per Worker (contexts as nodes, bindings as a small stadium node each), service edges `-->`, queue edges `-.->|queue|`. No secret *values* exist to leak; secret names appear as nodes only if the "show secrets" toggle is on, which is **off in the Mermaid copy by default** (names are low sensitivity, but a pasted diagram travels; open question 10). Escape every label for Mermaid (quotes, brackets, `|`, newlines). Same `copyText` message as the other diagrams.
-- **SVG and PNG.** Reuse `diagram/export.ts` (`exportSvg`, theme variables resolved, stylesheet inlined) and the host's `saveFile`. `exportSvg` hard-codes `class="bynk-diagram bynk-seq"` and the sequence drawing type; if B is chosen the export function takes the class as a parameter (a one-line change, slice 4).
+- **SVG and PNG.** Reuse `diagram/export.ts` (`exportSvg`, theme variables resolved, stylesheet inlined) and the host's `saveFile`. `exportSvg` hard-codes `class="bynk-diagram bynk-seq"` and the sequence drawing type; question 1 chose B, so slice 4 makes `exportSvg` take the class (and the drawing type) as a parameter; it is a required part of that slice, not optional.
 - **Plan JSON** is not exported: it is the CLI's output, one command away.
 
 ### 4.7 The web build (`src/web`)
@@ -257,7 +257,7 @@ A new handler **without** a guard is a review blocker. Each guard is a pure func
 
 - **Nothing runs on open.** The diagram is command-driven. No activation event, watcher or timer starts a plan.
 - **A plan run executes the project's build and, for sizes, Wrangler from the project's `node_modules`** (`detect_in_project`, `bundle_size.rs:81`, which uses only an installed Wrangler). That is running a workspace's code, so the command **requires `vscode.workspace.isTrusted`** and says "trust this workspace first: Show Deployment Diagram compiles and bundles your project" otherwise (the same stance as `edgeCases.ts`/`notebook.ts`). This repository's `package.json` declares **no** `capabilities.untrustedWorkspaces`, so the default (the extension is disabled in Restricted Mode) already covers it; the explicit check is defence in depth and costs one line. I am reporting the absence of the declaration as a `FINDING`.
-- **The ledger-only half** (drift, "deployed") reads `bynk.deploy.lock` and runs the LSP's contract diff; both are things the extension already does on open. Showing the ledger overlay *without* a plan (a "not planned yet" diagram built from groups and the ledger) is possible in an untrusted-capable build and is **open question 12**; it is cheap, and it makes the first paint instant.
+- **The ledger-only half** (drift, "deployed") reads `bynk.deploy.lock` and runs the LSP's contract diff; both are things the extension already does on open. Showing the ledger overlay *without* a plan (a "not planned yet" diagram built from groups and the ledger) is **decided (question 12): draw it, in slice 3**. It is drawn **after** the trust check, since the command requires a trusted workspace (and the extension is disabled in Restricted Mode anyway); it needs no plan run, which makes the first paint instant.
 - **Process safety.** `bynk` runs with an argument list through `runBynk`/`deployArgs`, never a shell string; the plan, cancellable and serialised via `planQueue`, goes through `proc.ts` so the process tree stops. Environment and Worker names are validated (`validEnvironmentName`, `validContextName`) before they reach argv, as `assertNames` already enforces. The diagram never passes `--yes` or `--prune` (it has no deploy mode).
 - **Side effect disclosure.** A plan writes `bynk.schema.lock` and `.bynk/` (2.1). The diagram uses `runPlanReadOnly`, so a committed lock is restored byte for byte, and the README says that a plan builds the project.
 
@@ -363,8 +363,8 @@ Rollout splits (#222 part 2) and production errors (#223) get their own issues a
    - **Decided (3 December 2026):** (b) plan on open and on explicit Refresh; ledger overlay live; stale banner.
 5. **A plan with refusals.** The CLI prints a full plan *and* exits non-zero. (a) Draw the plan and list refusals in a banner (needs `planOutcome` to keep it). (b) Show only the refusal text, as now. **Lean (a)**; it is the point of #3797.
    - **Decided (3 December 2026):** (a) draw the plan and list the refusals in a banner.
-6. **Fallbacks for a CLI older than #3786.** (a) Derive members and triggers from `bynk.toml`, the ledger and `bynk/wireContract`, marked `derived` (slice 5). (b) Require the field; below it, say "needs bynk ≥ the release that adds it". **Lean (b)** unless users commonly run an older CLI (the extension provisions the pinned one), since `wireContract` is per handler and a poor cron source. If (b), slice 5 is dropped. Do you know of users on a custom `bynk.path`?
-   - **Decided (3 December 2026):** (b) require the fields. No users are known on a custom `bynk.path` with an older CLI, so the former slice 5 and all derived fallbacks are dropped (2.3). The message names which `bynk` is needed.
+6. **Fallbacks for a CLI older than #3786.** (a) Derive members and triggers from `bynk.toml`, the ledger and `bynk/wireContract`, marked `derived` (the former fallback slice). (b) Require the field; below it, say "needs bynk ≥ the release that adds it". **Lean (b)** unless users commonly run an older CLI (the extension provisions the pinned one), since `wireContract` is per handler and a poor cron source. If (b), the former fallback slice is dropped. Do you know of users on a custom `bynk.bynkPath`?
+   - **Decided (3 December 2026):** (b) require the fields. No users are known on a custom `bynk.bynkPath` with an older CLI, so the former fallback slice and all derived fallbacks are dropped (2.3). The message names which `bynk` is needed.
 7. **A binding kind the model does not know** (r2, d1, vectorize, hyperdrive, …, all in the v0.884.8 plan but not in #219). (a) Draw each as a generic chip, and add a golden test that fails when the compiler adds a kind. (b) Only the kinds #219 lists. **Lean (a).** Should first-class chips for r2 and d1 be in slice 2 or a follow-up?
    - **Decided (3 December 2026):** (a) generic chips for unknown kinds, with a golden test that fails on a new kind. First-class R2 and D1 chips are a follow-up (slice 6), not slice 2.
 8. **Where does the Worker size limit come from?** `limit_bytes` is always absent in v0.884.8. (a) A single `platformLimits` row. (b) Ask bynk-lang/bynk to fill `limit_bytes`. **Lean both**; the plan's value wins when present.
@@ -375,7 +375,7 @@ Rollout splits (#222 part 2) and production errors (#223) get their own issues a
    - **Decided (3 December 2026):** (a) exclude secret names from the Mermaid copy by default.
 11. **Web build.** (a) Not offered. (b) "Open a plan JSON" on web. **Lean (a)**, keeping the core Node-free so (b) is cheap later.
    - **Decided (3 December 2026):** (a) not offered on web; the core stays Node-free.
-12. **A diagram before the first plan.** The ledger and `bynk.toml` can draw a skeleton instantly, without running anything. (a) Show it, marked "not planned yet", with a "Plan…" button. (b) Show nothing until the plan runs. **Lean (a)**: it makes opening instant and safe in any trust state, at the cost of a second render path. Worth it?
+12. **A diagram before the first plan.** The ledger and `bynk.toml` can draw a skeleton instantly, without running anything. (a) Show it, marked "not planned yet", with a "Plan…" button. (b) Show nothing until the plan runs. **Lean (a)**: it makes the first paint instant and needs no plan run (drawn after the trust check), at the cost of a second render path. Worth it?
    - **Decided (3 December 2026):** (a) draw a "not planned yet" skeleton from groups and the ledger, with a "Plan…" button (slice 3).
 13. **Assets.** (a) Not drawn until the plan reports them. (b) Derive an "assets" chip from the emitted `wrangler.toml`. (c) File a compiler request to add `assets` to the plan. **Lean (c)**, with (a) meanwhile.
    - **Decided (3 December 2026):** (c) ask the compiler to add `assets` to the plan, with (a) not drawn meanwhile.
