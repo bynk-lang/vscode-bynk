@@ -33,6 +33,7 @@
     "src/logChannelWindow.ts",
     "src/deployPlan.ts",
     "src/deploymentCore.ts",
+    "src/renameContractCore.ts",
     "src/deploymentDiagramCore.ts",
     "src/deployReadinessCore.ts",
     "src/dependenciesCore.ts",
