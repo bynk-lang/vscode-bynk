@@ -549,7 +549,13 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
     if (state.kind === "failed") {
       return [...pending, { type: "message", label: state.detail.split("\n")[0] || "bynk migrate status failed" }];
     }
-    const classes: Node[] = state.classes.map((status) => ({ type: "migrationClass", root, status }));
+    // A class shown as pending is not shown again as the driver's row: the pending row
+    // reads the editor's text, the driver's the files on disk, and while an edit is
+    // unsaved both can name the same class. The newer text wins.
+    const waiting = new Set(pending.map((n) => (n.type === "migrationPending" ? n.cls : "")));
+    const classes: Node[] = state.classes
+      .filter((status) => !waiting.has(status.class))
+      .map((status): Node => ({ type: "migrationClass", root, status }));
     if (pending.length === 0 && classes.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
     return [...pending, ...classes];
   }

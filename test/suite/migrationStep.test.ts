@@ -316,6 +316,41 @@ agent Cart {
     assert.deepStrictEqual(seen.infos, ["Bynk: The language server did not answer, so nothing was written."]);
   });
 
+  it("a class in both lists (clean on disk, retyped in the unsaved buffer) is shown once, as the pending row", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc } = await project({ src: LOCKED, lock: LOCK });
+    interface Node2 {
+      label: string;
+      contextValue?: string;
+      children?: Node2[];
+    }
+    const cartRows = async (): Promise<Node2[]> => {
+      await vscode.commands.executeCommand("bynk.migrate.refresh");
+      const tree = (await vscode.commands.executeCommand<Node2[]>("bynk._projectTreeSnapshot", 4, true)) ?? [];
+      const out: Node2[] = [];
+      const walk = (es: Node2[]) => {
+        for (const e of es) {
+          if (e.label === "shop.Cart" && (e.contextValue === "bynkMigrationClass" || e.contextValue === "bynkMigrationPending")) out.push(e);
+          if (e.children) walk(e.children);
+        }
+      };
+      walk(tree);
+      return out;
+    };
+    // Negative control: with the disk and the buffer both clean, the driver lists the class.
+    const clean = await waitFor(cartRows, (r) => r.length > 0, "the driver's row for shop.Cart", 60_000);
+    assert.deepStrictEqual(clean.map((r) => r.contextValue), ["bynkMigrationClass"]);
+    // Retype in the buffer only: the disk (what `bynk migrate status` reads) stays clean.
+    const edit = new vscode.WorkspaceEdit();
+    const at = doc.getText().indexOf("Cell[String]");
+    edit.replace(uri, new vscode.Range(doc.positionAt(at), doc.positionAt(at + "Cell[String]".length)), "Cell[Int]");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.ok(doc.isDirty, "the edit is unsaved");
+    await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row for the buffer", 60_000);
+    const both = await waitFor(cartRows, (r) => r.some((x) => x.contextValue === "bynkMigrationPending"), "the pending row", 60_000);
+    assert.deepStrictEqual(both.map((r) => r.contextValue), ["bynkMigrationPending"], "shown once, as the pending row");
+  });
+
   it("a refused apply (the file moved) asks the server again and applies the fresh action once", async function () {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
