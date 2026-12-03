@@ -26,7 +26,7 @@ Four facts from the source shape everything below.
 - G4. After a contract-aware rename, Contract Diff reports the change as compatible. A test asserts it.
 - G5. A server older than a request or feature degrades to the plain rename, never to a broken or half-applied one.
 
-**Out of scope**: renaming a `removed agent`; `bynk migrate`; editing `bynk.schema.lock` or `bynk.deploy.lock` (section 4.5); a rename that the server itself refuses (collision, capture), which stays refused.
+**Out of scope**: the web build (the web worker serves no rename, so the feature is desktop-only; nothing is registered there); renaming a `removed agent`; `bynk migrate`; editing `bynk.schema.lock` or `bynk.deploy.lock` (section 4.5); a rename that the server itself refuses (collision, capture), which stays refused.
 
 ## 2. What the server and compiler give us
 
@@ -81,12 +81,12 @@ provideRenameEdits(doc, pos, newName)
    2. plain             -> return next()                 (today's behaviour, no detour)
    3. contract-aware    -> edit = await next()           (the server's validated edit)
                            choice = await ask(...)       (4.4)
-                           Cancel                        -> return null  (applies nothing; no error notification)
+                           Cancel                        -> throw new vscode.CancellationError()   (mechanism: question 13)
                            Rename anyway                 -> return edit
                            Rename with replaces          -> return addReplaces(edit, ...)   (4.5)
 ```
 
-Properties this gives: the server's edit is always the base, so its refusals (collision, capture, alias) still win and the modal never offers to proceed past one; the extension only ever *adds* one insertion; a Cancel returns `null` from the middleware, which applies nothing and, as I understand VS Code, shows no notification, whereas a `throw` surfaces as an error notification ("rename failed") and so is reserved for a real failure (a `next()` error is passed through as the server's own refusal); neither leaves a partial edit; and with the extension inactive nothing changes.
+Properties this gives: the server's edit is always the base, so its refusals (collision, capture, alias) still win and the modal never offers to proceed past one; the extension only ever *adds* one insertion; a Cancel must apply nothing and ideally show nothing. Two candidates misbehave in VS Code's rename controller, as the review of this note pointed out and I have not verified: a plain `throw` is reported as an error notification ("Rename failed to compute edits"), and returning `null`/`undefined` makes VS Code try the next provider and, with none, show "No result." The mechanism chosen is `vscode.CancellationError`, which the host may treat quietly; the slice 1 test observes what the user sees (question 13) and the choice changes if it does not hold; neither leaves a partial edit; and with the extension inactive nothing changes.
 
 **`prepareRename`.** Wrap it only to carry the classification forward: call `next()`, and if it refuses (returns `null`/throws), return that unchanged, so a symbol the server will not rename never gets a modal. Do **not** compute the classification in `prepareRename` for the modal; `prepareRename` fires on every F2 and must stay fast. Re-classify in `provideRenameEdits`, which already has the user's intent (a typed name). The one use of the prepare step beyond pass-through is to reject a new name early where the extension can: nothing planned.
 
@@ -105,7 +105,7 @@ type RenameContext =
 
 Signals, cheapest first:
 
-- **S, syntax.** The token at the cursor is the name in `agent <Name>` (class), `store <name>:` inside an `agent` (store field), `<name>:` inside an `event … = { }` (event field), or `<name>:` inside a `type … = { }` (record field). A lexical scan of the open document, in the style of `in_replaces_position` (`bynk-ide/src/field_rename.rs:97`). No request.
+- **S, syntax, at the declaration.** F2 is often started from a *use* (`self.owner`, `event.owner` in a handler, a reference to `Cart`), where the cursor is not on the declaration. So S does not read the cursor: it reads the **declaration**, found from the server's own edit set (`next()` has already run; the one edit that lands in a declaration position is the symbol's declaration, and every use site shares it), or failing that from a `textDocument/definition` lookup. The declaration's token is the name in `agent <Name>` (class), `store <name>:` inside an `agent` (store field), `<name>:` inside an `event … = { }` (event field), or `<name>:` inside a `type … = { }` (record field). A lexical scan of the open document, in the style of `in_replaces_position` (`bynk-ide/src/field_rename.rs:97`). No request.
 - **L, the lock.** `bynk.schema.lock` (read-only; the extension already reads it, e.g. `src/deployReadiness.ts:52`) keys classes as `[agents."<unit>.<Class>"]` and events as `[events."<unit>.<Event>"]` with `[[…fields]]` (`bynk-tests/tests/system/agent_state_schema_lock.rs:94`; extension fixture `test/suite/contractDiff.test.ts:34-47`). A class or event field is **locked** iff its entry is in the lock. This signal is the one that gates `replaces`, because of `replaces_unknown` (section 1, fact 3). Lock absent or unreadable (`contractDiff.lock` is `absent` or `unreadable`): nothing is locked, and the rename is plain.
 - **T, the type model** (v0.875.0). For a record field, `bynk/typeModel` gives the owning type's `boundary`: `wire`, `locked`, `store`. Any of them means the field is in a contract position. The agent's own store fields do not need it (S plus L).
 - **C, contract diff.** `bynk/contractDiff` `changes[]` and `services[]` say what is already breaking. Used after the rename (4.4 and 6), and before it to tell the user "this is already breaking" if it is.
@@ -122,6 +122,7 @@ Decision table (agent class and field, v0.884.8):
 | Record field | T: `boundary.wire` / `locked` / `store.length > 0` | `field` with those positions |
 | Record field | `typeModel` missing, `wireContract` present | `field` where `wire` if W says so, else `unknown` |
 | Any | request fails or times out | `unknown`, treated as `plain` |
+| Agent class, store field, event or record field | Cursor on a **use**, not the declaration (`self.owner`, `Cart.ping(…)`): S runs on the declaration found from the edit set or definition | the same row as for the declaration |
 | Anything else (fn, type, method, capability, local) | S shows none of the above | `plain` |
 
 Typical F2 stays on the cheap path: S answers "not a candidate" from the open document, and only a candidate field pays one cached `typeModel` request (`hub.cache`, as `contractDiff.ts:49`).
@@ -172,12 +173,12 @@ Options for showing "this breaks stored state":
      - **Lock.** "`bynk.schema.lock` records the old name; the change is not additive (`bynk.event.non_additive_schema_change`)." Locked events and agents.
      - **Callers.** "Clients that send or read `<old>` on the wire stop matching; the service contract hash changes." Wire fields, from `contractDiff.services`.
    - **What `replaces` does** (when offered): "writes `replaces <old>` so stored state, locked history and old wire keys are read under the new name."
-   - Buttons: **Rename with `replaces`** (default, when the lock records the old name and the server can parse it, 4.1/2.1); **Rename anyway**; Cancel (built in).
-   - When `replaces` cannot be written (server below v0.791.0, a clause already exists, the declaration is not a recognised shape, or the lock does not record the name): the first button is absent, the detail says why in one line, and **Rename anyway** is the secondary button, not the default (the default, Esc, is Cancel). A rename of a never-locked symbol is `plain`: no modal at all.
+   - Buttons: **Rename with `replaces`** (default, when the lock records the old name and the server can parse it, 4.1/2.1); **Rename anyway**; Cancel. In the extension API the first item is the one Enter activates and Cancel is only the Esc/close affordance (`isCloseAffordance`), so the order is chosen deliberately: **Rename with `replaces`** first where it is offered.
+   - When `replaces` cannot be written (server below v0.791.0, a clause already exists, the declaration is not a recognised shape, or the lock does not record the name): the first button is absent, the detail says why in one line, and the items are an explicit **Cancel** first (`isCloseAffordance: true`, so Enter and Esc both cancel) and **Rename anyway** second. The safe choice is the one Enter picks. A rename of a never-locked symbol is `plain`: no modal at all.
 2. **`needsConfirmation` on the generated clause only.** The inserted ` replaces Old` carries `{ needsConfirmation: true, label: "Keep stored data: replaces Old", description: "bynk.schema.lock" }`. With `editor.rename.enablePreview` on (the user's choice), the Refactor Preview lists it as its own checkable row, so the user can see exactly what was added, and unchecking it yields a plain rename. Without that setting, the entry is applied with the rest. (Whether `needsConfirmation` on one entry forces the panel open on its own is VS Code behaviour I have not verified here; open question 4.)
 3. **After a plain "Rename anyway"**, an information message: "Renamed `<old>`. This is breaking against the lock. **Show Contract Diff**." No **Undo** button: the extension cannot undo a multi-file rename by command (`undo` acts on the active editor), so it leaves Undo to the editor and states nothing about it (open question 12) **Show Contract Diff** runs `bynk.showContractDiff` for the file (`src/contractDiff.ts`, command contributed at `package.json:686`). It is a button and not a link inside the modal because a modal's detail is plain text; a link there would be unreliable and invisible to keyboard and screen-reader users. After **Rename with `replaces`** the message is "Renamed with `replaces`. **Show Contract Diff** to confirm it is compatible."
 
-**Accessibility and keyboard.** The modal and the notification are native, so focus, tab order, Esc and screen-reader announcement are VS Code's. Text states the consequence in words, not by colour or icon; button labels carry the action ("Rename with `replaces`"), not "OK". The default button is the safe one (`replaces` where offered, else Cancel). Refactor Preview is keyboard-operable (arrow keys, space to toggle, `Ctrl/Cmd+Enter` to apply, `Esc` to discard). The Contract Diff view itself is covered by its own accessibility work, not this one.
+**Accessibility and keyboard.** The modal and the notification are native, so focus, tab order, Esc and screen-reader announcement are VS Code's. Text states the consequence in words, not by colour or icon; button labels carry the action ("Rename with `replaces`"), not "OK". The item Enter activates is the safe one (`replaces` where offered, else an explicit Cancel). Refactor Preview is keyboard-operable (arrow keys, space to toggle, `Ctrl/Cmd+Enter` to apply, `Esc` to discard). The Contract Diff view itself is covered by its own accessibility work, not this one.
 
 ### 4.5 Edits
 
@@ -187,7 +188,7 @@ Options for showing "this breaks stored state":
 - **Every reference**: the server's edits, unchanged (`plan_rename` adds the declaration and all references, `index_queries.rs:1075`; doc-link rewrites per `lib.rs:5352`).
 - **One insertion**: the `replaces` clause, added to the declaration.
   - Class: ` replaces Old` immediately after the **new name** in `agent New`. The new name's edit is the server's declaration edit, whose end is the insertion point; no scan is needed. `agent Basket replaces Cart {`.
-  - Field: ` replaces old` at the end of the field's type, refinement and annotations, before any ` = <init>`, `,`, newline or `}`. The scan starts from the declaration edit (the new name), skips `: Type` with bracket depth (`Cell[String]`, `Map[K, List[V]]`), a `where …` refinement and `@…(…)` annotations, and stops at the first depth-zero `=`, `,`, `}` or newline. Slice 2 handles **single-line** declarations and, in a multi-line declaration, falls back to **Rename anyway** with the reason shown. Where a clause already exists, see open question 7.
+  - Field: ` replaces old` at the end of the field's type, refinement and annotations, before any ` = <init>`, `,`, newline or `}`. The scan starts from the declaration edit (the new name), skips `: Type` with bracket depth (`Cell[String]`, `Map[K, List[V]]`), a `where …` refinement and `@…(…)` annotations, and stops at the first depth-zero `,`, `}` or newline, or at a depth-zero **assignment** `=`. A `where` refinement is an expression and contains `=` itself (`where self >= 0`, `==`, `<=`, `!=`), so a bare `=` is not a stop: it counts only when it is not part of `==`, `>=`, `<=` or `!=`. Better, the refinement is skipped by structure (to the end of its expression) rather than by character. Slice 2 handles **single-line** declarations and, in a multi-line declaration, falls back to **Rename anyway** with the reason shown. Where a clause already exists, see open question 7.
 
 **Never touched**, enforced by a unit test (section 6):
 
@@ -196,7 +197,7 @@ Options for showing "this breaks stored state":
 - Any file outside the server's edit set, and any `.bynk` file not already in it. The extension adds one text insertion to one document that the server's edit already names, so no new file is ever opened or created.
 - The migration of stored state itself. `replaces` carries data forward at load; `bynk migrate` is separate.
 
-**Applying.** The server's edit is versioned `documentChanges` across files (`lib.rs:5315-5321`, "versioned edits"). `addReplaces` adds one `TextEdit` to the existing versioned entry for the declaration's file (the same `version` stamp), as `vscode.WorkspaceEdit` text edits with `{ needsConfirmation, label }` metadata. Edits are not merged into other files; if the declaration's file is not in the set, the rename is `plain` and the extension says nothing.
+**Applying.** The server's edit is versioned `documentChanges` across files (`lib.rs:5315-5321`, "versioned edits"). The middleware receives a `vscode.WorkspaceEdit` the client has already converted from that, and the public API carries no `documentChanges` versions, so the version stamp is the client's to keep, not `addReplaces`'s. `addReplaces` adds one `replace`/`insert` to that `WorkspaceEdit` for the declaration's file, with `{ needsConfirmation, label }` metadata. The class insertion is a zero-width insert exactly at the end of the server's replace range for the name, and a test asserts VS Code applies it after the replacement (`agent Basket replaces Cart`, not the clause landing before `Basket`). Edits are not merged into other files; if the declaration's file is not in the set, the rename is `plain` and the extension says nothing.
 
 ## 5. Risks
 
@@ -206,8 +207,8 @@ Options for showing "this breaks stored state":
 | `serverInfo.version` is the crate version, not the compiler's, for user-supplied servers. | Gate field `replaces` on the version and degrade to warn-only on a failed parse; question 6. |
 | Field-insertion scan mis-positions the clause. | Single-line declarations only in slice 2; the unit tests cover the shapes in 4.3; the integration test asserts the compiler accepts the result. |
 | The modal annoys users renaming freely before the first build. | No modal when the lock is absent or lacks the symbol, which is the common case in a new project. |
-| A stale `typeModel` or lock after an edit misclassifies. | Both are re-asked at rename time through the hub cache with `fresh`; an unsaved lock edit is irrelevant (the lock is never hand-edited). |
-| The hover text disagrees with the release notes about `Map`/`Set`/`Cache`/`Log` (F4). | We write the clause for every store field; if the compiler refuses a kind, the next diagnostics round says so, and the next diagnostics round says so. |
+| A stale `typeModel` or lock after an edit misclassifies. | `typeModel` comes through the hub cache, which the server's committed rounds invalidate (`src/viewRefresh.ts`), so it is as fresh as the last analysis round; the lock is read from disk at rename time. An unsaved lock edit is irrelevant (the lock is never hand-edited). |
+| The hover text disagrees with the release notes about `Map`/`Set`/`Cache`/`Log` (F4). | We write the clause for every store field; if the compiler refuses a kind, the next diagnostics round says so. |
 | Middleware sits on every rename; a slow `typeModel` would slow F2. | Candidates only (S); one cached request; 1.5 s budget then `unknown` (plain). |
 | The clause is left in source after it settles. | Not our concern: `bynk.field.replaces_settled` says when to delete it; we may link it later. |
 
@@ -227,7 +228,7 @@ Integration (`test/suite/`, against the **real pinned server**, as `contractDiff
 3. Assert the **lock file is byte-identical** before and after.
 4. Wait for `bynk/contractDiff` (`requestContractDiff` with `fresh = true`) and assert **no `breaking` change** for the class and no `bynk.agent.class_conflict`. A **negative control**: the plain "Rename anyway" path on a fixture shows a `breaking` row, so the assertion is not vacuous.
 5. The same for an event field and a `store` field (`owner` → `ownerName replaces owner`), against v0.884.8.
-6. Fallback: against a stubbed `initializeResult` with the flags removed, the rename is the server's edit unchanged, with no modal.
+6. Fallback: a unit test over the classifier with the capability flags absent (the pure function takes the flags as input), and one on a **record field of a wire type**, where the rename is the server's edit unchanged with no modal. A locked agent class or store field still raises the modal without any flag, because signal L needs no request; the test asserts that too. No stub of `initializeResult` is used.
 
 The VS Code provider-ordering claim in 4.1 gets its own small test (a second rename provider registered in the test host, assert the order), so the choice of middleware is justified by an observation, not an assertion.
 
@@ -254,6 +255,7 @@ Refining #227's two slices: the research does not change their split, but change
 10. **Which signals gate the modal?** (a) Lock plus `typeModel`, as designed. (b) Lock only, ignoring `wire`. **Recommend (a)**: wire-only changes are exactly the case the issue wants to catch, and `typeModel` is available at the pin.
 11. **Timing budget.** 1.5 s for the classifier before falling to a plain rename: right, or should the rename wait?
 12. **Undo after a multi-file rename.** I believe VS Code applies a rename as one undoable workspace edit, so Undo in any affected editor reverts every file, but I have not confirmed this. (a) Offer no Undo button, and do not mention Undo. (b) Confirm in the test host and, if one undo group holds, say "Undo reverts the rename" in the message. **Recommend (a)** until (b) is shown; slice 1 adds the check.
+13. **How does Cancel end?** (a) Throw `vscode.CancellationError`. (b) Return `null`. (c) Throw an ordinary error. The review of this note says (b) shows "No result." and (c) an error notification; neither is verified here. **Recommend (a)**, with a slice 1 test that observes what the user sees and changes the choice if (a) is not quiet.
 
 ## 9. Findings outside this document's scope (for the coordinator)
 
