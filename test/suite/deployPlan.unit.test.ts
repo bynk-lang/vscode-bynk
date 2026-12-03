@@ -6,6 +6,7 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
+import { reportsUnapproved } from "../../src/approveReport";
 
 import {
   commandLine,
@@ -243,6 +244,71 @@ describe("planOutcome and settledState", () => {
       detail: "bynk: contract skew",
     });
     assert.strictEqual(planOutcome({ code: 0, stdout: "not json", stderr: "" }, false).kind, "failed");
+  });
+
+  describe("a refused plan (#260)", () => {
+    const refusal = { code: "bynk.deploy.recreate_needs_yes", message: "would recreate `q`; pass --yes", override: "--yes" };
+    const warning = { code: "bynk.deploy.account_note", message: "a note" };
+    const full = (extra: object) => JSON.stringify({ ...JSON.parse(FIXTURE), ...extra });
+
+    it("names each refusal verbatim, from a plan with contexts", () => {
+      const second = { code: "bynk.deploy.pins_unreadable", message: "cannot read pins" };
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal, second], warnings: [] }), stderr: "x" }, false);
+      assert.deepStrictEqual(o, {
+        kind: "failed",
+        detail: `${refusal.code}: ${refusal.message} (override: --yes)\n${second.code}: ${second.message}\n\nx`,
+        refusals: [refusal, second],
+      });
+    });
+
+    it("names the refusals of a document with no contexts, and keeps its warnings", () => {
+      const stdout = JSON.stringify({ environment: "staging", refusals: [refusal], warnings: [warning], order: [] });
+      const o = planOutcome({ code: 1, stdout, stderr: "" }, false);
+      assert.strictEqual(o.kind, "failed");
+      if (o.kind === "failed") {
+        assert.deepStrictEqual(o.refusals, [refusal]);
+        assert.deepStrictEqual(o.warnings, [warning]);
+      }
+    });
+
+    it("keeps what the driver printed on stderr after the refusals", () => {
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal] }), stderr: "bynk.requires.unapproved: x\n" }, false);
+      assert.ok(o.kind === "failed" && o.detail.endsWith("\n\nbynk.requires.unapproved: x"));
+    });
+
+    it("still triggers the approval detection when stderr carries the unapproved code", () => {
+      const stderr = "bynk.requires.unapproved: package `left-pad` is not approved";
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal] }), stderr }, false);
+      assert.ok(o.kind === "failed" && reportsUnapproved(o.detail));
+    });
+
+    it("labels refusal-time warnings after the refusals", () => {
+      const stdout = JSON.stringify({ environment: "e", refusals: [refusal], warnings: [warning], order: [] });
+      const o = planOutcome({ code: 1, stdout, stderr: "" }, false);
+      assert.ok(o.kind === "failed" && o.detail.endsWith("Warnings:\nbynk.deploy.account_note: a note"));
+    });
+
+    it("fails closed when a plan lists refusals but the exit says success", () => {
+      assert.strictEqual(planOutcome({ code: 0, stdout: full({ refusals: [refusal] }), stderr: "" }, false).kind, "failed");
+    });
+
+    it("stays a plain failure for garbage, empty stdout, or a plan without refusals", () => {
+      for (const stdout of ["not json", "", full({}), full({ refusals: [] })]) {
+        assert.deepStrictEqual(planOutcome({ code: 1, stdout, stderr: "bynk: no" }, false), { kind: "failed", detail: "bynk: no" });
+      }
+    });
+
+    it("reads a plan from an older driver (no refusals key); a plan's warnings are rendered, not failing", () => {
+      assert.strictEqual(parseDeployPlan(FIXTURE).refusals, undefined);
+      const o = planOutcome({ code: 0, stdout: full({ refusals: [], warnings: [warning] }), stderr: "warned" }, false);
+      assert.strictEqual(o.kind, "plan");
+      if (o.kind === "plan") {
+        assert.deepStrictEqual(o.plan.warnings, [warning]);
+        assert.strictEqual(o.warnings, "warned");
+        const html = renderPlanHtml(o.plan, { target: { environment: "staging" }, canDeploy: true, warnings: o.warnings });
+        assert.ok(html.includes("warned") && html.includes("bynk.deploy.account_note: a note"));
+      }
+    });
   });
 
   it("keeps the previous target when a refresh after Choose secrets file… fails", () => {

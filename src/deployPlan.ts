@@ -62,18 +62,41 @@ export interface PlanOrphans {
   workers: string[];
   queues: string[];
 }
+/** One refusal or warning of a plan (bynk #3797): a stable `code`, the human
+ *  `message`, and the flag that overrides a refusal, when one does. Both text
+ *  fields are the driver's own and are never reworded. */
+export interface PlanEntry {
+  code: string;
+  message: string;
+  override?: string;
+}
 export interface DeployPlan {
   environment: string;
   /** Upload order, dependencies first. */
   order: string[];
   contexts: ContextPlan[];
   orphans: PlanOrphans;
+  /** Absent from a driver that predates #3797: read as empty. */
+  refusals?: PlanEntry[];
+  warnings?: PlanEntry[];
 }
 
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const rec = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+
+/** The `refusals` or `warnings` list of a plan document: entries with a string
+ *  `code` and `message`. A malformed entry is kept as far as it goes (a missing
+ *  `code` reads as empty) so a refusal is never dropped for its shape. */
+export function parsePlanEntries(v: unknown): PlanEntry[] {
+  return arr(v).map((e): PlanEntry => {
+    const r = rec(e);
+    return typeof r.override === "string"
+      ? { code: str(r.code), message: str(r.message), override: r.override }
+      : { code: str(r.code), message: str(r.message) };
+  });
+}
 
 /** Parse the dry-run plan. Lenient: unknown fields are ignored and a missing
  *  list reads as empty, so a driver that adds to the plan does not break the
@@ -83,7 +106,11 @@ export function parseDeployPlan(text: string): DeployPlan {
   const o = rec(raw);
   if (!Array.isArray(o.contexts)) throw new Error("not a `bynk deploy` plan (no `contexts`)");
   const orphans = rec(o.orphans);
+  const refusals = parsePlanEntries(o.refusals);
+  const warnings = parsePlanEntries(o.warnings);
   return {
+    ...(refusals.length > 0 ? { refusals } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
     environment: str(o.environment, "default"),
     order: arr(o.order).map((w) => str(w)),
     orphans: {
@@ -231,8 +258,27 @@ export function commandLine(args: string[]): string {
  *  cancellation to drop silently (the user pressed Cancel). */
 export type PlanOutcome =
   | { kind: "plan"; plan: DeployPlan; warnings: string }
-  | { kind: "failed"; detail: string }
+  | { kind: "failed"; detail: string; refusals?: PlanEntry[]; warnings?: PlanEntry[] }
   | { kind: "cancelled" };
+
+/** An entry as the driver's stderr prints it. */
+export const entryLine = (e: PlanEntry): string => {
+  const line = e.code ? `${e.code}: ${e.message}` : e.message;
+  return e.override ? `${line} (override: ${e.override})` : line;
+};
+
+/** The refusals and warnings of a refused run's stdout (#3797: `refusals` lists
+ *  why, whether or not the plan was derived), or undefined when the text is not
+ *  a JSON object with a non-empty `refusals` list. */
+export function parseRefusal(stdout: string): { refusals: PlanEntry[]; warnings: PlanEntry[] } | undefined {
+  try {
+    const o = rec(JSON.parse(stdout) as unknown);
+    const refusals = parsePlanEntries(o.refusals);
+    return refusals.length > 0 ? { refusals, warnings: parsePlanEntries(o.warnings) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Classify a finished `bynk deploy --dry-run --format json` run. */
 export function planOutcome(
@@ -242,10 +288,32 @@ export function planOutcome(
   if (cancelled) return { kind: "cancelled" };
   if (result.code === 0) {
     try {
-      return { kind: "plan", plan: parseDeployPlan(result.stdout), warnings: result.stderr };
+      const plan = parseDeployPlan(result.stdout);
+      // Fail closed: a plan that lists refusals is never a plan to deploy, even
+      // if the exit code said otherwise.
+      if (!plan.refusals) return { kind: "plan", plan, warnings: result.stderr };
     } catch {
       /* fall through: report what the driver printed */
     }
+  }
+  // A refused run prints its document on stdout. It stays a failure, never a
+  // plan to deploy, but names each refusal verbatim.
+  const refused = parseRefusal(result.stdout);
+  if (refused) {
+    return {
+      kind: "failed",
+      // The refusals first, then what the driver printed besides (build errors,
+      // hints, an unapproved-requirement note), which the approvals check reads.
+      detail: [
+        refused.refusals.map(entryLine).join("\n"),
+        refused.warnings.length > 0 ? `Warnings:\n${refused.warnings.map(entryLine).join("\n")}` : "",
+        result.stderr.trim(),
+      ]
+        .filter((t) => t !== "")
+        .join("\n\n"),
+      refusals: refused.refusals,
+      ...(refused.warnings.length > 0 ? { warnings: refused.warnings } : {}),
+    };
   }
   return { kind: "failed", detail: result.stderr || result.stdout };
 }
@@ -294,8 +362,9 @@ export function renderPlanHtml(plan: DeployPlan, opts: PlanViewOptions): string 
         `<button class="link" data-action="readiness">Check Deploy Readiness</button></p>`,
     );
   }
-  if (opts.warnings && opts.warnings.trim()) {
-    out.push(`<section class="warnings"><h2>Warnings</h2><pre>${e(opts.warnings.trim())}</pre></section>`);
+  const warningText = [opts.warnings?.trim() ?? "", ...(plan.warnings ?? []).map(entryLine)].filter((t) => t !== "").join("\n");
+  if (warningText) {
+    out.push(`<section class="warnings"><h2>Warnings</h2><pre>${e(warningText)}</pre></section>`);
   }
   if (plan.order.length > 0) {
     out.push(
