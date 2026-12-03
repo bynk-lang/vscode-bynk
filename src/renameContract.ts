@@ -292,7 +292,7 @@ export async function provideContractAwareRename(
   if (choice === "cancel") return cancelled();
   if (choice === "replaces" && ctx.kind === "field" && offer.ok && fieldInsertion?.ok) {
     // ` replaces old` at the end of the field's type (and refinement), before a
-    // comma or an initialiser, on the line of the declaration.
+    // comma or an initialiser, wherever the declaration ends (it may span lines).
     edit.insert(found.uri, found.doc.positionAt(fieldInsertion.offset), fieldInsertion.text, {
       label: `Keep stored data: replaces ${oldName}`,
       description: SCHEMA_LOCK,

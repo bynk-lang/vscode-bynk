@@ -50,10 +50,16 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
   let lastCode = -1; // the offset just after the last character that is code
   let stop = -1;
   let assignment = false;
-  const spanSoFar = () => text.slice(spanStart, lastCode);
+  // The span's own text without `//` comments, so a comment that mentions
+  // `replaces` or `where` cannot change what the span is taken to be.
+  let codeBuf = "";
+  let codeLen = 0; // `codeBuf`'s length after the last code character
+  const spanSoFar = () => codeBuf.slice(0, codeLen);
   for (; i < text.length; i++) {
     const c = text[i];
+    const here = i;
     if (c === "\n") {
+      codeBuf += c;
       if (depth > 0 || lastCode < 0 || CONTINUES.test(spanSoFar())) continue;
       // Depth 0 and the span is complete as far as this line goes: does the next line start something else?
       let j = i + 1;
@@ -90,6 +96,8 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
       }
       if (i >= text.length || text[i] === "\n") return { ok: false, reason: "a string is left open at the end of the line." };
       lastCode = i + 1;
+      codeBuf += text.slice(here, i + 1);
+      codeLen = codeBuf.length;
       continue;
     }
     if (c === "/" && text[i + 1] === "/") {
@@ -98,7 +106,10 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
       continue;
     }
     if (c === "/" && text[i + 1] === "*") return { ok: false, reason: "a block comment is in the declaration." };
-    if (c === " " || c === "\t" || c === "\r") continue;
+    if (c === " " || c === "\t" || c === "\r") {
+      codeBuf += c;
+      continue;
+    }
     if (c === "(" || c === "[" || c === "{") {
       depth++;
     } else if (c === ")" || c === "]" || c === "}") {
@@ -116,6 +127,8 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
       if (next === "=" || next === ">") {
         i++; // `==` or `=>`
         lastCode = i + 1;
+        codeBuf += text.slice(here, i + 1);
+        codeLen = codeBuf.length;
         continue;
       }
       if (prev === "=" || prev === "!" || prev === "<" || prev === ">") {
@@ -127,13 +140,16 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
       }
     }
     lastCode = i + 1;
+    codeBuf += c;
+    codeLen = codeBuf.length;
   }
   if (stop < 0) {
     if (depth > 0) return { ok: false, reason: "the type is left open: it does not close before the text ends." };
     stop = lastCode;
   }
   if (lastCode < 0 || stop <= spanStart) return { ok: false, reason: "the field has no type." };
-  const span = text.slice(spanStart, stop);
+  // The code of the span, without comments (stop is the end of the last code character).
+  const span = spanSoFar();
   if (span.trim() === "") return { ok: false, reason: "the field has no type." };
   if (CONTINUES.test(span)) return { ok: false, reason: "the declaration continues past where it was read." };
   if (/\breplaces\b/.test(span)) return { ok: false, reason: "the field already has a replaces clause." };

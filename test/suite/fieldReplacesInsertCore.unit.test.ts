@@ -104,6 +104,9 @@ describe("fieldReplacesInsertion across lines (#227, slice 3)", () => {
     ["a blank line before the next field", "  a: Int\n\n  b: Int\n", "  a: Int replaces old\n\n  b: Int\n"],
     ["the end of the text", "  a: Int\n", "  a: Int replaces old\n"],
     ["an initialiser on a later line's type", "  a: Map[String,\n    Int] = {},\n", "  a: Map[String,\n    Int] replaces old = {},\n"],
+    ["a line comment that mentions replaces inside the type", "  a: Map[String, // replaces the old map\n    Int],\n  b: Int,\n", "  a: Map[String, // replaces the old map\n    Int] replaces old,\n  b: Int,\n"],
+    ["a line comment that mentions where beside an initialiser", "  a: Map[String, // where it came from\n    Int] = {},\n", "  a: Map[String, // where it came from\n    Int] replaces old = {},\n"],
+    ["a line comment with a bracket and a comma", "  a: Map[String, // (a, b]\n    Int],\n  b: Int,\n", "  a: Map[String, // (a, b]\n    Int] replaces old,\n  b: Int,\n"],
     ["CRLF line ends", "  a: Map[String,\r\n    Int],\r\n  b: Int,\r\n", "  a: Map[String,\r\n    Int] replaces old,\r\n  b: Int,\r\n"],
   ];
   for (const [label, text, want] of accepted) {
@@ -116,7 +119,7 @@ describe("fieldReplacesInsertion across lines (#227, slice 3)", () => {
     ["a next line of a shape it does not know", "  a: Int\n  something odd here\n", /not certain/],
     ["a block comment on a later line", "  a: Map[String,\n    /* x */ Int],\n", /block comment/],
     ["a string left open on a later line", "  a: String where self != \"x\n  b: Int,\n", /string/],
-    ["a type that never closes", "  a: Map[String,\n    Int,\n  b: Int,\n", /left open|not certain|continues/],
+    ["a type that never closes", "  a: Map[String,\n    Int,\n  b: Int,\n", /left open/],
     ["an existing clause on a later line", "  a: Map[String,\n    Int] replaces b,\n", /already/],
     ["a where together with an initialiser across lines", "  a: Int\n    where self >= 0\n    = 5,\n", /not certain/],
   ];
