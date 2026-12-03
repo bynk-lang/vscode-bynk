@@ -22,8 +22,7 @@
 // (`WorkerRecord` in `bynk/src/deploy/ledger.rs`). The view shows such a Worker
 // as one group node holding its member contexts.
 
-import { budgetOf, formatBytes, formatPercent, sizeForWorker, trendOf, workerTooltip, type ScopeHistory, type WorkerBudget } from "./workerSizeCore";
-import type { Plan } from "./platformLimitsCore";
+import { budgetOf, usedBytes, formatBytes, formatPercent, sizeForWorker, trendOf, workerTooltip, type ScopeHistory, type WorkerBudget } from "./workerSizeCore";
 import { contextFromWorker, groupByKey, groupHolding, sameContext, workerKey, type WorkerGroup } from "./contextNames";
 import { type ClassStatus, contextOf, isProductionEnvironment } from "./migrationsCore";
 import type { CdService } from "./webview/contractDiffTypes";
@@ -260,7 +259,7 @@ export interface EnvironmentsInput {
   /** #226: the Workers' sizes from `bynk`'s last measurement for an environment, and the
    *  plan that chooses the limit. Absent (or `undefined` for an environment) when nothing
    *  was measured: the view then shows no size at all. */
-  sizes?: (environment: string) => { history: ScopeHistory; plan: Plan } | undefined;
+  sizes?: (environment: string) => { history: ScopeHistory } | undefined;
 }
 
 type SizeBits = { bit: string; lines: string[]; budget: WorkerBudget };
@@ -276,10 +275,10 @@ function sizeBits(
   if (!src) return undefined;
   const size = sizeForWorker(src.history.latest.workers, worker, contexts, sameContext);
   if (!size) return undefined;
-  const budget = budgetOf(size, src.plan);
+  const budget = budgetOf(size);
   const mark = budget.state === "over" ? "over the limit · " : budget.state === "near" ? "near the limit · " : "";
   return {
-    bit: `${mark}${formatBytes(size.gzipBytes)} (${formatPercent(budget.ratio)})`,
+    bit: `${mark}${formatBytes(usedBytes(size))} (${formatPercent(budget.ratio)})`,
     lines: workerTooltip(budget, trendOf(src.history, size.worker)),
     budget,
   };

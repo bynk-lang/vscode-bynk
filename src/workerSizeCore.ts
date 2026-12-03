@@ -1,5 +1,11 @@
 // #226: each Worker's bundle size against Cloudflare's Worker-size limit.
 //
+// Since 4 September 2026 Cloudflare checks only the *uncompressed* bundle, 64 MiB
+// on every plan; the 3 MB (Free) and 10 MB (Paid) compressed limits are gone
+// (https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/).
+// So the size compared with the limit is `raw_bytes`, the limit is one number, and
+// nothing here reads `bynk.platform.plan`. `gzip_bytes` is shown for reference only.
+//
 // Dependency-free (no `vscode` import), so the unit tests compile against it
 // directly. The sizes are `bynk`'s: `bynk build --format json` and `bynk deploy
 // --dry-run --format json` (`--plan` is its alias) report them per Worker since
@@ -11,12 +17,14 @@
 //
 // The extension never measures a bundle itself: Wrangler bundles further, so the
 // numbers would be wrong. `gzip_bytes` is `bynk`'s approximation of the compressed
-// upload Cloudflare limits, so the extension says "about" where it shows one.
+// upload; it is no longer a limit, so it appears only in a tooltip. `raw_bytes` is the
+// total of every file Wrangler writes, which is what its "Total Upload" counts, so the
+// extension says "about" where it shows one.
 //
 // A size that is missing or malformed is dropped, never read as zero: a Worker
 // with no size is *unmeasured*, and nothing here lets that read as within the limit.
 
-import { limitOf, type Plan } from "./platformLimitsCore";
+import { DEFAULT_PLAN, limitOf } from "./platformLimitsCore";
 
 const KIB = 1024;
 const MIB = 1024 * 1024;
@@ -112,16 +120,20 @@ export type BudgetState = "ok" | "near" | "over";
 export interface WorkerBudget {
   size: WorkerSize;
   limit: number;
-  /** `gzipBytes / limit`. */
+  /** `usedBytes / limit`. */
   ratio: number;
   state: BudgetState;
 }
 
-/** The Worker-size limit for a plan: the CLI's own, when it reports one, else the table's. */
-export function workerLimit(size: BundleSize, plan: Plan): number {
-  // The table has a value for both plans; 0 would read every Worker as over.
-  return size.limitBytes ?? limitOf("workerSize", plan) ?? 0;
+/** The Worker-size limit: the CLI's own, when it reports one, else the table's (the
+ *  same on both plans, so either column). 0, which reads every Worker as over, only if
+ *  the table had no value. */
+export function workerLimit(size: BundleSize): number {
+  return size.limitBytes ?? limitOf("workerSize", DEFAULT_PLAN) ?? 0;
 }
+
+/** The size that counts against the limit: the uncompressed bundle. */
+export const usedBytes = (size: BundleSize): number => size.rawBytes;
 
 /** Under 80% of the limit is `ok`, past 80% is `near`, past the limit is `over`.
  *  At the limit exactly is still `near`: Cloudflare refuses only a larger upload. */
@@ -131,14 +143,14 @@ export function classify(bytes: number, limit: number): BudgetState {
   return bytes > limit * NEAR_RATIO ? "near" : "ok";
 }
 
-export function budgetOf(size: WorkerSize, plan: Plan): WorkerBudget {
-  const limit = workerLimit(size, plan);
-  return { size, limit, ratio: limit > 0 ? size.gzipBytes / limit : Infinity, state: classify(size.gzipBytes, limit) };
+export function budgetOf(size: WorkerSize): WorkerBudget {
+  const limit = workerLimit(size);
+  return { size, limit, ratio: limit > 0 ? usedBytes(size) / limit : Infinity, state: classify(usedBytes(size), limit) };
 }
 
 /** Every Worker's budget, the one using the most of its limit first. */
-export function budgets(sizes: readonly WorkerSize[], plan: Plan): WorkerBudget[] {
-  return sizes.map((s) => budgetOf(s, plan)).sort((a, b) => b.ratio - a.ratio || a.size.worker.localeCompare(b.size.worker));
+export function budgets(sizes: readonly WorkerSize[]): WorkerBudget[] {
+  return sizes.map((s) => budgetOf(s)).sort((a, b) => b.ratio - a.ratio || a.size.worker.localeCompare(b.size.worker));
 }
 
 const RANK: Record<BudgetState, number> = { ok: 0, near: 1, over: 2 };
@@ -177,16 +189,16 @@ export function formatTrend(delta: number): string {
   return `${delta > 0 ? "+" : ""}${formatBytes(delta)} since last build`;
 }
 
-/** One Worker's line: `shop-orders: about 2.1 MiB of 3 MiB (70%)`. */
+/** One Worker's line: `shop-orders: about 2.1 MiB of 64 MiB (3%)`. */
 export function budgetLine(b: WorkerBudget): string {
-  return `${b.size.worker}: about ${formatBytes(b.size.gzipBytes)} of ${formatBytes(b.limit)} (${formatPercent(b.ratio)})`;
+  return `${b.size.worker}: about ${formatBytes(usedBytes(b.size))} of ${formatBytes(b.limit)} (${formatPercent(b.ratio)})`;
 }
 
 /** The Worker's tooltip: size, its share of the limit, the trend, and the largest modules. */
 export function workerTooltip(b: WorkerBudget, trend?: number): string[] {
   const lines = [
-    `Compressed: about ${formatBytes(b.size.gzipBytes)} of ${formatBytes(b.limit)} (${formatPercent(b.ratio)})`,
-    `Uncompressed: ${formatBytes(b.size.rawBytes)}`,
+    `Uncompressed: about ${formatBytes(usedBytes(b.size))} of ${formatBytes(b.limit)} (${formatPercent(b.ratio)})`,
+    `Compressed (not limited): about ${formatBytes(b.size.gzipBytes)}`,
   ];
   if (trend !== undefined) lines.push(formatTrend(trend));
   if (b.state === "over") lines.push("Over the limit: Cloudflare refuses the upload.");
@@ -223,7 +235,7 @@ export const scopeKey = (root: string, source: "build" | "plan", environment?: s
 
 const sameSizes = (a: SizeSnapshot, b: SizeSnapshot): boolean =>
   a.workers.length === b.workers.length &&
-  a.workers.every((w) => b.workers.some((x) => x.worker === w.worker && x.gzipBytes === w.gzipBytes));
+  a.workers.every((w) => b.workers.some((x) => x.worker === w.worker && x.rawBytes === w.rawBytes));
 
 /** Record a measurement. The one before is kept for the trend; measuring again
  *  with no change keeps what the trend already says, rather than reading "no change"
@@ -236,12 +248,12 @@ export function recordSnapshot(history: SizeHistory, key: string, snapshot: Size
   return { ...history, [key]: { latest: snapshot, previous: current.latest } };
 }
 
-/** The change in a Worker's compressed size since the build before the latest;
+/** The change in a Worker's uncompressed size since the build before the latest;
  *  `undefined` when there was no earlier measurement of that Worker. */
 export function trendOf(h: ScopeHistory | undefined, worker: string): number | undefined {
   const now = h?.latest.workers.find((w) => w.worker === worker);
   const before = h?.previous?.workers.find((w) => w.worker === worker);
-  return now && before ? now.gzipBytes - before.gzipBytes : undefined;
+  return now && before ? usedBytes(now) - usedBytes(before) : undefined;
 }
 
 /** A history from workspace state's raw value: what is malformed is dropped. */
@@ -281,17 +293,17 @@ export interface StatusModel {
 
 /** The status bar item for a measurement: the Worker using most of its limit,
  *  against that limit. `undefined` when there are no sizes (nothing is shown). */
-export function statusModel(h: ScopeHistory | undefined, plan: Plan, scopeLabel: string): StatusModel | undefined {
+export function statusModel(h: ScopeHistory | undefined, scopeLabel: string): StatusModel | undefined {
   if (!h || h.latest.workers.length === 0) return undefined;
-  const all = budgets(h.latest.workers, plan);
+  const all = budgets(h.latest.workers);
   const top = all[0];
   const over = all.filter((b) => b.state === "over").length;
-  const tooltip = [`Worker size, ${scopeLabel} (${plan} plan)`, ...all.map((b) => `${stateMark(b.state)} ${budgetLine(b)}`)];
+  const tooltip = [`Worker size, ${scopeLabel}`, ...all.map((b) => `${stateMark(b.state)} ${budgetLine(b)}`)];
   const trend = trendOf(h, top.size.worker);
   if (trend !== undefined) tooltip.push(`${top.size.worker}: ${formatTrend(trend)}`);
   tooltip.push("Sizes are from the last measurement, not live. Run Bynk: Measure Worker Sizes to refresh.");
   return {
-    text: `${formatBytes(top.size.gzipBytes)} / ${formatBytes(top.limit)}${over > 1 ? ` (${over} over)` : ""}`,
+    text: `${formatBytes(usedBytes(top.size))} / ${formatBytes(top.limit)}${over > 1 ? ` (${over} over)` : ""}`,
     tone: top.state,
     tooltip,
   };
@@ -327,19 +339,19 @@ export interface SizeVerdict {
 
 const NEEDS_NEWER = "Worker sizes need a newer bynk (v0.884.8 or later, bynk-lang/bynk#3792) and an installed `wrangler`";
 
-/** The readiness check over the plan's Workers. `measured` has the Workers that
+/** The readiness check over the plan's Workers (the limit is the same on every plan). `measured` has the Workers that
  *  came with a size and `unmeasured` those that did not. Fail closed: a Worker over
  *  the limit fails the check, and one with no size is never counted as within it. */
-export function sizeVerdict(measured: readonly WorkerSize[], unmeasured: readonly string[], plan: Plan): SizeVerdict {
-  const all = budgets(measured, plan);
+export function sizeVerdict(measured: readonly WorkerSize[], unmeasured: readonly string[]): SizeVerdict {
+  const all = budgets(measured);
   const over = all.filter((b) => b.state === "over");
-  const hint = `Compressed sizes are about; the limit is the ${plan} plan's. Set \`bynk.platform.plan\` if your account is on the other.`;
+  const hint = "Sizes are about: Wrangler's own dry-run bundle, the uncompressed total Cloudflare checks.";
   if (over.length > 0) {
     const names = over.map((b) => b.size.worker).join(", ");
     return {
       status: "fail",
       summary: `${over.length === 1 ? "a Worker is" : `${over.length} Workers are`} over the size limit: ${names}`,
-      details: [...over.map(budgetLine), hint, "Cloudflare refuses an upload over the limit. Trim the largest modules (the tooltip in the Environments view names them)."],
+      details: [...over.map(budgetLine), hint, "Cloudflare refuses a Worker over the limit. Trim the largest modules (the tooltip in the Environments view names them)."],
     };
   }
   if (all.length === 0) {

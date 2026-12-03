@@ -39,7 +39,6 @@ import {
 import { sharedMigrationsStore } from "./migrationsView";
 import { lastTestRun } from "./testResults";
 import { recordPlanSizes } from "./workerSizes";
-import { currentPlan } from "./platformLimits";
 import type { ViewRefresh } from "./viewRefresh";
 import { readWorkerGroups } from "./workerGroupsStore";
 
@@ -252,7 +251,6 @@ export class DeployReadiness implements vscode.Disposable {
       migrations,
       lock,
       groups,
-      platform: currentPlan(),
       tests: run
         ? { kind: "ran", passed: run.passed, failed: run.failed, skipped: run.skipped, stale: run.startedAt < this.lastSourceChange }
         : { kind: "none" },

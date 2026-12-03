@@ -14,7 +14,6 @@ import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { reportBynkNotFound } from "./doctor";
 import type { PlanOutcome } from "./deployPlan";
 import { planSizes } from "./deployPlan";
-import { currentPlan } from "./platformLimits";
 import {
   budgetLine,
   budgets,
@@ -79,9 +78,9 @@ export function recordPlanSizes(root: vscode.Uri, environment: string, outcome: 
 }
 
 /** The sizes the Environments view shows for an environment of `root`. */
-export function sizesFor(root: vscode.Uri | undefined, environment: string): { history: ScopeHistory; plan: ReturnType<typeof currentPlan> } | undefined {
+export function sizesFor(root: vscode.Uri | undefined, environment: string): { history: ScopeHistory } | undefined {
   const history = root ? store?.forEnvironment(root.fsPath, environment) : undefined;
-  return history ? { history, plan: currentPlan() } : undefined;
+  return history ? { history } : undefined;
 }
 
 export function onDidChangeWorkerSizes(listener: () => void): vscode.Disposable {
@@ -103,7 +102,7 @@ export function registerWorkerSizes(context: vscode.ExtensionContext): void {
 
   const render = (): void => {
     const latest = sizes.latest();
-    const model = latest ? statusModel(latest.history, currentPlan(), scopeLabel(latest.key)) : undefined;
+    const model = latest ? statusModel(latest.history, scopeLabel(latest.key)) : undefined;
     if (!model || !latest) {
       item.hide();
       return;
@@ -123,14 +122,11 @@ export function registerWorkerSizes(context: vscode.ExtensionContext): void {
     sizes,
     item,
     sizes.onDidChange(render),
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("bynk.platform")) render();
-    }),
     vscode.commands.registerCommand(MEASURE_COMMAND, () => measure(sizes)),
     // Test seam (not contributed): what the status bar would show.
     vscode.commands.registerCommand("bynk._workerSizesSnapshot", () => {
       const latest = sizes.latest();
-      return latest ? statusModel(latest.history, currentPlan(), scopeLabel(latest.key)) : undefined;
+      return latest ? statusModel(latest.history, scopeLabel(latest.key)) : undefined;
     }),
   );
   render(); // from workspace state alone: nothing is run
@@ -169,9 +165,9 @@ async function measure(sizes: WorkerSizeStore): Promise<void> {
     return;
   }
   sizes.record(scopeKey(root.fsPath, "build"), parsed.workers);
-  const top = budgets(parsed.workers, currentPlan())[0];
+  const top = budgets(parsed.workers)[0];
   const missing = parsed.unmeasured.length > 0 ? ` No size for ${parsed.unmeasured.join(", ")}.` : "";
   const text = `Bynk: ${budgetLine(top)}.${missing}`;
-  if (top.state === "over") void vscode.window.showWarningMessage(`${text} Over the limit: Cloudflare refuses the upload.`);
+  if (top.state === "over") void vscode.window.showWarningMessage(`${text} Over the limit: Cloudflare refuses the Worker.`);
   else void vscode.window.showInformationMessage(text);
 }

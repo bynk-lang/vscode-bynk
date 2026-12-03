@@ -295,7 +295,7 @@ describe("deploy readiness core (#221)", () => {
             contexts: sizes.map((gzip, i) => ({
               ...plan.plan.contexts[0],
               worker: `w${i}-staging`,
-              ...(gzip === undefined ? {} : { size: { rawBytes: gzip * 3, gzipBytes: gzip, largestModules: [] } }),
+              ...(gzip === undefined ? {} : { size: { rawBytes: gzip, gzipBytes: Math.floor(gzip / 3), largestModules: [] } }),
             })),
           },
         },
@@ -303,8 +303,8 @@ describe("deploy readiness core (#221)", () => {
       };
     };
 
-    it("fails over the free plan's limit, which blocks Deploy", () => {
-      const r = evaluateReadiness(withSizes([4 * MIB, MIB]));
+    it("fails over the limit, which blocks Deploy", () => {
+      const r = evaluateReadiness(withSizes([70 * MIB, MIB]));
       const c = check(r, "workerSize");
       assert.strictEqual(c.status, "fail");
       assert.match(c.summary, /over the size limit: w0-staging/);
@@ -312,9 +312,9 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(r.verdict, "blocked");
     });
 
-    it("uses the paid plan's limit when that is the plan", () => {
-      assert.strictEqual(check(evaluateReadiness(withSizes([4 * MIB], { platform: "paid" })), "workerSize").status, "pass");
-      assert.strictEqual(check(evaluateReadiness(withSizes([11 * MIB], { platform: "paid" })), "workerSize").status, "fail");
+    it("counts the uncompressed size, not the compressed one", () => {
+      const plan = parseDeployPlan(JSON.stringify({ contexts: [{ worker: "a-staging", size: { raw_bytes: 70 * MIB, gzip_bytes: MIB } }] }));
+      assert.strictEqual(check(evaluateReadiness(input({ plan: { kind: "plan", plan, warnings: "" } })), "workerSize").status, "fail");
     });
 
     it("passes only when every Worker is measured and within the limit", () => {

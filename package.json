@@ -2024,7 +2024,7 @@
             "Cloudflare Workers Paid: the higher limits."
           ],
           "default": "free",
-          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram, the payload-size hints and each Worker's bundle size against the Worker-size limit (the status bar, the Environments view and deploy readiness). The default is the free plan's lower limits."
+          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram and the payload-size hints. The default is the free plan's lower limits."
         },
         "bynk.platform.limitHints": {
           "type": "boolean",

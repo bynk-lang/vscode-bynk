@@ -32,27 +32,29 @@ import {
 const MIB = 1024 * 1024;
 const KIB = 1024;
 
-const size = (worker: string, gzipBytes: number, over: Partial<WorkerSize> = {}): WorkerSize => ({
+/** A Worker whose uncompressed bundle (the size that counts) is `rawBytes`. */
+const size = (worker: string, rawBytes: number, over: Partial<WorkerSize> = {}): WorkerSize => ({
   worker,
   contexts: [],
-  rawBytes: gzipBytes * 3,
-  gzipBytes,
+  rawBytes,
+  gzipBytes: Math.floor(rawBytes / 3),
   largestModules: [],
   ...over,
 });
 
-const wire = (gzip: number, extra: Record<string, unknown> = {}) => ({
-  raw_bytes: gzip * 3,
-  gzip_bytes: gzip,
+const wire = (raw: number, extra: Record<string, unknown> = {}) => ({
+  raw_bytes: raw,
+  gzip_bytes: Math.floor(raw / 3),
   largest_modules: [{ name: "src/a.js", bytes: 900 }],
   ...extra,
 });
 
 describe("the Worker-size limit in the platform limits table (#226)", () => {
-  it("is 3 MB on the free plan and 10 MB on paid, from Cloudflare's documented page", () => {
-    assert.strictEqual(limitOf("workerSize", "free"), 3 * MIB);
-    assert.strictEqual(limitOf("workerSize", "paid"), 10 * MIB);
+  it("is 64 MiB uncompressed on both plans, from Cloudflare's documented page (the compressed limits were removed on 4 September 2026)", () => {
+    assert.strictEqual(limitOf("workerSize", "free"), 64 * MIB);
+    assert.strictEqual(limitOf("workerSize", "paid"), 64 * MIB);
     assert.strictEqual(limitInfo("workerSize").source, "https://developers.cloudflare.com/workers/platform/limits/#worker-size");
+    assert.match(limitInfo("workerSize").note, /2026-09-04-increased-worker-size-limit/);
   });
 });
 
@@ -98,17 +100,22 @@ describe("thresholds", () => {
     assert.strictEqual(classify(1, Number.NaN), "over");
   });
 
-  it("uses the free plan's limit, or the paid plan's", () => {
-    const w = size("shop", 5 * MIB);
-    assert.strictEqual(budgetOf(w, "free").state, "over");
-    assert.strictEqual(budgetOf(w, "free").limit, 3 * MIB);
-    assert.strictEqual(budgetOf(w, "paid").state, "ok");
-    assert.strictEqual(budgetOf(w, "paid").limit, 10 * MIB);
-    assert.strictEqual(budgetOf(size("shop", 9 * MIB), "paid").state, "near");
+  it("compares the uncompressed size with one limit, whatever the plan", () => {
+    const b = budgetOf(size("shop", 5 * MIB));
+    assert.strictEqual(b.limit, 64 * MIB);
+    assert.strictEqual(b.state, "ok");
+    assert.strictEqual(budgetOf(size("shop", 52 * MIB)).state, "near");
+    assert.strictEqual(budgetOf(size("shop", 65 * MIB)).state, "over");
+  });
+
+  it("does not count the compressed size against the limit", () => {
+    // 100 MiB uncompressed that gzips under any old limit is still over.
+    assert.strictEqual(budgetOf(size("a", 100 * MIB, { gzipBytes: MIB })).state, "over");
+    assert.strictEqual(budgetOf(size("a", MIB, { gzipBytes: 100 * MIB })).state, "ok");
   });
 
   it("prefers a limit the CLI reports, and ignores one that is not a positive integer", () => {
-    assert.strictEqual(workerLimit(size("a", 1, { limitBytes: 500 }), "free"), 500);
+    assert.strictEqual(workerLimit(size("a", 1, { limitBytes: 500 })), 500);
     assert.strictEqual(parseBundleSize(wire(10, { limit_bytes: 0 }))?.limitBytes, undefined);
     assert.strictEqual(parseBundleSize(wire(10, { limit_bytes: -5 }))?.limitBytes, undefined);
     assert.strictEqual(parseBundleSize(wire(10, { limit_bytes: "big" }))?.limitBytes, undefined);
@@ -116,7 +123,7 @@ describe("thresholds", () => {
   });
 
   it("orders Workers by the share of the limit they use", () => {
-    const order = budgets([size("small", MIB), size("big", 2 * MIB), size("mid", MIB + 1)], "free").map((b) => b.size.worker);
+    const order = budgets([size("small", MIB), size("big", 2 * MIB), size("mid", MIB + 1)]).map((b) => b.size.worker);
     assert.deepStrictEqual(order, ["big", "mid", "small"]);
   });
 });
@@ -175,7 +182,7 @@ describe("`bynk build --format json`", () => {
     const r = parseBuildReport(report([{ worker: "shop-orders", size: wire(1200) }, { worker: "shop-payment", size: wire(2400) }]));
     assert.strictEqual(r.kind, "sizes");
     if (r.kind !== "sizes") return;
-    assert.deepStrictEqual(r.workers.map((w) => [w.worker, w.gzipBytes]), [["shop-orders", 1200], ["shop-payment", 2400]]);
+    assert.deepStrictEqual(r.workers.map((w) => [w.worker, w.rawBytes]), [["shop-orders", 1200], ["shop-payment", 2400]]);
     assert.deepStrictEqual(r.unmeasured, []);
   });
 
@@ -210,7 +217,7 @@ describe("`bynk deploy --dry-run --format json`", () => {
       { worker: "shop-bad-staging", size: { raw_bytes: "x", gzip_bytes: 1 } },
     ]);
     const { measured, unmeasured } = planSizes(p);
-    assert.deepStrictEqual(measured.map((w) => [w.worker, w.contexts, w.gzipBytes]), [["shop-payment-staging", ["shop.payment"], 1000]]);
+    assert.deepStrictEqual(measured.map((w) => [w.worker, w.contexts, w.rawBytes]), [["shop-payment-staging", ["shop.payment"], 1000]]);
     assert.deepStrictEqual(unmeasured, ["shop-orders-staging", "shop-bad-staging"]);
   });
 
@@ -223,38 +230,37 @@ describe("`bynk deploy --dry-run --format json`", () => {
 
 describe("the readiness verdict", () => {
   it("fails when a Worker is over the limit, naming it and the limit", () => {
-    const v = sizeVerdict([size("big", 4 * MIB), size("small", MIB)], [], "free");
+    const v = sizeVerdict([size("big", 70 * MIB), size("small", MIB)], []);
     assert.strictEqual(v.status, "fail");
     assert.match(v.summary, /a Worker is over the size limit: big/);
-    assert.ok(v.details.some((d) => d.includes("4 MiB of 3 MiB")));
-    assert.ok(v.details.some((d) => d.includes("bynk.platform.plan")));
+    assert.ok(v.details.some((d) => d.includes("70 MiB of 64 MiB")));
   });
 
-  it("fails on the free plan what passes on the paid plan", () => {
-    assert.strictEqual(sizeVerdict([size("a", 5 * MIB)], [], "free").status, "fail");
-    assert.strictEqual(sizeVerdict([size("a", 5 * MIB)], [], "paid").status, "pass");
+  it("does not key the limit off the plan: nothing in the verdict mentions one", () => {
+    const v = sizeVerdict([size("big", 70 * MIB)], []);
+    assert.ok(!v.details.concat(v.summary).some((d) => /bynk\.platform\.plan|free plan|paid plan/.test(d)));
   });
 
   it("fails over the limit even when another Worker has no size", () => {
-    assert.strictEqual(sizeVerdict([size("big", 4 * MIB)], ["other"], "free").status, "fail");
+    assert.strictEqual(sizeVerdict([size("big", 70 * MIB)], ["other"]).status, "fail");
   });
 
   it("passes only when every Worker has a size within the limit", () => {
-    const v = sizeVerdict([size("a", MIB), size("b", 2 * MIB)], [], "free");
+    const v = sizeVerdict([size("a", MIB), size("b", 2 * MIB)], []);
     assert.strictEqual(v.status, "pass");
     assert.match(v.summary, /all 2 Workers are within the limit/);
-    assert.strictEqual(sizeVerdict([size("a", 3 * MIB)], [], "free").status, "pass", "exactly the limit is not over");
+    assert.strictEqual(sizeVerdict([size("a", 64 * MIB)], []).status, "pass", "exactly the limit is not over");
   });
 
   it("is unavailable, never passed, with no sizes at all", () => {
-    const v = sizeVerdict([], [], "free");
+    const v = sizeVerdict([], []);
     assert.strictEqual(v.status, "unavailable");
     assert.match(v.summary, /need a newer bynk/);
-    assert.strictEqual(sizeVerdict([], ["a"], "paid").status, "unavailable");
+    assert.strictEqual(sizeVerdict([], ["a"]).status, "unavailable");
   });
 
   it("is unavailable, never passed, when a Worker has no size", () => {
-    const v = sizeVerdict([size("a", MIB)], ["b"], "free");
+    const v = sizeVerdict([size("a", MIB)], ["b"]);
     assert.strictEqual(v.status, "unavailable");
     assert.match(v.summary, /no size for b/);
   });
@@ -314,30 +320,29 @@ describe("the status bar", () => {
   const history = (...workers: WorkerSize[]): ScopeHistory => ({ latest: { at: 1, workers } });
 
   it("shows nothing without sizes", () => {
-    assert.strictEqual(statusModel(undefined, "free", "x"), undefined);
-    assert.strictEqual(statusModel(history(), "free", "x"), undefined);
+    assert.strictEqual(statusModel(undefined, "x"), undefined);
+    assert.strictEqual(statusModel(history(), "x"), undefined);
   });
 
   it("shows the largest Worker against the limit, ok under 80%", () => {
-    const m = statusModel(history(size("a", MIB), size("b", 2 * MIB)), "free", "shop, last build");
+    const m = statusModel(history(size("a", MIB), size("b", 16 * MIB)), "shop, last build");
     assert.ok(m);
-    assert.strictEqual(m.text, "2 MiB / 3 MiB");
+    assert.strictEqual(m.text, "16 MiB / 64 MiB");
     assert.strictEqual(m.tone, "ok");
-    assert.ok(m.tooltip.some((l) => l.includes("b: about 2 MiB of 3 MiB (67%)")));
+    assert.ok(m.tooltip.some((l) => l.includes("b: about 16 MiB of 64 MiB (25%)")));
   });
 
-  it("is amber past 80% and red past the limit, by plan", () => {
-    assert.strictEqual(statusModel(history(size("a", 2.6 * MIB)), "free", "x")?.tone, "near");
-    assert.strictEqual(statusModel(history(size("a", 3.5 * MIB)), "free", "x")?.tone, "over");
-    assert.strictEqual(statusModel(history(size("a", 3.5 * MIB)), "paid", "x")?.tone, "ok");
+  it("is amber past 80% and red past the limit", () => {
+    assert.strictEqual(statusModel(history(size("a", 52 * MIB)), "x")?.tone, "near");
+    assert.strictEqual(statusModel(history(size("a", 65 * MIB)), "x")?.tone, "over");
   });
 
   it("counts several Workers over, and says the trend of the largest", () => {
     const h: ScopeHistory = {
-      latest: { at: 2, workers: [size("a", 4 * MIB), size("b", 5 * MIB)] },
-      previous: { at: 1, workers: [size("b", 5 * MIB - 120 * KIB)] },
+      latest: { at: 2, workers: [size("a", 70 * MIB), size("b", 80 * MIB)] },
+      previous: { at: 1, workers: [size("b", 80 * MIB - 120 * KIB)] },
     };
-    const m = statusModel(h, "free", "x");
+    const m = statusModel(h, "x");
     assert.ok(m?.text.endsWith("(2 over)"));
     assert.ok(m?.tooltip.includes("b: +120 KiB since last build"));
   });
@@ -345,10 +350,7 @@ describe("the status bar", () => {
 
 describe("a Worker's tooltip and node match", () => {
   it("lists the five largest modules and the trend", () => {
-    const b = budgetOf(
-      size("a", 2 * MIB, { largestModules: [1, 2, 3, 4, 5, 6].map((n) => ({ name: `m${n}.js`, bytes: n * KIB })) }),
-      "free",
-    );
+    const b = budgetOf(size("a", 2 * MIB, { largestModules: [1, 2, 3, 4, 5, 6].map((n) => ({ name: `m${n}.js`, bytes: n * KIB })) }));
     const lines = workerTooltip(b, 120 * KIB);
     assert.ok(lines.includes("+120 KiB since last build"));
     assert.strictEqual(lines.filter((l) => /^ {2}m\d\.js/.test(l)).length, 5);
@@ -357,8 +359,8 @@ describe("a Worker's tooltip and node match", () => {
   it("matches a size by Worker name, else by exactly the contexts the node holds", () => {
     const same = (a: string, b: string) => a === b;
     const sizes = [size("shop-payment-staging", 1, { contexts: ["shop.payment"] }), size("core", 2, { contexts: ["a", "b"] })];
-    assert.strictEqual(sizeForWorker(sizes, "core", [], same)?.gzipBytes, 2);
-    assert.strictEqual(sizeForWorker(sizes, "shop-payment", ["shop.payment"], same)?.gzipBytes, 1);
+    assert.strictEqual(sizeForWorker(sizes, "core", [], same)?.rawBytes, 2);
+    assert.strictEqual(sizeForWorker(sizes, "shop-payment", ["shop.payment"], same)?.rawBytes, 1);
     assert.strictEqual(sizeForWorker(sizes, "x", ["a"], same), undefined, "a subset of a Worker's contexts is not that Worker");
     assert.strictEqual(sizeForWorker(sizes, "x", [], same), undefined);
   });

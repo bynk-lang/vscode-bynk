@@ -206,18 +206,19 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
   source state, and the open panel refreshes on save. (`bynk deploy --dry-run`
   records its schema in `bynk.schema.lock` even when it only plans; the editor
   puts an existing file back byte for byte.)
-- **Worker size** — each Worker's compressed bundle size against Cloudflare's
-  Worker-size limit (3 MB on the free plan, 10 MB on paid; `bynk.platform.plan`
-  chooses). A status bar item shows the largest Worker (amber past 80% of the
-  limit, red past it), the Environments view shows each Worker's size and, in its
-  tooltip, its five largest modules and the change since the last build ("+120
-  KiB since last build"), and **Check Deploy Readiness** fails when a Worker is
-  over the limit. The sizes are `bynk`'s, from Wrangler's own dry-run bundle
-  (`bynk` v0.884.8 or later): the extension never measures a bundle itself, and
-  never runs anything when a folder opens. They come from the deploy plan the
-  extension already runs (Show Deploy Plan, Check Deploy Readiness, Deploy), or
-  from **Bynk: Measure Worker Sizes**, which runs `bynk build --target workers
-  --format json`. The compressed size is `bynk`'s approximation. With a
+- **Worker size** — each Worker's uncompressed bundle size against Cloudflare's
+  Worker-size limit, 64 MiB on every plan (since 4 September 2026 Cloudflare
+  checks only the uncompressed bundle; the old 3 MB and 10 MB compressed limits
+  are gone, so `bynk.platform.plan` plays no part). A status bar item shows the
+  largest Worker (amber past 80% of the limit, red past it), the Environments
+  view shows each Worker's size and, in its tooltip, its five largest modules
+  and the change since the last build ("+120 KiB since last build"), and
+  **Check Deploy Readiness** fails when a Worker is over the limit. The sizes are
+  `bynk`'s, from Wrangler's own dry-run bundle (`bynk` v0.884.8 or later): the
+  extension never measures a bundle itself, and never runs anything when a
+  folder opens. They come from the deploy plan the extension already runs (Show
+  Deploy Plan, Check Deploy Readiness, Deploy), or from **Bynk: Measure Worker
+  Sizes**, which runs `bynk build --target workers --format json`. With a
   toolchain that reports no sizes, or a Worker `wrangler` could not bundle, no
   size is shown and the readiness check says it was **not checked**, never
   passed.
@@ -778,7 +779,7 @@ its own, and is restored after **Developer: Reload Window**.
 | `bynk.inlineDocRendering.enable` | `true` | Render `--- … ---` doc comments in place with light Markdown styling while reading the source. |
 | `bynk.views.refresh` | `onSave` | When open model views re-request their model: `onSave`, `onType` (about 500 ms after the last edit), or `manual` (the view's Refresh button). A hidden view catches up when shown. |
 | `bynk.client.check` | `true` | Warn in the status bar when the generated TypeScript client of a project with `[build.client]` in `bynk.toml` is stale or missing. Runs `bynk client --check` after a save that could change it (not under `bynk.views.refresh` = `manual`), and skips a project that has errors. The status item offers **Regenerate** (when the extension has that command) and **Show difference**; **Bynk: Check Generated Client** checks on demand. |
-| `bynk.platform.plan` | `free` | Your Cloudflare Workers plan (`free` or `paid`), which chooses the platform limits the extension warns about: the CPU-time note in **Show Request Timing**, the payload-size hints and each Worker's size against the Worker-size limit. The default is the free plan's lower limits. |
+| `bynk.platform.plan` | `free` | Your Cloudflare Workers plan (`free` or `paid`), which chooses the platform limits the extension warns about: the CPU-time note in **Show Request Timing** and the payload-size hints. The default is the free plan's lower limits. |
 | `bynk.platform.limitHints` | `true` | Show an Information diagnostic (source `bynk limits`) on a handler whose payload may pass a platform limit: a queue handler whose message holds `Bytes`, a `List` or a `Map`. It only says "may". |
 | `bynk.viewsCodeLens` | `false` | Show a `Wire contract` CodeLens above each service and agent handler, beside the `Show Sequence` lens. |
 | `bynk.scenario.codeLens` | `true` | Show `Run scenario` and `Run step` CodeLenses, and each step's last result, in `.bynk-http` scenario files. |

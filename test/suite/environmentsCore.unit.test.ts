@@ -361,8 +361,8 @@ describe("Worker groups in the Environments view (#182)", () => {
 describe("Worker sizes in the Environments tree (#226)", () => {
   const MIB = 1024 * 1024;
   const history = (gzip: number, before?: number) => ({
-    latest: { at: 2, workers: [{ worker: "shop-payment", contexts: [], rawBytes: gzip * 3, gzipBytes: gzip, largestModules: [{ name: "src/a.js", bytes: 900 }] }] },
-    ...(before === undefined ? {} : { previous: { at: 1, workers: [{ worker: "shop-payment", contexts: [], rawBytes: 1, gzipBytes: before, largestModules: [] }] } }),
+    latest: { at: 2, workers: [{ worker: "shop-payment", contexts: [], rawBytes: gzip, gzipBytes: Math.floor(gzip / 3), largestModules: [{ name: "src/a.js", bytes: 900 }] }] },
+    ...(before === undefined ? {} : { previous: { at: 1, workers: [{ worker: "shop-payment", contexts: [], rawBytes: before, gzipBytes: 0, largestModules: [] }] } }),
   });
   const find = (tree: EnvTreeNode[], id: string): EnvTreeNode | undefined => {
     for (const n of tree) {
@@ -375,10 +375,10 @@ describe("Worker sizes in the Environments tree (#226)", () => {
   const base = { lock: LOCK, drift: null, migrations: { kind: "unavailable" as const, detail: "" } };
 
   it("shows the size, the five largest modules and the trend on the Worker, and marks one over the limit", () => {
-    const tree = buildEnvironmentsTree({ ...base, sizes: () => ({ history: history(4 * MIB, 4 * MIB - 120 * 1024), plan: "free" }) });
+    const tree = buildEnvironmentsTree({ ...base, sizes: () => ({ history: history(70 * MIB, 70 * MIB - 120 * 1024) }) });
     const node = find(tree, "default/shop.payment");
     assert.ok(node, "the Worker's node");
-    assert.match(node.description ?? "", /over the limit · 4 MiB \(133%\)/);
+    assert.match(node.description ?? "", /over the limit · 70 MiB \(109%\)/);
     assert.match(node.tooltip ?? "", /\+120 KiB since last build/);
     assert.match(node.tooltip ?? "", /src\/a\.js: 900 B/);
   });
@@ -388,7 +388,7 @@ describe("Worker sizes in the Environments tree (#226)", () => {
     assert.ok(none && !/MiB|KiB/.test(none.description ?? ""));
     const other = find(buildEnvironmentsTree({ ...base, sizes: () => undefined }), "default/shop.payment");
     assert.ok(other && !/MiB|KiB/.test(other.description ?? ""));
-    const tree = buildEnvironmentsTree({ ...base, sizes: () => ({ history: { latest: { at: 1, workers: [{ worker: "elsewhere", contexts: [], rawBytes: 1, gzipBytes: 1, largestModules: [] }] } }, plan: "free" }) });
+    const tree = buildEnvironmentsTree({ ...base, sizes: () => ({ history: { latest: { at: 1, workers: [{ worker: "elsewhere", contexts: [], rawBytes: 1, gzipBytes: 1, largestModules: [] }] } } }) });
     assert.ok(!/B\)/.test(find(tree, "default/shop.payment")?.description ?? ""));
   });
 });

@@ -112,12 +112,12 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
   },
   {
     id: "workerSize",
-    label: "Worker size (compressed)",
+    label: "Worker size (uncompressed)",
     unit: "bytes",
-    free: 3 * MB,
-    paid: 10 * MB,
+    free: 64 * MB,
+    paid: 64 * MB,
     source: "https://developers.cloudflare.com/workers/platform/limits/#worker-size",
-    note: "The size of the Worker after compression (gzip), including its Wasm and data modules. Free is 3 MB, Paid 10 MB.",
+    note: "The same on both plans. Since 4 September 2026 only the uncompressed bundle counts (Wrangler's \"Total Upload\"); the old compressed limits of 3 MB (Free) and 10 MB (Paid) are gone, and the gzip size is no longer a limit (https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/).",
   },
 ];
 

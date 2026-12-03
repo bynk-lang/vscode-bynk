@@ -33,7 +33,6 @@
 import { groupHolding, sameContext, type WorkerGroup } from "./contextNames";
 import { migrationWarnings, migrationWarningText, parseDeployLock } from "./environmentsCore";
 import { type DeployPlan, type DeployTarget, type PlanOutcome, planSizes } from "./deployPlan";
-import { DEFAULT_PLAN, type Plan } from "./platformLimitsCore";
 import { sizeVerdict } from "./workerSizeCore";
 import { escapeHtml } from "./cliCore";
 import { type ClassStatus, contextOf } from "./migrationsCore";
@@ -100,8 +99,6 @@ export interface ReadinessInput {
   lock: string | undefined;
   groups: readonly WorkerGroup[];
   tests: TestsInput;
-  /** The account's Workers plan (`bynk.platform.plan`), which chooses the size limit. */
-  platform?: Plan;
 }
 
 const worst = (checks: ReadinessCheck[]): Verdict =>
@@ -470,7 +467,7 @@ function workerSizeCheck(input: ReadinessInput): ReadinessCheck {
     return { id: "workerSize", title, status: "unavailable", summary: `not checked: ${why}`, details: [] };
   }
   const { measured, unmeasured } = planSizes(plan.plan);
-  const v = sizeVerdict(measured, unmeasured, input.platform ?? DEFAULT_PLAN);
+  const v = sizeVerdict(measured, unmeasured);
   return { id: "workerSize", title, ...v, ...(v.status === "fail" ? { fix: { target: "environments" as const, label: "Show Environments" } } : {}) };
 }
 
