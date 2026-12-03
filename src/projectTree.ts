@@ -40,7 +40,7 @@ import {
   type ClassStatus,
 } from "./migrationsCore";
 import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import { type PendingClass, pendingClasses, pendingLabel, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
+import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
 import { clearProjectRoots, projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
@@ -744,6 +744,8 @@ export function registerProjectTree(
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
+    // #228: the read-only locked-shape document for a server without the step action.
+    registerLockedShapeProvider(),
     // #228: "Write Migration Step…", over the server's own code action.
     registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
     registerLocalCommand("bynk.project.showArchitectureMap", (node?: Node) => {
