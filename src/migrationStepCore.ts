@@ -244,8 +244,9 @@ export function blankNonCode(text: string): string {
   return out.join("");
 }
 
-/** The `_` holes in the `migrate from N` block of the agent: a lone `_` token
- *  between the block's braces, outside comments and strings. `from` picks the step;
+/** The `_` holes in the `migrate from N` block of the agent: a lone `_` that is the
+ *  whole right-hand side of a `field := _` assignment between the block's braces,
+ *  outside comments and strings. `from` picks the step;
  *  without it the first `migrate from` block is read. The first hole's offset is the
  *  cursor's place. */
 export function findHoles(text: string, from?: number): Holes {
@@ -265,10 +266,13 @@ export function findHoles(text: string, from?: number): Holes {
     }
   }
   const body = code.slice(open, close);
-  const holes = [...body.matchAll(/(?<![A-Za-z0-9_])_(?![A-Za-z0-9_])/g)];
+  // A hole is the shape the server writes: a lone `_` that is the whole right-hand
+  // side of a `field := _` assignment. A wildcard pattern (`case _ =>`) or a `_`
+  // binding in a step the author has started to fill is not one.
+  const holes = [...body.matchAll(/:=[ \t]*(_)(?=[ \t]*(?:\r?\n|;|\}|$))/g)];
   return holes.length === 0
     ? { count: 0, header: headerAt }
-    : { count: holes.length, first: open + holes[0].index!, header: headerAt };
+    : { count: holes.length, first: open + holes[0].index! + holes[0][0].lastIndexOf("_"), header: headerAt };
 }
 
 /** Whether the agent has a `migrate from N` block, lexically (comments and strings

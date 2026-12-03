@@ -176,6 +176,22 @@ describe("migrationStepCore: holes", () => {
     );
     assert.strictEqual(findHoles(t, 1).count, 0);
   });
+  it("counts only a `field := _` assignment: a wildcard pattern or a `_` binding in a filled step is not a hole", () => {
+    const filled = written.replace(
+      "owner := _",
+      "owner := match old.owner {\n      case _ => 0\n    }\n    let _ = old.total\n    note := f(_)\n    other := _ + 1",
+    );
+    assert.deepStrictEqual({ count: findHoles(filled, 1).count, first: findHoles(filled, 1).first }, { count: 0, first: undefined });
+    // The first hole is the assignment, not an earlier wildcard.
+    const mixed = written.replace("owner := _", "owner := match old.owner {\n      case _ => 0\n    }\n    total := _");
+    const h = findHoles(mixed, 1);
+    assert.strictEqual(h.count, 1);
+    assert.strictEqual(mixed.slice(h.first! - 9, h.first! + 1), "total := _");
+  });
+  it("accepts the hole before a semicolon, a brace or the end of the text", () => {
+    assert.strictEqual(findHoles("agent A { migrate from 1 (old: V) { x := _; y := 2 } }", 1).count, 1);
+    assert.strictEqual(findHoles("agent A { migrate from 1 (old: V) { x := _ } }", 1).count, 1);
+  });
   it("reads the named step only", () => {
     const t = written + "agent Other {\n  migrate from 2 (old: X) {\n    a := _\n    b := _\n  }\n}\n";
     assert.strictEqual(findHoles(t, 1).count, 1);
