@@ -140,6 +140,16 @@ describe("parseDeployPlan: every kind the compiler prints (#264)", () => {
     assert.match(r2?.detail ?? "", /jurisdiction eu/);
   });
 
+  it("keeps every entry of every known list, whatever field names it", () => {
+    for (const rawCtx of raw.contexts) {
+      const parsed = plan.contexts.find((c) => c.worker === rawCtx.worker);
+      for (const kind of OTHER_BINDING_LISTS) {
+        const entries = (rawCtx[kind] as unknown[] | undefined) ?? [];
+        assert.strictEqual(parsed?.otherBindings?.filter((b) => b.kind === kind).length ?? 0, entries.length, `${rawCtx.worker}.${kind}`);
+      }
+    }
+  });
+
   it("keeps orphans beyond kv, workers and queues, and an orphaned group's members", () => {
     const kinds = new Set(plan.orphans.other?.map((o) => o.kind));
     assert.deepStrictEqual([...kinds].sort(), ["d1", "hyperdrive", "r2", "vectorize"]);
@@ -153,10 +163,20 @@ describe("parseDeployPlan: every kind the compiler prints (#264)", () => {
 
   // The golden test of open question 7: a key the compiler adds that the model
   // does not know fails here, so that someone looks at it.
-  it("knows every key the compiler prints for a Worker, and for the orphans", () => {
+  const unknownKeys = (c: Record<string, unknown>): string[] => {
     const known = new Set([...PLAN_CONTEXT_KEYS, ...OTHER_BINDING_LISTS]);
+    return Object.keys(c).filter((k) => !known.has(k));
+  };
+
+  it("flags a Worker key that is in no list, even one the parser skips as no binding", () => {
+    // `renames` has no `binding`/`class`, so the parser leaves it out of the bindings;
+    // the golden check below is what makes someone look at it.
+    assert.deepStrictEqual(unknownKeys({ worker: "w", r2: [], renames: [{ from: "a", to: "b" }], frobnicators: [] }), ["renames", "frobnicators"]);
+  });
+
+  it("knows every key the compiler prints for a Worker, and for the orphans", () => {
     for (const c of raw.contexts) {
-      for (const key of Object.keys(c)) assert.ok(known.has(key), `a new key on a Worker's plan: ${key}`);
+      assert.deepStrictEqual(unknownKeys(c), [], "a new key on a Worker's plan");
     }
     const knownOrphans = new Set(["kv", "workers", "queues", "worker_contexts", "r2", "vectorize", "d1", "hyperdrive"]);
     for (const key of Object.keys(raw.orphans)) assert.ok(knownOrphans.has(key), `a new orphan kind: ${key}`);
