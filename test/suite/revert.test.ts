@@ -164,9 +164,38 @@ describe("Bynk revert (#222)", () => {
     if (process.platform === "win32") this.skip();
     this.timeout(60_000);
     process.env.BYNK_FAKE_REVERT = "refused";
-    await revert({ environment: "staging", worker: "retired", contexts: ["old.a", "old.b"] });
-    await waitFor(() => runs().length, (n) => n === 1, "the dry run");
-    assert.deepStrictEqual(runs()[0].argv, ["revert", "--dry-run", "--format", "json", "--env", "staging", "--worker", "retired"]);
+    // The ledger records it (a preset is checked against the project and its ledger).
+    const lock = path.join(dir, "bynk.deploy.lock");
+    const original = fs.readFileSync(lock, "utf8");
+    fs.writeFileSync(lock, `${original}\n[environments.staging.workers.retired]\ndeployed = true\ncontexts = ["old.a", "old.b"]\n`);
+    try {
+      await revert({ environment: "staging", worker: "retired", contexts: ["old.a", "old.b"] });
+      await waitFor(() => runs().length, (n) => n === 1, "the dry run");
+      assert.deepStrictEqual(runs()[0].argv, ["revert", "--dry-run", "--format", "json", "--env", "staging", "--worker", "retired"]);
+    } finally {
+      fs.writeFileSync(lock, original);
+    }
+  });
+
+  it("a preset naming a Worker, context or value the project does not have runs nothing (#268)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(60_000);
+    answer = "Revert";
+    for (const preset of [
+      { environment: "staging", worker: "nobody" },
+      { environment: "staging", worker: "retired" }, // not in the manifest or this ledger
+      { environment: "staging", context: "no.such" },
+      { environment: "staging", worker: ["core"] },
+      { environment: 5, worker: "core" },
+      { environment: "staging", worker: "core", contexts: ["--yes"] },
+      "core",
+      [],
+    ]) {
+      await revert(preset as object);
+    }
+    assert.deepStrictEqual(runs(), [], "no bynk run of any kind");
+    assert.strictEqual(modals.length, 0);
+    assert.ok(errors.length >= 8, "each is refused with a message");
   });
 
   it("missing credentials are the CLI's to report: the extension says so and runs nothing more", async function () {

@@ -85,8 +85,15 @@ export function actionTextOf(n: DeployNode): string {
 /** The text Worker boxes outlined for a refusal carry, so the outline is not colour alone. */
 export const REFUSED_TEXT = "✗ refused";
 
-/** Lines above the rows: stereotype, name, action, then the drift, then a refusal. */
-const headerLines = (n: DeployNode): number => 3 + (n.drift ? 1 : 0) + (n.refused ? 1 : 0);
+/** The size line a Worker box carries: the size against the limit, with the state in
+ *  words and a glyph beside the amber or red. */
+export function sizeLineOf(size: NonNullable<DeployNode["size"]>): string {
+  return size.state === "over" ? `✗ ${size.text} (over the limit)` : size.state === "near" ? `⚠ ${size.text} (past 80%)` : size.text;
+}
+
+/** Lines above the rows: stereotype, name, action, then the drift, the size, the
+ *  versions, then a refusal. */
+const headerLines = (n: DeployNode): number => 3 + (n.drift ? 1 : 0) + (n.size ? 1 : 0) + (n.versions ? 1 : 0) + (n.refused ? 1 : 0);
 
 interface Sized {
   w: number;
@@ -105,6 +112,8 @@ export function workerSize(n: DeployNode, measure: TextMeasurer): Sized {
     measure.width(n.id, "name") + (n.order !== undefined ? 2 * M.badge + 8 : 0),
     measure.width(actionTextOf(n), "small"),
     ...(n.drift ? [measure.width(n.drift.text, "small")] : []),
+    ...(n.size ? [measure.width(sizeLineOf(n.size), "small")] : []),
+    ...(n.versions ? [measure.width(n.versions, "small")] : []),
     ...(n.refused ? [measure.width(REFUSED_TEXT, "small")] : []),
     ...n.contexts.map((c) => measure.width(c.name, "label") + 16),
     ...n.chips.map((c) => measure.width(rowText(c), "small") + 16),

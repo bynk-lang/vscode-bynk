@@ -40,6 +40,17 @@ import { requestArchitectureModel } from "./architectureMap";
 import { diagramMessages } from "./diagramHost";
 import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
+import {
+  mergeFacets,
+  revertibleWorkers,
+  revertPresetFor,
+  type OverlayProvider,
+  VERSIONS_NEED_CREDENTIALS,
+  versionsFromRevertPlan,
+  type VersionsNote,
+} from "./deploymentFacetsCore";
+import type { Facets } from "./deploymentCore";
+import { revertArgs, revertOutcome, type RevertPlan } from "./revertCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
@@ -111,6 +122,27 @@ export function registerDeploymentDiagram(
     const model = p.model ?? p.skeleton;
     return model ? revealTable(model, arch) : new Map();
   };
+  // #222: the opt-in version facet. What "Show versions" last came to, for the
+  // environment and root it was asked for; the provider offers it only to a drawing
+  // of the same environment in the same project.
+  let versionsState: { root: string; environment: string; plan?: RevertPlan; note: VersionsNote } | undefined;
+  let versionsSeq = 0;
+  const versionListeners = new Set<() => void>();
+  const versionsFor = (): typeof versionsState =>
+    versionsState && target && versionsState.root === target.root.toString() && versionsState.environment === target.environment ? versionsState : undefined;
+  const versionsProvider: OverlayProvider = {
+    facets: (model) => {
+      const v = versionsFor();
+      const out = new Map<string, Partial<Facets>>();
+      if (!v?.plan || v.environment !== model.environment) return out;
+      for (const [id, versions] of versionsFromRevertPlan(v.plan, model)) out.set(id, { versions });
+      return out;
+    },
+    onDidChange: (l) => {
+      versionListeners.add(l);
+      return { dispose: () => void versionListeners.delete(l) };
+    },
+  };
   const shared = diagramMessages(context, "deployment diagram");
   context.subscriptions.push({ dispose: () => shared.dispose() });
   let latest = 0;
@@ -150,8 +182,13 @@ export function registerDeploymentDiagram(
   const compose = (): DeploymentPayload | undefined => {
     if (!base || !feed.current) return undefined;
     const withExtras = withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt));
+    // The overlays' facets (versions) join the plan's Workers; the ledger says which may be reverted.
+    const model = withExtras.model ? mergeFacets(withExtras.model, [versionsProvider]) : undefined;
+    const note = versionsFor()?.note;
     return {
       ...withExtras,
+      ...(model ? { model, revertable: revertibleWorkers(model, feed.current.lock) } : {}),
+      ...(model && note ? { versions: note } : {}),
       environments: environmentChoices(envList, withExtras.environment),
       revealable: [...tableFor(withExtras).keys()],
     };
@@ -273,6 +310,10 @@ export function registerDeploymentDiagram(
         return pickAnother();
       case "refresh":
         return refresh();
+      case "action":
+        return runAction(action);
+      case "showVersions":
+        return showVersions();
     }
   };
 
@@ -306,6 +347,8 @@ export function registerDeploymentDiagram(
       locations = new Map();
       feed.reset();
       feedRoot = undefined;
+      versionsState = undefined;
+      versionsSeq++; // a versions check still running has nowhere to land
       planStartedAt = undefined;
       lastEditAt = undefined;
       target = undefined;
@@ -339,6 +382,11 @@ export function registerDeploymentDiagram(
           arch = null; // and neither are its links
         }
         feedRoot = root;
+        // Versions are for one environment of one project: another's are not these.
+        if (versionsState && (versionsState.root !== root.toString() || versionsState.environment !== environment)) {
+          versionsState = undefined;
+          versionsSeq++;
+        }
         target = { root, environment };
         void context.workspaceState.update(LAST_ENV_KEY, environment);
         envList = await readEnvironments(root);
@@ -405,7 +453,7 @@ export function registerDeploymentDiagram(
       },
     );
     if (ran === "busy") {
-      void vscode.window.showInformationMessage("Bynk: a deployment plan is already running. Wait for it, or cancel it.");
+      void vscode.window.showInformationMessage(BUSY_MESSAGE);
     } else if (ran === "untrusted") {
       void vscode.window.showInformationMessage(TRUST_MESSAGE);
       if (panel) {
@@ -425,6 +473,82 @@ export function registerDeploymentDiagram(
       return false;
     }
     return pageMayAct({ trusted: true, hasTarget: target !== undefined, local: target !== undefined && allowLocalWork(target.root) });
+  };
+
+  /** The diagram is already running a plan, a revert or a versions check. */
+  const BUSY_MESSAGE = "Bynk: the deployment diagram is already running a plan, a revert or a version check. Wait for it to finish.";
+
+  /** "Revert…" on a Worker (#222). `pageAction` checked the action name, the
+   *  environment on show and that the Worker is one the ledger records; they are
+   *  checked again here against what the host holds now, and the preset is the host's
+   *  own, derived from the model it drew. Then the existing `bynk.revert` runs: its
+   *  dry run, its confirmation, and the extra production confirmation. */
+  const runAction = async (action: { environment: string; worker: string }): Promise<void> => {
+    if (!mayAct() || !target || !shown?.model) return;
+    if (action.environment !== target.environment || action.environment !== shown.environment) return;
+    if (!shown.revertable?.includes(action.worker)) return;
+    const preset = revertPresetFor(action.worker, shown.model, action.environment);
+    if (!preset) return;
+    const ran = await gate.run(
+      () => vscode.workspace.isTrusted,
+      async () => {
+        await vscode.commands.executeCommand("bynk.revert", preset);
+        // A revert moves what is live: versions read before it are no longer true.
+        if (versionsState) {
+          versionsState = undefined;
+          versionsSeq++;
+          for (const l of versionListeners) l();
+        }
+      },
+    );
+    if (ran === "busy") void vscode.window.showInformationMessage(BUSY_MESSAGE);
+    else if (ran === "untrusted") void vscode.window.showInformationMessage(TRUST_MESSAGE);
+  };
+
+  /** "Show versions" (#222): opt-in, for the environment on show only. It asks Cloudflare
+   *  through `bynk revert --dry-run`, which reads the credentials itself; the extension
+   *  reads none and prompts for none. A missing credential is a note on the page. */
+  const showVersions = async (): Promise<void> => {
+    if (!mayAct() || !target || !shown?.model) return;
+    const t = target;
+    const key = { root: t.root.toString(), environment: t.environment };
+    const mine = ++versionsSeq;
+    const ran = await gate.run(
+      () => vscode.workspace.isTrusted,
+      async () => {
+        versionsState = { ...key, note: { kind: "running", text: "Asking Cloudflare for the live versions…" } };
+        present();
+        let state: NonNullable<typeof versionsState>;
+        try {
+          const result = await runPlanReadOnly(t.root, revertArgs({ environment: key.environment }, "dryRun"));
+          const outcome = revertOutcome(result, false);
+          if (outcome.kind === "credentials") state = { ...key, note: { kind: "credentials", text: VERSIONS_NEED_CREDENTIALS } };
+          else if (outcome.kind === "failed" || outcome.kind === "cancelled") {
+            state = { ...key, note: { kind: "failed", text: "bynk could not read the live versions. Nothing was changed. See Bynk: Doctor if bynk is missing." } };
+          } else {
+            state = {
+              ...key,
+              plan: outcome.plan,
+              note:
+                outcome.kind === "refused"
+                  ? { kind: "refused", text: "bynk would refuse a revert right now; the versions it reported are shown." }
+                  : { kind: "ok", text: "Live and rollback-target versions from Cloudflare, as of now." },
+            };
+          }
+        } catch (e) {
+          state = {
+            ...key,
+            note: { kind: "failed", text: e instanceof BynkNotFoundError ? e.message : "bynk could not read the live versions. Nothing was changed." },
+          };
+        }
+        // Dropped when another request started, or the environment or project moved on while it ran.
+        if (mine !== versionsSeq || !panel || !target || target.root.toString() !== key.root || target.environment !== key.environment) return;
+        versionsState = state;
+        for (const l of versionListeners) l();
+      },
+    );
+    if (ran === "busy") void vscode.window.showInformationMessage(BUSY_MESSAGE);
+    else if (ran === "untrusted") void vscode.window.showInformationMessage(TRUST_MESSAGE);
   };
 
   const selectEnvironment = async (name: string): Promise<void> => {
@@ -498,6 +622,7 @@ export function registerDeploymentDiagram(
   context.subscriptions.push(
     { dispose: () => panel?.dispose() },
     { dispose: () => output?.dispose() },
+    versionsProvider.onDidChange(() => present()),
     registerLocalCommand("bynk.showDeploymentDiagram", (preset?: unknown) => show(preset)),
     // Not in package.json: what the open page was given, for the integration tests.
     vscode.commands.registerCommand("bynk._deploymentDiagram", () => shown),

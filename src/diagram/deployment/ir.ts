@@ -7,6 +7,7 @@
 import type { Binding, DeploymentModel, Trigger } from "../../deploymentCore";
 import { clip } from "../../deploymentDiagramCore";
 import type { DeploymentOverlay } from "../../deploymentOverlayCore";
+import { sizeBadge, versionsLine } from "../../deploymentFacetsCore";
 
 export type ChipKind = Binding["kind"];
 
@@ -42,6 +43,12 @@ export interface DeployNode {
   /** The ledger's drift for the Worker (#266): a state, and the glyph-and-words
    *  line drawn for it. Absent without an overlay. */
   drift?: { state: string; text: string };
+  /** The bundle size against the limit (#226), only when the plan reported one:
+   *  `text` is `raw / limit`, `state` and `stateText` say amber or red in words too,
+   *  `detail` is the tooltip. Absent, never "0" or "NaN", when there is no size. */
+  size?: { text: string; state: "ok" | "near" | "over"; stateText: string; detail: string };
+  /** `live v2 → target v1` from the opt-in version facet (#222). */
+  versions?: string;
   /** A refusal names this Worker: outlined, with the word "refused". */
   refused?: boolean;
   /** Drawn from the groups and the ledger before any plan: no action to show. */
@@ -115,8 +122,13 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
   const showSecrets = opts.secrets !== false;
   const drift = new Map((overlay?.workers ?? []).map((o) => [o.id, o] as const));
   const refused = new Set(overlay?.refused ?? []);
-  const nodes = model.workers.map((w): DeployNode => ({
+  const nodes = model.workers.map((w): DeployNode => {
+    const badge = sizeBadge(w.facets.size);
+    const versions = w.facets.versions;
+    return {
     id: w.id,
+    ...(badge ? { size: { text: clip(badge.text, LINE), state: badge.state, stateText: badge.stateText, detail: clip(badge.tooltip.join("\n")) } } : {}),
+    ...(versions ? { versions: clip(versionsLine(versions), LINE) } : {}),
     ...(w.uploadOrder !== undefined ? { order: w.uploadOrder } : {}),
     action: w.action,
     ...(w.group ? { group: w.group.key } : {}),
@@ -136,7 +148,8 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
     ...(drift.has(w.id) ? { drift: { state: drift.get(w.id)?.drift ?? "unknown", text: clip(drift.get(w.id)?.text ?? "", LINE) } } : {}),
     ...(refused.has(w.id) ? { refused: true } : {}),
     ...(model.source === "skeleton" ? { skeleton: true } : {}),
-  }));
+    };
+  });
   const ids = new Set(nodes.map((n) => n.id));
   const edges = model.edges
     .filter((e) => ids.has(e.from) && ids.has(e.to))

@@ -30,7 +30,8 @@
 //
 // Dependency-free (no `vscode`), so the unit tests run in plain mocha.
 
-import type { WorkerGroup } from "./contextNames";
+import { sameContext, workerKey, type WorkerGroup } from "./contextNames";
+import { parseDeployLock } from "./ledgerDriftCore";
 import { validContextName, validEnvironmentName } from "./deployPlan";
 import { isProductionEnvironment, typedConfirmation } from "./migrationsCore";
 import { resolveScope } from "./workerGroups";
@@ -257,4 +258,83 @@ export function refusalSummary(plan: RevertPlan): string {
   return refused.length > 0
     ? `bynk refuses this revert (${refused.join("; ")}). Nothing was changed.`
     : "bynk could not confirm this revert is safe. Nothing was changed.";
+}
+
+// ---------------------------------------------------------------------------
+// A preset the command was started with
+
+/** What `bynk.revert` was started with (the Environments view, the deployment
+ *  diagram, or any caller of the registered command). */
+export interface RevertPreset {
+  environment?: string;
+  context?: string;
+  worker?: string;
+  contexts?: string[];
+}
+
+/** What the project has, for checking a preset against. */
+export interface PresetKnown {
+  /** The manifest's `[deploy.workers.<key>]` groups. */
+  groups: readonly WorkerGroup[];
+  /** The contexts the project's sources declare. */
+  contexts: readonly string[];
+  /** The ledger's Worker keys for the environment, and the contexts those records hold. */
+  ledgerWorkers: readonly string[];
+  ledgerContexts: readonly string[];
+}
+
+const MAX_PRESET_CONTEXTS = 200;
+
+/** Why a preset must not be acted on, or `undefined`. The command is registered, so
+ *  anything can call it with any value: every field must be the right type, a valid
+ *  name, and (for a Worker or context) one the project or its ledger has. Names are
+ *  also checked again when the arguments are built (`revertArgs`); this is the layer
+ *  that stops a name that is well formed but is not this project's. */
+export function presetProblem(preset: unknown, known: PresetKnown): string | undefined {
+  const shape = presetShape(preset);
+  if (shape || preset === undefined) return shape;
+  const p = preset as Record<string, unknown>;
+  const worker = p.worker as string | undefined;
+  if (worker) {
+    const has =
+      known.groups.some((g) => g.key === worker) ||
+      known.ledgerWorkers.includes(worker) ||
+      known.contexts.some((c) => workerKey(c, known.groups) === worker);
+    if (!has) return `${JSON.stringify(worker)} is not a Worker this project has`;
+  }
+  const context = p.context as string | undefined;
+  if (context) {
+    const has = known.contexts.includes(context) || known.ledgerContexts.includes(context) || known.ledgerWorkers.some((w) => sameContext(w, context));
+    if (!has) return `${JSON.stringify(context)} is not a context this project has`;
+  }
+  return undefined;
+}
+
+/** The shape alone: an object whose fields are the right types, with valid
+ *  `contexts`. Checked first, before anything is read from the preset. */
+export function presetShape(preset: unknown): string | undefined {
+  if (preset === undefined) return undefined;
+  if (typeof preset !== "object" || preset === null || Array.isArray(preset)) return "the revert request is not an object";
+  const p = preset as Record<string, unknown>;
+  for (const k of ["environment", "context", "worker"]) {
+    if (p[k] !== undefined && typeof p[k] !== "string") return `${k} is not text`;
+  }
+  if (p.contexts !== undefined) {
+    if (!Array.isArray(p.contexts) || p.contexts.length > MAX_PRESET_CONTEXTS || !p.contexts.every((c) => typeof c === "string" && validContextName(c))) {
+      return "contexts is not a list of context names";
+    }
+  }
+  return undefined;
+}
+
+/** The Worker keys and contexts `bynk.deploy.lock` records for `environment`
+ *  (none when the ledger is absent, unreadable, or lacks the environment). */
+export function ledgerNames(lock: string | undefined, environment: string): { workers: string[]; contexts: string[] } {
+  if (lock === undefined) return { workers: [], contexts: [] };
+  try {
+    const env = parseDeployLock(lock).find((e) => e.name === environment);
+    return { workers: env?.workers.map((w) => w.worker) ?? [], contexts: env?.workers.flatMap((w) => w.contexts ?? []) ?? [] };
+  } catch {
+    return { workers: [], contexts: [] };
+  }
 }

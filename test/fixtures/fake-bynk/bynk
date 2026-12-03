@@ -357,8 +357,14 @@ if (args[0] === "--version") {
     const plan = JSON.parse(fixture("revert-plan.json"));
     const at = args.indexOf("--env");
     if (at >= 0) plan.environment = args[at + 1];
-    process.stdout.write(JSON.stringify(plan, null, 2) + "\n");
-    process.exit(0);
+    // `BYNK_FAKE_REVERT_DELAY_MS`: wait that long first (a slow Cloudflare read).
+    const out = () => {
+      process.stdout.write(JSON.stringify(plan, null, 2) + "\n");
+      process.exit(0);
+    };
+    const wait = Number(process.env.BYNK_FAKE_REVERT_DELAY_MS || 0);
+    if (wait > 0) setTimeout(out, wait);
+    else out();
   }
   // `run-fails`: a real revert that fails (exit 1, a message on stderr);
   // `run-credentials`: one that finds no credentials (the recorded message).

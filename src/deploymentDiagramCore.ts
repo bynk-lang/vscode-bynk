@@ -10,6 +10,7 @@
 import type { DeployPlan, PlanEntry, PlanRunOutcome } from "./deployPlan";
 import { buildDeploymentModel, diagramUnavailableMessage, type DeploymentModel } from "./deploymentCore";
 import type { DeploymentOverlay } from "./deploymentOverlayCore";
+import type { VersionsNote } from "./deploymentFacetsCore";
 import { refusalNamesOf } from "./deploymentOverlayCore";
 import { validEnvironmentName } from "./deployPlan";
 import { isCopyText, isSaveFile } from "./sequenceMessages";
@@ -60,6 +61,12 @@ export interface DeploymentPayload {
    *  Host-internal: `withOverlay` drops it, so no entry's `subject` reaches the page,
    *  only the ids of the Workers it outlines (`overlay.refused`). */
   refusalNames?: PlanEntry[];
+  /** The ids of the Workers the page may ask to revert (#222): set by the host from
+   *  the ledger, only for a plan's drawing. `pageAction` accepts an `action` only for
+   *  one of these. */
+  revertable?: string[];
+  /** What the opt-in "Show versions" came to (#222); absent until it is asked for. */
+  versions?: VersionsNote;
 }
 
 /** Longest text the page is handed for one entry; the rest is cut, so a hostile
@@ -213,6 +220,11 @@ export type PageAction =
   | { kind: "reveal"; id: string }
   /** "Other…": the host asks with its own picker; the page names nothing. */
   | { kind: "pickEnvironment" }
+  /** "Revert…" on a Worker (#222): the host starts `bynk.revert`, which dry-runs and
+   *  confirms. `action` is from the closed list; `worker` is one the host sent. */
+  | { kind: "action"; action: PageActionName; environment: string; worker: string }
+  /** "Show versions": the host asks Cloudflare (through `bynk revert --dry-run`). */
+  | { kind: "showVersions" }
   /** `copyText` or `saveFile`, already checked by the shared guards; the host
    *  hands it to the shared handlers (the clipboard, the Save dialog). */
   | { kind: "shared" };
@@ -221,12 +233,26 @@ export type PageAction =
 export interface KnownToPage {
   environments: readonly string[];
   revealable: ReadonlySet<string>;
+  /** The environment on show: an `action` may name only this one. */
+  environment?: string;
+  /** The Workers the last payload said may be reverted. */
+  revertable?: ReadonlySet<string>;
 }
+
+/** The actions the page may ask for: a closed list (`promote` joins it with #222's
+ *  second part, not before). */
+export const PAGE_ACTIONS = ["revert"] as const;
+export type PageActionName = (typeof PAGE_ACTIONS)[number];
 
 /** What the page may name, taken from exactly the payload the host sent it: the
  *  dropdown's list and the ids it can open. Nothing sent, nothing accepted. */
 export function knownFrom(sent: DeploymentPayload | undefined): KnownToPage {
-  return { environments: sent?.environments ?? [], revealable: new Set(sent?.revealable ?? []) };
+  return {
+    environments: sent?.environments ?? [],
+    revealable: new Set(sent?.revealable ?? []),
+    environment: sent?.environment,
+    revertable: new Set(sent?.revertable ?? []),
+  };
 }
 
 const MAX_ID = 256;
@@ -240,7 +266,7 @@ const MAX_ID = 256;
  *  else, and either of the last two without `known`, is dropped. */
 export function pageAction(message: unknown, known?: KnownToPage): PageAction | undefined {
   if (typeof message !== "object" || message === null || Array.isArray(message)) return undefined;
-  const m = message as { type?: unknown; message?: unknown; name?: unknown; id?: unknown };
+  const m = message as { type?: unknown; message?: unknown; name?: unknown; id?: unknown; action?: unknown; environment?: unknown; worker?: unknown };
   if (m.type === "refresh") return { kind: "refresh" };
   if (m.type === "error" && typeof m.message === "string") {
     return { kind: "pageError", text: pageErrorLine(m.message) };
@@ -252,6 +278,18 @@ export function pageAction(message: unknown, known?: KnownToPage): PageAction | 
     if (!known || typeof m.name !== "string" || m.name.length > MAX_ID) return undefined;
     if (!validEnvironmentName(m.name) || !known.environments.includes(m.name)) return undefined;
     return { kind: "selectEnvironment", name: m.name };
+  }
+  if (m.type === "showVersions") return { kind: "showVersions" };
+  if (m.type === "action") {
+    // Closed list, then everything checked against what the host last sent: the
+    // environment on show, and a Worker its ledger records. Anything else is dropped.
+    if (!known || typeof m.action !== "string" || typeof m.environment !== "string" || typeof m.worker !== "string") return undefined;
+    const action = PAGE_ACTIONS.find((a) => a === m.action);
+    if (!action) return undefined;
+    if (m.environment.length > MAX_ID || m.worker.length === 0 || m.worker.length > MAX_ID) return undefined;
+    if (!validEnvironmentName(m.environment) || m.environment !== known.environment) return undefined;
+    if (!known.revertable?.has(m.worker)) return undefined;
+    return { kind: "action", action, environment: m.environment, worker: m.worker };
   }
   if (m.type === "reveal") {
     if (!known || typeof m.id !== "string" || m.id.length === 0 || m.id.length > MAX_ID) return undefined;

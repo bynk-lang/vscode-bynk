@@ -11,6 +11,9 @@ import {
   confirmation,
   credentialsMessage,
   formatRevertPlan,
+  ledgerNames,
+  presetProblem,
+  presetShape,
   parseRevertPlan,
   refusalSummary,
   revertArgs,
@@ -111,5 +114,64 @@ describe("confirmation (#222)", () => {
   it("does not describe a plain Worker as a group", () => {
     const c = confirmation({ environment: "staging" }, { ...plan, environment: "staging" }, []);
     assert.ok(!/Worker group/.test(c.detail));
+  });
+});
+
+describe("presetProblem: a preset the registered command was started with (#268)", () => {
+  const known = {
+    groups: [{ key: "core", contexts: ["shop.orders", "shop.catalogue"] }],
+    contexts: ["shop.orders", "shop.catalogue", "shop.payment"],
+    ledgerWorkers: ["core", "shop-payment", "retired"],
+    ledgerContexts: ["shop.orders", "shop.catalogue"],
+  };
+
+  it("accepts what the project has: a group, a context, a ledger-only Worker, and no scope", () => {
+    for (const p of [undefined, {}, { environment: "staging" }, { environment: "staging", worker: "core" }, { environment: "staging", context: "shop.payment" }, { environment: "staging", context: "" }, { environment: "staging", worker: "retired", contexts: ["old.a", "old.b"] }, { environment: "staging", worker: "shop-payment" }]) {
+      assert.strictEqual(presetProblem(p, known), undefined, JSON.stringify(p));
+    }
+  });
+
+  it("refuses a well-formed name the project does not have", () => {
+    assert.match(presetProblem({ environment: "staging", worker: "nobody" }, known) ?? "", /not a Worker this project has/);
+    assert.match(presetProblem({ environment: "staging", context: "no.such" }, known) ?? "", /not a context this project has/);
+  });
+
+  it("refuses a ledger-only Worker when the ledger has none", () => {
+    assert.ok(presetProblem({ worker: "retired" }, { ...known, ledgerWorkers: [] }));
+  });
+
+  it("refuses a value of the wrong type, however it is shaped", () => {
+    for (const p of ["revert", 5, null, [], [{ worker: "core" }]]) assert.ok(presetShape(p), JSON.stringify(p));
+    for (const k of ["environment", "context", "worker"]) {
+      for (const v of [1, true, null, ["core"], { a: 1 }]) assert.match(presetShape({ [k]: v }) ?? "", /is not text/, `${k}=${JSON.stringify(v)}`);
+    }
+    for (const c of ["core", [1], ["--yes"], ["a b"], Array.from({ length: 201 }, () => "a.b"), {}]) {
+      assert.ok(presetShape({ worker: "core", contexts: c }), JSON.stringify(c));
+    }
+  });
+
+  it("does not let a prototype key or a flag through as a Worker or context", () => {
+    for (const w of ["__proto__", "constructor", "toString", "--yes", "--worker"]) assert.ok(presetProblem({ worker: w }, known), w);
+    for (const c of ["__proto__", "--yes", "../x"]) assert.ok(presetProblem({ context: c }, known), c);
+  });
+});
+
+describe("ledgerNames", () => {
+  const lock = `version = 1
+
+[environments.staging.workers.core]
+deployed = true
+contexts = ["shop.orders", "shop.catalogue"]
+
+[environments.production.workers.other]
+deployed = true
+`;
+  it("reads the Worker keys and contexts for one environment only", () => {
+    assert.deepStrictEqual(ledgerNames(lock, "staging"), { workers: ["core"], contexts: ["shop.orders", "shop.catalogue"] });
+    assert.deepStrictEqual(ledgerNames(lock, "production"), { workers: ["other"], contexts: [] });
+  });
+  it("is empty when the ledger is absent, unreadable or lacks the environment", () => {
+    for (const l of [undefined, "= not toml [", ""]) assert.deepStrictEqual(ledgerNames(l, "staging"), { workers: [], contexts: [] });
+    assert.deepStrictEqual(ledgerNames(lock, "nope"), { workers: [], contexts: [] });
   });
 });

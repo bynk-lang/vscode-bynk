@@ -9,7 +9,7 @@
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
 import { kindWord } from "./ir";
-import { GHOST_CAPTION, REFUSED_TEXT, type DeployScene, type PlacedEdge, type PlacedGhost, type PlacedWorker } from "./layout";
+import { GHOST_CAPTION, REFUSED_TEXT, sizeLineOf, type DeployScene, type PlacedEdge, type PlacedGhost, type PlacedWorker } from "./layout";
 
 export interface DeployDrawOptions {
   title: string;
@@ -54,8 +54,10 @@ export function describeWorker(w: PlacedWorker): string {
   const order = n.order !== undefined ? `, uploaded ${ordinal(n.order)}` : "";
   const drift = n.drift ? `, ${n.drift.text}` : "";
   const refused = n.refused ? ", refused by the plan" : "";
+  const size = n.size ? `, bundle ${n.size.text}, ${n.size.stateText}` : "";
+  const versions = n.versions ? `, ${n.versions}` : "";
   const group = n.group ? `, Worker group ${n.group}` : "";
-  return `Worker ${n.id}${group}, ${w.actionText}${drift}${refused}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
+  return `Worker ${n.id}${group}, ${w.actionText}${drift}${size}${versions}${refused}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
 }
 
 const ordinal = (n: number): string => `no. ${n}`;
@@ -96,6 +98,17 @@ function drawWorker(w: PlacedWorker, parent: Element, revealable: ReadonlySet<st
   let line = y + 70;
   if (n.drift) {
     svgText(n.drift.text, { class: `bynk-stereotype bynk-ddrift-text bynk-ddrift-text--${n.drift.state}`, x: px(tx), y: px(line) }, g);
+    line += 16;
+  }
+  if (n.size) {
+    // Amber and red are never alone: the line says "past 80%" or "over the limit" too.
+    const sg = svg("g", { class: `bynk-dsize bynk-dsize--${n.size.state}`, "aria-label": `Bundle size ${n.size.text}, ${n.size.stateText}` }, g);
+    svgText(sizeLineOf(n.size), { class: `bynk-stereotype bynk-dsize-text bynk-dsize-text--${n.size.state}`, x: px(tx), y: px(line) }, sg);
+    svgTitle(n.size.detail, sg);
+    line += 16;
+  }
+  if (n.versions) {
+    svgText(n.versions, { class: "bynk-stereotype bynk-dversions-text", x: px(tx), y: px(line) }, g);
     line += 16;
   }
   if (n.refused) svgText(REFUSED_TEXT, { class: "bynk-stereotype bynk-drefused-text", x: px(tx), y: px(line) }, g);

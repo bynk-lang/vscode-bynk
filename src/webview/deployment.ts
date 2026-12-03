@@ -8,8 +8,10 @@
 // own and is set with `textContent`; the page never parses markup.
 //
 // It posts `refresh` (Refresh, Retry, Plan…), `selectEnvironment` (the dropdown),
-// `reveal` (an element id, never a path), `copyText` and `saveFile` (the toolbar)
-// and `error`; the host checks every one. "Show secrets" is page state only: it
+// `reveal` (an element id, never a path), `copyText` and `saveFile` (the toolbar),
+// `showVersions` (opt-in; it asks Cloudflare) and `action` (Revert… on a Worker the
+// host listed as revertible: it names the action, the environment on show and the
+// Worker id, never a flag) and `error`; the host checks every one. "Show secrets" is page state only: it
 // filters secret chips (names, never values) from the drawing and posts nothing.
 // When there is nothing to draw it says why: never a blank panel.
 
@@ -23,6 +25,7 @@ import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import { entryLine, type PlanEntry } from "../deployPlan";
 import { DRIFT_VIEWS, driftGlyph, driftText } from "../deploymentOverlayCore";
+import { VERSIONS_BUTTON_TITLE, versionsLine } from "../deploymentFacetsCore";
 import type { DeploymentNotice, DeploymentPayload } from "../deploymentDiagramCore";
 import type { DeploymentUpdate } from "./deploymentTypes";
 
@@ -173,6 +176,14 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
   refresh.disabled = planning;
   refresh.title = "Plan again: this builds the project and runs Wrangler to measure size";
   bar.append(refresh);
+  if (payload.model && payload.planned) {
+    const v = el("button", payload.versions?.kind === "running" ? "Asking Cloudflare…" : "Show versions");
+    v.id = "bynk-deploy-show-versions";
+    v.title = VERSIONS_BUTTON_TITLE;
+    v.disabled = planning || payload.versions?.kind === "running";
+    v.addEventListener("click", () => vscodeApi.postMessage({ type: "showVersions" }));
+    bar.append(v);
+  }
   bar.append(secretsToggle());
   if (planning) bar.append(el("span", "Planning…", "bynk-deploy-planning"));
   page.append(bar);
@@ -180,6 +191,12 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
   if (payload.notice) page.append(noticeBlock(payload.notice, planning, payload.skeleton !== undefined));
   if (payload.skeleton) page.append(skeletonBlock(planning));
   if (payload.stale && payload.planned) page.append(staleBlock(planning));
+  if (payload.versions && payload.model) {
+    const v = el("section", undefined, `bynk-deploy-notice bynk-deploy-versions bynk-deploy-versions--${payload.versions.kind}`);
+    v.setAttribute("role", payload.versions.kind === "failed" || payload.versions.kind === "credentials" ? "alert" : "status");
+    v.append(el("h2", "Versions"), el("p", payload.versions.text));
+    page.append(v);
+  }
   if (payload.refusals.length > 0) page.append(entryList("Refusals", payload.refusals, "bynk-deploy-refusals"));
   if (payload.warnings.length > 0) page.append(entryList("Warnings", payload.warnings, "bynk-deploy-warnings"));
   if (payload.stderr) {
@@ -199,7 +216,10 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
         ),
       );
     } else {
-      page.append(toolbar, viewport.element, legend(payload));
+      page.append(toolbar, viewport.element);
+      const revert = revertSection(payload, planning);
+      if (revert) page.append(revert);
+      page.append(legend(payload));
     }
   }
   root.replaceChildren(page);
@@ -226,6 +246,32 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
       },
     );
   }
+}
+
+/** "Revert…" for each Worker the host listed (the ledger records it). The button posts the
+ *  action, the environment on show and the Worker id: the host checks all three, then runs
+ *  the same dry-run-then-confirm revert as the Environments view. */
+function revertSection(p: DeploymentPayload, planning: boolean): HTMLElement | undefined {
+  const model = p.model;
+  const ids = new Set(p.revertable ?? []);
+  if (!model || ids.size === 0) return undefined;
+  const s = el("section", undefined, "bynk-deploy-actions");
+  s.append(el("h2", "Revert"));
+  s.append(el("p", "Goes back to the previous deployment. bynk checks first and asks you to confirm; nothing changes before that.", "bynk-deploy-note"));
+  const ul = el("ul");
+  for (const w of model.workers) {
+    if (!ids.has(w.id)) continue;
+    const li = el("li");
+    li.append(el("strong", w.id), w.facets.versions ? ` ${versionsLine(w.facets.versions)} ` : " ");
+    const b = el("button", "Revert…");
+    b.title = `Check, then confirm, a revert of ${w.id} in ${p.environment}`;
+    b.disabled = planning;
+    b.addEventListener("click", () => vscodeApi.postMessage({ type: "action", action: "revert", environment: p.environment, worker: w.id }));
+    li.append(b);
+    ul.append(li);
+  }
+  s.append(ul);
+  return s;
 }
 
 /** Before a plan: the groups and the ledger, drawn. Running nothing: the button is
@@ -278,6 +324,8 @@ function legend(p: DeploymentPayload): HTMLElement {
     ["Dashed arrow", "a queue: the producer sends to the queue the consumer reads"],
     ["Rounded rows", "triggers: crons, routes, custom domains. Routes and domains are reported only for a Worker group"],
     ["Dashed, faded box", "in the ledger, not in the manifest: reported only, never connected, never removed here (no --prune)"],
+    ["Size line", "the uncompressed bundle against the Worker size limit; ⚠ past 80%, ✗ over the limit (the compressed size is not limited, and is in the tooltip). Absent when bynk reported no size"],
+    ["Versions line", "live and rollback-target versions: only after Show versions, which asks Cloudflare"],
     ["Red outline, \"refused\"", "a Worker a refusal names; the refusals above are the compiler's own text"],
     ...DRIFT_VIEWS.map((d): [string, string] => [`${driftGlyph(d)} ${driftText(d)}`, DRIFT_MEANING[d]]),
   ];

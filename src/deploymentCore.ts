@@ -100,7 +100,22 @@ export interface DeployWorker {
    *  list is not everything it needs, and the drawing must say so. */
   secretsComplete: boolean;
   /** Typed, optional extensions; later issues add facets, not fields. */
-  facets: { size?: BundleSize };
+  facets: Facets;
+}
+
+/** One Worker's live and rollback target versions, as `bynk revert --dry-run`
+ *  reports them (#222). Text from the CLI, shown as text. */
+export interface WorkerVersions {
+  live: string;
+  target?: string;
+}
+
+/** The typed, optional facets a Worker node can carry (design 3.3). `size` is plan
+ *  data; `versions` arrives from an overlay (`deploymentFacetsCore.ts`). #223 adds
+ *  its error count here later. */
+export interface Facets {
+  size?: BundleSize;
+  versions?: WorkerVersions;
 }
 
 export interface DeployEdge {

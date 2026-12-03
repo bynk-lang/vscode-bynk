@@ -48,7 +48,10 @@ const DESKTOP_BUDGETS = {
   "elk.js": 1792 * 1024, // elkjs 0.12 is ~1.45 MiB
   // 1032 KiB (was 1024): the deployment diagram's overlay (#266) adds ~5 KiB of host
   // logic (skeleton, drift, stale rules and watchers); main was 1021 KiB.
-  "extension.js": 1032 * 1024,
+  // 1040 KiB (was 1032): the diagram's hooks for #222 and #226 (#268) add ~5.5 KiB of host
+  // logic (the versions overlay, the revert action's guards, and the revert preset
+  // validation that closes a gap in `bynk.revert`); main was 1031 KiB.
+  "extension.js": 1040 * 1024,
   total: 3584 * 1024,
 };
 
