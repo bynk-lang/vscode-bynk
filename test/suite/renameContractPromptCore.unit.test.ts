@@ -10,6 +10,7 @@ import {
   afterMessage,
   boundaryOf,
   modalSpec,
+  renameShowsApplied,
   replacesClause,
   withBudget,
 } from "../../src/renameContractPromptCore";
@@ -124,4 +125,27 @@ describe("renameContractPromptCore: typeModel's answer (#227)", () => {
       assert.deepStrictEqual(boundaryOf(m, unit, name), { status: "failed" });
     });
   }
+});
+
+describe("renameContractPromptCore: is the rename applied (#227)", () => {
+  const before = "context shop\n\nagent Cart {\n  key id: String\n}\n\nevent Sent = {\n  orderId: String,\n}\n";
+  it("an agent class: not before, yes after, with or without the clause", () => {
+    assert.strictEqual(renameShowsApplied(before, "agent", "anyway", "Cart", "Basket"), false);
+    assert.strictEqual(renameShowsApplied(before.replace("agent Cart", "agent Basket"), "agent", "anyway", "Cart", "Basket"), true);
+    const withClause = before.replace("agent Cart", "agent Basket replaces Cart");
+    assert.strictEqual(renameShowsApplied(withClause, "agent", "replaces", "Cart", "Basket"), true);
+    assert.strictEqual(renameShowsApplied(before.replace("agent Cart", "agent Basket"), "agent", "replaces", "Cart", "Basket"), false, "the clause was chosen but is not there");
+  });
+  it("ordinary typing in the file does not count", () => {
+    assert.strictEqual(renameShowsApplied(before + "// typing Basket replaces Cart\n", "agent", "replaces", "Cart", "Basket"), false);
+    assert.strictEqual(renameShowsApplied(before.replace("key id", "key idd"), "agent", "anyway", "Cart", "Basket"), false);
+  });
+  it("a field: the declaration reads the new name and not the old", () => {
+    assert.strictEqual(renameShowsApplied(before, "field", "anyway", "orderId", "orderRef"), false);
+    assert.strictEqual(renameShowsApplied(before.replace("orderId", "orderRef"), "field", "anyway", "orderId", "orderRef"), true);
+    assert.strictEqual(renameShowsApplied("agent A {\n  store owner: Cell[String]\n}\n".replace("owner", "who"), "field", "anyway", "owner", "who"), true);
+  });
+  it("a name with a regex metacharacter cannot break the match", () => {
+    assert.strictEqual(renameShowsApplied(before, "field", "anyway", "a.b", "c+d"), false);
+  });
 });

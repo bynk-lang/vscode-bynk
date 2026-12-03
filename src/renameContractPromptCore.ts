@@ -151,3 +151,27 @@ export function boundaryOf(model: unknown, unit: string | undefined, typeName: s
   const locked = b.locked === "event" || b.locked === "agent" ? b.locked : undefined;
   return { status: "ok", boundary: { wire: b.wire, ...(locked ? { locked } : {}), store } };
 }
+
+/** Whether the document text shows the rename as applied: the declaration reads
+ *  the new name (with ` replaces Old` when the clause was chosen) and no longer
+ *  the old one. Ordinary typing in the file, a discarded preview or another edit
+ *  does not satisfy it, so the message after the edit is not shown for a rename
+ *  that did not happen. `kind` is the declaration's: an agent class, or a field
+ *  (`name:` at the start of a line, after an optional `store`). */
+export function renameShowsApplied(
+  text: string,
+  kind: "agent" | "field",
+  choice: RenameChoice,
+  oldName: string,
+  newName: string,
+): boolean {
+  const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (kind === "agent") {
+    const clause = choice === "replaces" ? `\\s+replaces\\s+${esc(oldName)}\\b` : "";
+    const has = new RegExp(`(?:^|[\\s;}])agent\\s+${esc(newName)}${clause}(?=\\s*\\{|\\s+replaces\\b)`, "m").test(text);
+    const hadOld = new RegExp(`(?:^|[\\s;}])agent\\s+${esc(oldName)}\\b`, "m").test(text);
+    return has && !hadOld;
+  }
+  const decl = (n: string) => new RegExp(`^[ \\t]*(?:store[ \\t]+)?${esc(n)}[ \\t]*:`, "m").test(text);
+  return decl(newName) && !decl(oldName);
+}

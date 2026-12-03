@@ -37,6 +37,7 @@ import {
   afterMessage,
   boundaryOf,
   modalSpec,
+  renameShowsApplied,
   replacesClause,
   withBudget,
   type ModalSpec,
@@ -123,12 +124,16 @@ async function requestTypeModel(deps: RenameDeps, uri: vscode.Uri, found: Found)
   try {
     const root = await projectRootFor(uri);
     const params = { textDocument: { uri: uri.toString() } };
+    // Fresh, not the hub's cached model: the request is cheap and a type that
+    // has just become (or stopped being) a request type must not be classified
+    // from an old model; the caller's budget bounds it.
     const request = () => client.sendRequest<unknown>("bynk/typeModel", params);
     const hub = deps.hub();
-    const model = hub ? await hub.cache.get(`bynk/typeModel:${root?.toString() ?? uri.toString()}`, request, { fresh: false }) : await request();
+    const model = hub ? await hub.cache.get(`bynk/typeModel:${root?.toString() ?? uri.toString()}`, request, { fresh: true }) : await request();
     const syntax = found.syntax;
     return syntax.kind === "recordField" ? boundaryOf(model, syntax.unit, syntax.type) : { status: "failed" };
-  } catch {
+  } catch (e) {
+    deps.log(`[rename] bynk/typeModel failed (${String(e)}); renaming without the wire check.`);
     return { status: "failed" };
   }
 }
@@ -166,20 +171,28 @@ async function ask(spec: ModalSpec): Promise<RenameChoice> {
 }
 
 /** Once the rename's edit has been applied (not before, and not at all if the
- *  user discards it in the preview), offer **Show Contract Diff**. */
-function announceWhenApplied(uris: vscode.Uri[], choice: RenameChoice, oldName: string, newName: string, contractUri: vscode.Uri): void {
+ *  user discards it in the preview), offer **Show Contract Diff**. A change to a
+ *  watched file counts only when the declaration there now reads the new name
+ *  (`renameShowsApplied`), so typing in the file does not raise it. */
+function announceWhenApplied(
+  uris: vscode.Uri[],
+  declUri: vscode.Uri,
+  kind: "agent" | "field",
+  choice: RenameChoice,
+  oldName: string,
+  newName: string,
+): void {
   const message = afterMessage(choice, oldName, newName);
   if (!message) return;
   const watched = new Set(uris.map((u) => u.toString()));
-  const done = (sub: vscode.Disposable, timer: ReturnType<typeof setTimeout>) => {
-    sub.dispose();
-    clearTimeout(timer);
-  };
   const sub = vscode.workspace.onDidChangeTextDocument((e) => {
     if (e.contentChanges.length === 0 || !watched.has(e.document.uri.toString())) return;
-    done(sub, timer);
+    const decl = vscode.workspace.textDocuments.find((d) => d.uri.toString() === declUri.toString());
+    if (!decl || !renameShowsApplied(decl.getText(), kind, choice, oldName, newName)) return;
+    sub.dispose();
+    clearTimeout(timer);
     void vscode.window.showInformationMessage(message, SHOW_CONTRACT_DIFF).then((pick) => {
-      if (pick === SHOW_CONTRACT_DIFF) void vscode.commands.executeCommand("bynk.showContractDiff", contractUri.toString());
+      if (pick === SHOW_CONTRACT_DIFF) void vscode.commands.executeCommand("bynk.showContractDiff", declUri.toString());
     });
   });
   const timer = setTimeout(() => sub.dispose(), 60_000);
@@ -245,6 +258,13 @@ export async function provideContractAwareRename(
       needsConfirmation: false,
     });
   }
-  announceWhenApplied([...edit.entries()].map(([u]) => u), choice, oldName, newName, found.uri);
+  announceWhenApplied(
+    [...edit.entries()].map(([u]) => u),
+    found.uri,
+    found.syntax.kind === "agent" ? "agent" : "field",
+    choice,
+    oldName,
+    newName,
+  );
   return edit;
 }

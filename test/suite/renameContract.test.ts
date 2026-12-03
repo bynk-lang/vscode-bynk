@@ -441,6 +441,38 @@ describe("contract-aware rename (#227)", () => {
     assert.deepStrictEqual(stub.errors, []);
   });
 
+  it("the message after the edit waits for the rename itself: typing in the file, or a discarded edit, does not raise it", async function () {
+    this.timeout(120_000);
+    const { uri, doc } = await project({});
+    const at0 = at(doc, "Cart {");
+    const range = new vscode.Range(at0, at0.translate(0, 4));
+    const deps = {
+      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
+      hub: () => undefined,
+      log: () => undefined,
+    };
+    const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
+    const live = new vscode.CancellationTokenSource();
+    const serverEdit = new vscode.WorkspaceEdit();
+    serverEdit.replace(uri, range, "Basket");
+    const edit = await provideContractAwareRename(deps, doc, at0, "Basket", live.token, () => serverEdit);
+    assert.ok(edit && edit.size > 0);
+    assert.strictEqual(stub.modals.length, 1);
+
+    // The user discards the edit and types in the file instead.
+    const typing = new vscode.WorkspaceEdit();
+    // At the end of the file, so the rename's ranges still point where they did.
+    typing.insert(uri, doc.positionAt(doc.getText().length), "// typing Basket replaces Cart\n");
+    assert.ok(await vscode.workspace.applyEdit(typing));
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepStrictEqual(stub.infos, [], "no message for a rename that has not happened");
+
+    // The rename itself is applied: now it is raised.
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await waitFor(() => stub.infos.length > 0, (b) => b === true, "the message after the rename");
+    assert.match(stub.infos[0], /Renamed Cart to Basket with replaces/);
+  });
+
   // --- The test-host checks the design note asks for ------------------------
 
   it("Q1: a second rename provider is ordered ahead of the wrapped server provider (so the wrap is the only safe shape)", async function () {
