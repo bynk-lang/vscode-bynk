@@ -444,7 +444,9 @@ export function classifyRename(input: ClassifyInput): RenameContext {
  *  `wireContract`). `recorded` says whether `bynk/lockedSymbol` confirmed the
  *  lock records this field; without it a record field is warn-only, never offered
  *  `replaces` (a field of the same name elsewhere in the lock says nothing about
- *  this record). */
+ *  this record). A newer server asked by position still answers nothing for a
+ *  plain record field (bynk-lang/bynk#4981), so this path stays warn-only until
+ *  it resolves one; no interim tie is built. */
 function classifyRecordField(
   syntax: Extract<DeclSyntax, { kind: "recordField" }>,
   input: ClassifyInput,
