@@ -23,7 +23,7 @@ import * as vscode from "vscode";
 import { BynkNotFoundError, findProjectRoot } from "./cli";
 import { requestDriftRows } from "./contractDiff";
 import { pickEnvironment } from "./deploy";
-import { deployArgs, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
+import { deployArgs, lockEnvironments, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
 import { isPlanLockEvent, runPlanReadOnly } from "./deployReadiness";
 import {
   failedPayload,
@@ -34,15 +34,21 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
+import { chooseEnvironment, environmentChoices, revealTable } from "./deploymentRevealCore";
+import { requestArchitectureModel } from "./architectureMap";
+import { diagramMessages } from "./diagramHost";
+import type { ArchLoc } from "./webview/architectureTypes";
 import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { getNonce, renderWebviewHtml } from "./webviewHost";
+import { allowedPageUri, getNonce, renderWebviewHtml, revealLocation } from "./webviewHost";
 import { readWorkerGroups } from "./workerGroupsStore";
 import type { DeploymentUpdate } from "./webview/deploymentTypes";
 
 const VIEW_TYPE = "bynkDeploymentDiagram";
+/** The workspace's last environment (#267): a name, checked again when read. */
+const LAST_ENV_KEY = "bynk.deploymentDiagram.environment";
 const TRUST_MESSAGE =
   "Bynk: trust this workspace first. Show Deployment Diagram compiles and bundles your project, so it does not run in a restricted workspace.";
 
@@ -92,6 +98,12 @@ export function registerDeploymentDiagram(
   let target: { root: vscode.Uri; environment: string } | undefined;
   let output: vscode.OutputChannel | undefined;
   const gate = new RefreshGate();
+  /** What the page may name (#267), as the host last sent it: the environments the
+   *  dropdown offers, and the element ids whose source the host can open. */
+  let envList: string[] = [];
+  let locations = new Map<string, ArchLoc>();
+  const shared = diagramMessages(context, "deployment diagram");
+  context.subscriptions.push({ dispose: () => shared.dispose() });
   let latest = 0;
   /** The running plan's own cancellation: closing the panel stops the build. */
   let running: vscode.CancellationTokenSource | undefined;
@@ -125,8 +137,39 @@ export function registerDeploymentDiagram(
   );
 
   /** The page's payload now: what the plan came to, with the live overlay. */
-  const compose = (): DeploymentPayload | undefined =>
-    base && feed.current ? withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt)) : undefined;
+  const compose = (): DeploymentPayload | undefined => {
+    if (!base || !feed.current) return undefined;
+    const withExtras = withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt));
+    return {
+      ...withExtras,
+      environments: environmentChoices(envList, withExtras.environment),
+      revealable: [...locations.keys()],
+    };
+  };
+
+  /** The environments the ledger records, for the dropdown. */
+  const readEnvironments = async (root: vscode.Uri): Promise<string[]> => {
+    const text = await readLedgerText(root);
+    return text === undefined ? [] : lockEnvironments(text);
+  };
+
+  /** Which elements the architecture model can point at, built by the host from the
+   *  model it holds. Without a language server, or on an older one, nothing is
+   *  openable and the page is the same drawing without links. */
+  const refreshLocations = async (root: vscode.Uri): Promise<void> => {
+    const model = base?.model ?? base?.skeleton;
+    const lsp = client();
+    let table = new Map<string, ArchLoc>();
+    if (model && lsp) {
+      try {
+        const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*.bynk"), "**/node_modules/**", 1);
+        if (files.length > 0) table = revealTable(model, await requestArchitectureModel(lsp, hub, files[0].toString()));
+      } catch {
+        table = new Map();
+      }
+    }
+    locations = table;
+  };
 
   /** Post the overlay again, only when it says something new: a re-post redraws. */
   const present = (): void => {
@@ -228,13 +271,30 @@ export function registerDeploymentDiagram(
     });
     created.webview.onDidReceiveMessage((message: unknown) => {
       // The page is untrusted: default deny.
-      const action = pageAction(message);
+      const action = pageAction(message, { environments: envList.length > 0 ? environmentChoices(envList, target?.environment) : [], revealable: new Set(locations.keys()) });
       if (!action) return;
-      if (action.kind === "pageError") {
-        (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
-        return;
+      switch (action.kind) {
+        case "pageError":
+          (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
+          return;
+        case "shared":
+          // Only `copyText` and `saveFile` reach here (checked by `pageAction`); a save
+          // goes through the Save dialog, and the page names no path.
+          void shared.handle(message);
+          return;
+        case "reveal": {
+          // The id is one the host sent; the location is the host's own.
+          const loc = locations.get(action.id);
+          if (!loc || !vscode.workspace.isTrusted || !target || !allowLocalWork(target.root) || !allowedPageUri(loc.uri)) return;
+          void revealLocation(loc.uri, loc.range);
+          return;
+        }
+        case "selectEnvironment":
+          void selectEnvironment(action.name);
+          return;
+        case "refresh":
+          void refresh();
       }
-      void refresh();
     });
     const initial: DeploymentUpdate = { type: "deployment", payload, planning: true };
     created.webview.html = renderWebviewHtml({
@@ -259,7 +319,10 @@ export function registerDeploymentDiagram(
         const mine = ++latest;
         if (feedRoot && feedRoot.toString() !== root.toString()) feed.reset(); // another project: its drift is not this one's
         feedRoot = root;
+        if (target && target.environment !== environment) locations = new Map(); // another environment's elements
         target = { root, environment };
+        void context.workspaceState.update(LAST_ENV_KEY, environment);
+        envList = await readEnvironments(root);
         const startedAt = Date.now();
         await feed.quick();
         // The first paint: the skeleton of the groups and the ledger, "not planned yet",
@@ -312,6 +375,7 @@ export function registerDeploymentDiagram(
         // The ledger may have moved while the plan ran: read it again, cheaply. The drift
         // is not waited for: the plan lands now, and the drift follows when it answers.
         await feed.quick();
+        await refreshLocations(root);
         if (mine !== latest || !panel) return;
         const landed = compose();
         if (landed) post(landed, false);
@@ -329,6 +393,17 @@ export function registerDeploymentDiagram(
         if (msg) post(msg, false);
       }
     }
+  };
+
+  /** The page picked another environment: a name it was offered (`pageAction` checked
+   *  it against the list the host sent), planned on the same terms as Refresh. */
+  const selectEnvironment = async (name: string): Promise<void> => {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showInformationMessage(TRUST_MESSAGE);
+      return;
+    }
+    if (!target || gate.busy || !validEnvironmentName(name) || !allowLocalWork(target.root)) return;
+    await plan(target.root, name);
   };
 
   const refresh = async (): Promise<void> => {
@@ -370,7 +445,14 @@ export function registerDeploymentDiagram(
       }
       environment = preset;
     } else {
-      environment = await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
+      // The workspace's last environment, when it is still listed; a stored one that is
+      // not falls back to `default` and plans only that; none stored asks, as before.
+      const listed = environmentChoices(await readEnvironments(root));
+      const chosen = chooseEnvironment(context.workspaceState.get<unknown>(LAST_ENV_KEY), listed);
+      environment =
+        chosen.kind === "use"
+          ? chosen.name
+          : await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
     }
     if (environment === undefined) return undefined;
     await plan(root, environment);

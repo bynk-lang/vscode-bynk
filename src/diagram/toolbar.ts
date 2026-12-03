@@ -1,7 +1,7 @@
 // The toolbar every diagram page shares: copy as Mermaid, save as SVG or PNG,
 // any view-specific toggles, and zoom (model-diagrams slices 2 and 4).
 
-import { exportSvg, svgToPngBase64 } from "./export";
+import { exportSvg, SEQUENCE_EXPORT, svgToPngBase64, type ExportKind } from "./export";
 import { DIAGRAM_CSS } from "./style";
 import type { Drawing, DiagramViewport } from "./viewport";
 
@@ -14,6 +14,8 @@ export interface ToolbarOptions {
   /** The current drawing and the file name to offer, for "Save as …". */
   drawing(): { drawing: Drawing; name: string } | null;
   fontFamily(): string;
+  /** The exported SVG's class and drawing type; the sequence diagram's when left out. */
+  exportKind?: ExportKind;
   /** View-specific controls, placed before the zoom group. */
   extra?: HTMLElement[];
 }
@@ -55,7 +57,7 @@ export function buildToolbar(opts: ToolbarOptions): HTMLElement {
         css: DIAGRAM_CSS,
         lookup: (name) => style.getPropertyValue(name),
         fontFamily: opts.fontFamily(),
-      });
+      }, opts.exportKind ?? SEQUENCE_EXPORT);
       const { width, headHeight, bodyHeight } = current.drawing;
       const data = format === "svg" ? markup : await svgToPngBase64(markup, width, headHeight + bodyHeight);
       post({ type: "saveFile", format, name: current.name, data });
