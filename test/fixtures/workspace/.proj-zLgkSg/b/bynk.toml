@@ -1,5 +1,0 @@
-[project]
-name = "b"
-
-[paths]
-include = ["src"]

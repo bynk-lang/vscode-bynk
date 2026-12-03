@@ -458,7 +458,9 @@ function atLeast(v: [number, number, number], min: string): boolean {
   return true;
 }
 
-/** Can a field `replaces` clause be written for this server? Only when the
+/** Can a field `replaces` clause be written for this server? Gated on the
+ *  reported version until the compiler advertises it (bynk-lang/bynk#4967, an
+ *  `experimental` capability flag for field `replaces`). Only when the
  *  version parses and is at least v0.791.0; anything else degrades to
  *  warn-only. */
 export function fieldReplacesSupported(serverVersion: string | undefined): boolean {

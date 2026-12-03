@@ -94,6 +94,9 @@ async function findDeclaration(edit: vscode.WorkspaceEdit, current: vscode.Uri):
   return undefined;
 }
 
+// Reading `bynk.schema.lock` here is a workaround for the server having no
+// per-symbol "does the lock record this" request (bynk-lang/bynk#4968); the
+// reader is read-only and fails to "not locked".
 async function readLock(deps: RenameDeps, uri: vscode.Uri): Promise<RenameLock> {
   const root = await projectRootFor(uri);
   if (!root) return emptyLock("absent");
