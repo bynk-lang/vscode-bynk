@@ -216,8 +216,8 @@ Options for showing "this breaks stored state":
 
 Unit (dependency-free, `test/suite/*.unit.test.ts`, no `vscode`):
 
-- **Classifier.** Table-driven over the decision table in 4.2: each symbol kind against lock present or absent, `typeModel` present or missing, request failure, an old server without the flag.
-- **Edit building.** `addReplaces` over a table of declarations: class header; `name: T`; `name: Cell[String]`; `name: T where …`; with a trailing comma; with `@indexed(by: x)`; with `= init`; multi-line (refused); an existing clause (refused or replaced per question 7); a keyword-looking old name. Asserts the exact inserted text and offset, and that the result re-parses with the grammar in 4.3.
+- **Classifier.** Table-driven over the decision table in 4.2: each symbol kind, **started from the declaration and from a use site** (`self.owner`, a reference to the class), against lock present or absent, `typeModel` present or missing, request failure, an old server without the flag.
+- **Edit building.** `addReplaces` over a table of declarations: class header; `name: T`; `name: Cell[String]`; `name: T where …`; with a trailing comma; with `@indexed(by: x)`; with `= init`; with `where self >= 0`, `where self == x`, `<=` and `!=` refinements (the clause lands after the refinement, never inside it); multi-line (refused); an existing clause (refused or replaced per question 7); a keyword-looking old name. Asserts the exact inserted text and offset, and that the result re-parses with the grammar in 4.3.
 - **Lock safety.** The edit set never names `bynk.schema.lock` or `bynk.deploy.lock`, and never a URI outside the server's.
 - **Prompt copy.** A pure function builds the modal detail from the classification: snapshot per position, including the "cannot write `replaces`" reasons.
 
