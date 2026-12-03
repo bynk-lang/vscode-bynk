@@ -622,7 +622,7 @@ describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
     ...over,
   });
   const ok = fieldReplacesInsertion("  orderId: String,", 2, "orderId");
-  const multi = fieldReplacesInsertion("  a: Map[String,\n    Int],", 2, "a");
+  const multi = fieldReplacesInsertion("  a: Int /* x */,", 2, "a");
   assert.ok(ok.ok && !multi.ok);
 
   it("an agent class is offered on any supported server, with no insertion", () => {
@@ -644,7 +644,7 @@ describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
 
   it("a refused insertion carries its own reason", () => {
     const offer = fieldOffer(field(), "0.884.8", false, multi);
-    assert.ok(!offer.ok && /multi-line/.test(offer.reason));
+    assert.ok(!offer.ok && /block comment/.test(offer.reason));
   });
 
   it("a missing insertion (the declaration could not be read) is refused", () => {
