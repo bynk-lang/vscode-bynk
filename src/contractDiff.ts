@@ -125,6 +125,11 @@ export function registerContractDiff(
       }
       return view.show(target);
     }),
+    // Test seam (#227): the model the view would show, fresh from the server.
+    registerLocalCommand("bynk._contractDiffModel", async (uri: string): Promise<CdModel | null> => {
+      const client = await hub.whenClient(5_000);
+      return client ? requestContractDiff(client, hub, uri, true) : null;
+    }),
   );
   return view;
 }

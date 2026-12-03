@@ -34,6 +34,7 @@
     "src/deployPlan.ts",
     "src/deploymentCore.ts",
     "src/renameContractCore.ts",
+    "src/renameContractPromptCore.ts",
     "src/deploymentDiagramCore.ts",
     "src/deployReadinessCore.ts",
     "src/dependenciesCore.ts",

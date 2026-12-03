@@ -12,7 +12,9 @@ export async function run(): Promise<void> {
   // never did (see test/runTest.ts).
   const marker = process.env.BYNK_TEST_STARTED_MARKER;
   if (marker) fs.writeFileSync(marker, "");
-  const mocha = new Mocha({ ui: "bdd", color: true, timeout: 60_000 });
+  // BYNK_TEST_GREP narrows a local run to the tests whose title matches (Mocha's
+  // `grep`); unset, every test runs, as in CI.
+  const mocha = new Mocha({ ui: "bdd", color: true, timeout: 60_000, grep: process.env.BYNK_TEST_GREP || undefined });
   const testsRoot = __dirname;
 
   const files = await glob("**/*.test.js", { cwd: testsRoot });
