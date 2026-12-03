@@ -1,8 +1,7 @@
-// Contract-aware rename, slice 2 (#227; docs/design/contract-aware-rename.md,
-// 4.5): where the ` replaces Old` clause goes on a single-line field
-// declaration, or why it cannot be written. Pure: no `vscode` import and no Node
-// import. Single-line and multi-line declarations (slice 3). A declaration shape
-// this does not recognise is refused, never guessed:
+// Contract-aware rename, slices 2 and 3 (#227; docs/design/contract-aware-rename.md,
+// 4.5): where the ` replaces Old` clause goes on a field declaration, single-line
+// or multi-line, or why it cannot be written. Pure: no `vscode` import and no Node
+// import. A declaration shape this does not recognise is refused, never guessed:
 // the caller then offers **Rename anyway** and **Cancel** only.
 //
 // Grammar (bynk-syntax at v0.884.8, `parse_field_replaces`): the clause comes
