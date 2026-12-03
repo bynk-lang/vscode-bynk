@@ -46,6 +46,7 @@ import { registerPlatformLimits } from "./platformLimits";
 import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
+import { registerReplacesSettled } from "./replacesSettled";
 import { registerRevert } from "./revert";
 import { registerScenario } from "./scenario";
 import { registerTasks } from "./tasks";
@@ -117,6 +118,8 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => registerPlaygroundCommands(context),
   // #2470: the "Refined Type" explorer.
   ({ context, client }) => registerRefinedExplorer(context, client),
+  // #227: the quick fix that deletes a `replaces` clause the compiler says is settled.
+  ({ context }) => registerReplacesSettled(context),
   // #222: "Revert…", a dry run, a confirmation, then `bynk revert`.
   ({ context }) => registerRevert(context),
   // #149: request scenarios (`.bynk-http`), checked against the wire contract.
