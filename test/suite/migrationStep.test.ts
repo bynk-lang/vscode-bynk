@@ -316,6 +316,50 @@ agent Cart {
     assert.deepStrictEqual(seen.infos, ["Bynk: The language server did not answer, so nothing was written."]);
   });
 
+  it("a refused apply (the file moved) asks the server again and applies the fresh action once", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
+    await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    const ws = vscode.workspace as unknown as Record<string, unknown>;
+    const realApply = ws.applyEdit as (e: vscode.WorkspaceEdit) => Thenable<boolean>;
+    const requested = { actions: 0 };
+    const realExec = realExecute as (...a: unknown[]) => Thenable<unknown>;
+    commands.executeCommand = (id: string, ...args: unknown[]) => {
+      if (id === "vscode.executeCodeActionProvider") requested.actions++;
+      return realExec(id, ...args);
+    };
+    try {
+      // One refusal, then the real apply: the command asks again, then applies.
+      let calls = 0;
+      ws.applyEdit = (e: vscode.WorkspaceEdit) => (++calls === 1 ? Promise.resolve(false) : realApply.call(vscode.workspace, e));
+      stubMessages();
+      assert.strictEqual(await realExec("bynk.migrate.writeStep", root, "shop.Cart"), true);
+      assert.strictEqual(calls, 2, "applyEdit ran twice");
+      assert.ok(requested.actions >= 2, `the action was requested again (${requested.actions})`);
+      assert.strictEqual(doc.getText().split("migrate from 1 (old: CartV1)").length - 1, 1, "the step was written once");
+    } finally {
+      ws.applyEdit = realApply;
+    }
+  });
+
+  it("two refused applies write nothing and say the file changed", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
+    await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    const ws = vscode.workspace as unknown as Record<string, unknown>;
+    const realApply = ws.applyEdit;
+    const before = doc.getText();
+    const seen = stubMessages();
+    try {
+      ws.applyEdit = () => Promise.resolve(false);
+      assert.strictEqual(await (realExecute as (...a: unknown[]) => Thenable<boolean>)("bynk.migrate.writeStep", root, "shop.Cart"), false);
+    } finally {
+      ws.applyEdit = realApply;
+    }
+    assert.strictEqual(doc.getText(), before, "nothing was written");
+    assert.deepStrictEqual(seen.warnings, ["Bynk: The file changed; nothing was applied."]);
+  });
+
   it("the Command Palette form with nothing pending says so and changes nothing", async function () {
     this.timeout(180_000);
     const { doc } = await project({ src: LOCKED, lock: LOCK });
