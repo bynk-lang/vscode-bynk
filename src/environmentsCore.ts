@@ -22,6 +22,7 @@
 // (`WorkerRecord` in `bynk/src/deploy/ledger.rs`). The view shows such a Worker
 // as one group node holding its member contexts.
 
+import { budgetOf, usedBytes, formatBytes, formatPercent, sizeForWorker, trendOf, workerTooltip, type ScopeHistory, type WorkerBudget } from "./workerSizeCore";
 import { contextFromWorker, groupByKey, groupHolding, sameContext, workerKey, type WorkerGroup } from "./contextNames";
 import { type ClassStatus, contextOf, isProductionEnvironment } from "./migrationsCore";
 import type { CdService } from "./webview/contractDiffTypes";
@@ -255,6 +256,32 @@ export interface EnvironmentsInput {
   groups?: WorkerGroup[];
   /** `bynk migrate status`, or why it is not available. */
   migrations: { kind: "status"; classes: ClassStatus[] } | { kind: "unavailable"; detail: string };
+  /** #226: the Workers' sizes from `bynk`'s last measurement for an environment. Absent
+   *  (or `undefined` for an environment) when nothing was measured: the view then shows
+   *  no size at all. */
+  sizes?: (environment: string) => { history: ScopeHistory } | undefined;
+}
+
+type SizeBits = { bit: string; lines: string[]; budget: WorkerBudget };
+
+/** A Worker's size as its node shows it: a description bit and tooltip lines. */
+function sizeBits(
+  input: EnvironmentsInput,
+  environment: string,
+  worker: string,
+  contexts: readonly string[],
+): { bit: string; lines: string[]; budget: WorkerBudget } | undefined {
+  const src = input.sizes?.(environment);
+  if (!src) return undefined;
+  const size = sizeForWorker(src.history.latest.workers, worker, contexts, sameContext);
+  if (!size) return undefined;
+  const budget = budgetOf(size);
+  const mark = budget.state === "over" ? "over the limit · " : budget.state === "near" ? "near the limit · " : "";
+  return {
+    bit: `${mark}${formatBytes(usedBytes(size))} (${formatPercent(budget.ratio)})`,
+    lines: workerTooltip(budget, trendOf(src.history, size.worker)),
+    budget,
+  };
 }
 
 const message = (id: string, label: string, icon = "info"): EnvTreeNode => ({
@@ -323,10 +350,10 @@ function buildEnvironment(env: LedgerEnvironment, input: EnvironmentsInput): Env
     const holder = group ? undefined : groups.find((g) => g.contexts.some((c) => workerKey(c) === w.worker));
     contexts.push(
       group
-        ? buildGroup(env.name, w, group, mine, driftKnown, input.groups !== undefined && !(input.groups ?? []).some((g) => g.key === group.key))
+        ? buildGroup(env.name, w, group, mine, driftKnown, input.groups !== undefined && !(input.groups ?? []).some((g) => g.key === group.key), sizeBits(input, env.name, w.worker, group.contexts))
         : holder
           ? buildContext(env.name, w, [], false, undefined, { note: `superseded by Worker group ${holder.key}` })
-          : buildContext(env.name, w, mine, driftKnown),
+          : buildContext(env.name, w, mine, driftKnown, undefined, { size: sizeBits(input, env.name, w.worker, [mine[0]?.context ?? contextFromWorker(w.worker)]) }),
     );
   }
   // A context (or group) the working tree has, and the environment does not: undeployed.
@@ -395,7 +422,15 @@ function contextState(n: EnvTreeNode): DriftState {
  *  ledger holds one contract table for the whole Worker, so each member shows
  *  the services the working tree attributes to it, and any live service no
  *  member's row names stays on the group. */
-function buildGroup(environment: string, w: WorkerRecord, group: WorkerGroup, rows: CdService[], driftKnown: boolean, stale = false): EnvTreeNode {
+function buildGroup(
+  environment: string,
+  w: WorkerRecord,
+  group: WorkerGroup,
+  rows: CdService[],
+  driftKnown: boolean,
+  stale = false,
+  size?: SizeBits,
+): EnvTreeNode {
   const live = w.contracts;
   const claimed = new Set<string>();
   const members: EnvTreeNode[] = [];
@@ -423,6 +458,7 @@ function buildGroup(environment: string, w: WorkerRecord, group: WorkerGroup, ro
   else bits.push("deployed");
   if (driftKnown) bits.push(driftLabel(state));
   if (stale) bits.push("not in bynk.toml");
+  if (size) bits.push(size.bit);
   return {
     id: `${environment}/${group.key}`,
     label: group.key,
@@ -431,6 +467,7 @@ function buildGroup(environment: string, w: WorkerRecord, group: WorkerGroup, ro
       `Worker group ${group.key} in ${environment}${script ? ` (script ${script})` : ""}`,
       `Members: ${names.join(", ")}`,
       "A group is one Worker: it deploys, reverts and is tailed as a unit (bynk deploy --worker " + group.key + ").",
+      ...(size?.lines ?? []),
     ].join("\n"),
     icon: !w.deployed ? "circle-slash" : state === "breaking" ? "error" : state === "in-sync" || !driftKnown ? "layers" : "warning",
     contextValue: "bynkEnvWorker",
@@ -445,7 +482,7 @@ function buildContext(
   rows: CdService[],
   driftKnown: boolean,
   dotted?: string,
-  opts: { idBase?: string; note?: string } = {},
+  opts: { idBase?: string; note?: string; size?: SizeBits } = {},
 ): EnvTreeNode {
   const context = dotted ?? rows[0]?.context ?? contextFromWorker(w.worker);
   // A group's member is scoped under the group (`env/<group>/<member>`), so the same context
@@ -471,11 +508,12 @@ function buildContext(
   else bits.push("deployed");
   if (driftKnown) bits.push(driftLabel(state));
   if (opts.note) bits.push(opts.note);
+  if (opts.size) bits.push(opts.size.bit);
   const node: EnvTreeNode = {
     id: `${environment}/${base}`,
     label: context,
     description: bits.join(" · "),
-    tooltip: `${context} (Worker ${w.worker}) in ${environment}${opts.note ? `\n${opts.note}` : ""}`,
+    tooltip: `${context} (Worker ${w.worker}) in ${environment}${opts.note ? `\n${opts.note}` : ""}${opts.size ? `\n${opts.size.lines.join("\n")}` : ""}`,
     icon: !w.deployed ? "circle-slash" : state === "breaking" ? "error" : state === "in-sync" || !driftKnown ? "pass" : "warning",
     contextValue: "bynkEnvContext",
     data: { kind: "context", environment, context, drift: driftKnown ? state : "in-sync" },

@@ -20,6 +20,7 @@
 // click-to-code zipped them against Mermaid's rendered SVG. They remain part
 // of the result and its tests, but nothing in the extension reads them now.
 
+import { messageLabel } from "../sequenceLabelCore";
 import type { AltBlock, Message, Participant, Range, SequenceModel } from "./types";
 
 export interface MermaidResult {
@@ -84,7 +85,9 @@ function orderedContent(messages: Message[], blocks: AltBlock[]): ContentItem[] 
   return items;
 }
 
-export function toMermaid(model: SequenceModel): MermaidResult {
+/** `fullLabels` (#208) writes each message's source text; by default a message
+ *  with structured arguments gets the short label the diagram shows. */
+export function toMermaid(model: SequenceModel, opts: { fullLabels?: boolean } = {}): MermaidResult {
   const lines: string[] = ["sequenceDiagram"];
   const messageOrder: Message[] = [];
   const noteOrder: NoteAnchor[] = [];
@@ -105,7 +108,7 @@ export function toMermaid(model: SequenceModel): MermaidResult {
   }
 
   const emitMessage = (m: Message): void => {
-    const label = escapeLabel(m.label);
+    const label = escapeLabel(messageLabel(m, opts.fullLabels === true));
     if (m.kind === "StateWrite") {
       // A write to the agent's own state is a note, not an arrow — it renders
       // a `.noteText`, not a `.messageText`, so it zips with the notes.

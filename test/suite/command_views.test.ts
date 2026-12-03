@@ -9,6 +9,8 @@ import * as fs from "fs";
 import * as path from "path";
 
 import * as vscode from "vscode";
+import { projectArchitectureCoverage } from "../../src/architectureCoverageCore";
+import type { ArchPayload } from "../../src/webview/architectureTypes";
 import { truthy, waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
@@ -107,6 +109,43 @@ describe("Bynk project view commands (#44)", () => {
     this.timeout(60_000);
     const s = await opens("bynk.showArchitectureMap", [shop.toString()], ARCH, (u) => u === shop.toString(), "the architecture map");
     assert.strictEqual(s.target?.uri, shop.toString());
+  });
+
+  // #217: the pinned server (bynk#3784, v0.884.8) sends the extents the map's
+  // coverage is projected onto; a coverage run lands on the open map in place.
+  it("puts the last coverage run on the map's services and agents, and Clear Model Coverage takes it off", async function () {
+    this.timeout(90_000);
+    await opens("bynk.showArchitectureMap", [shop.toString()], ARCH, (u) => u === shop.toString(), "the architecture map");
+    // shop.bynk: the handler's body (line 5) ran. orders.bynk: `bump`'s body
+    // (lines 9-10) did not.
+    await vscode.commands.executeCommand(
+      "bynk._recordModelCoverage",
+      [
+        { file: shop.fsPath, covered: 1, total: 1, statements: [{ line: 5, executed: true }] },
+        {
+          file: orders.fsPath,
+          covered: 0,
+          total: 2,
+          statements: [
+            { line: 9, executed: false },
+            { line: 10, executed: false },
+          ],
+        },
+      ],
+      "the whole project",
+    );
+    const payload = async (): Promise<ArchPayload | undefined> => (await state(ARCH) as unknown as { payload?: ArchPayload }).payload;
+    const shown = await waitFor(payload, (p) => p?.coverage !== undefined, "the map to carry the coverage run", 30_000);
+    const files = Object.keys(shown!.coverage!.files);
+    assert.ok(files.includes(shop.toString()) && files.includes(orders.toString()), `the model's files are read from the run, got ${files.join(", ")}`);
+    const view = projectArchitectureCoverage(shown!.model, shown!.coverage!);
+    assert.strictEqual(view.supported, true, "the pinned server sends extents");
+    assert.strictEqual(view.marks["svc:shop/api"], "covered");
+    assert.strictEqual(view.details["svc:shop/api"], "1 of 1 handler tested");
+    assert.strictEqual(view.marks["agent:orders/Counter"], "uncovered");
+    assert.strictEqual(view.unitSummaries.orders, "0 of 1 handler tested");
+    await vscode.commands.executeCommand("bynk.clearModelCoverage");
+    await waitFor(payload, (p) => p !== undefined && p.coverage === undefined, "the map to drop the coverage run", 30_000);
   });
 
   it("bynk.showArchitectureMap says so when there is no .bynk file to resolve a project from", async function () {

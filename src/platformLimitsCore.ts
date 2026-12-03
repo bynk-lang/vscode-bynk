@@ -27,7 +27,8 @@ export type LimitId =
   | "queueMessage"
   | "durableObjectValue"
   | "requestBody"
-  | "responseBody";
+  | "responseBody"
+  | "workerSize";
 
 export interface PlatformLimit {
   id: LimitId;
@@ -108,6 +109,15 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
     paid: null,
     source: "https://developers.cloudflare.com/workers/platform/limits/#response-limits",
     note: "No fixed limit is documented for a response; a body that is buffered is held in the Worker's memory.",
+  },
+  {
+    id: "workerSize",
+    label: "Worker size (uncompressed)",
+    unit: "bytes",
+    free: 64 * MB,
+    paid: 64 * MB,
+    source: "https://developers.cloudflare.com/workers/platform/limits/#worker-size",
+    note: "The same on both plans. Since 4 September 2026 only the uncompressed bundle counts (Wrangler's \"Total Upload\"); the old compressed limits of 3 MB (Free) and 10 MB (Paid) are gone, and the gzip size is no longer a limit (https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/).",
   },
 ];
 

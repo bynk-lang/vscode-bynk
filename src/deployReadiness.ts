@@ -38,6 +38,7 @@ import {
 } from "./deployReadinessCore";
 import { sharedMigrationsStore } from "./migrationsView";
 import { lastTestRun } from "./testResults";
+import { recordPlanSizes } from "./workerSizes";
 import type { ViewRefresh } from "./viewRefresh";
 import { readWorkerGroups } from "./workerGroupsStore";
 
@@ -289,7 +290,9 @@ export class DeployReadiness implements vscode.Disposable {
   ): Promise<PlanOutcome | { kind: "unavailable"; reason: string }> {
     try {
       const result = await runPlanReadOnly(root, deployArgs(target, "plan"), token);
-      return planOutcome(result, token?.isCancellationRequested ?? false);
+      const outcome = planOutcome(result, token?.isCancellationRequested ?? false);
+      recordPlanSizes(root, target, outcome); // #226: the plan's sizes feed the trend
+      return outcome;
     } catch (e) {
       if (e instanceof BynkNotFoundError) return { kind: "unavailable", reason: "bynk is not installed (see Bynk: Doctor)" };
       return { kind: "unavailable", reason: String(e) };

@@ -18,6 +18,7 @@ import { readWorkerGroups } from "./workerGroupsStore";
 import { findProjectRoot } from "./cli";
 import { sharedMigrationsStore } from "./migrationsView";
 import type { ViewRefresh } from "./viewRefresh";
+import { onDidChangeWorkerSizes, sizesFor } from "./workerSizes";
 import type { CdService } from "./webview/contractDiffTypes";
 
 interface Loaded {
@@ -104,6 +105,7 @@ class EnvironmentsProvider implements vscode.TreeDataProvider<EnvTreeNode>, vsco
         lock,
         drift,
         groups,
+        sizes: (environment) => sizesFor(root, environment),
         migrations:
           migrations.kind === "status"
             ? migrations
@@ -161,6 +163,8 @@ export function registerEnvironments(
     hub.onDidRefresh(() => provider.invalidate()),
     hub.onDidStartClient(() => provider.invalidate()),
     sharedMigrationsStore().onDidChange(() => provider.invalidate()),
+    // #226: a new size measurement (a deploy plan's, or Measure Worker Sizes).
+    onDidChangeWorkerSizes(() => provider.invalidate()),
     vscode.commands.registerCommand("bynk.environments.refresh", () => provider.refresh(true)),
     // Test seam (not contributed): the tree as the view would show it.
     vscode.commands.registerCommand("bynk._environmentsSnapshot", async () => {

@@ -14,7 +14,15 @@ version).
 
 ### Added
 
+- **Worker bundle size against Cloudflare's limit** (#226, part 1; needs `bynk` v0.884.8 or later, bynk-lang/bynk#3792). A status bar item shows the largest Worker's uncompressed size against the limit (amber past 80%, red past it), the Environments view shows each Worker's size with its five largest modules in the tooltip and "+120 KiB since last build" once there are two measurements, and **Check Deploy Readiness** fails when a Worker is over the limit. The limit is 64 MiB on every plan: since 4 September 2026 Cloudflare checks only the uncompressed bundle and the 3 MB (Free) and 10 MB (Paid) compressed limits are gone, so `bynk.platform.plan` plays no part (the Worker-size row of the limits table cites the changelog). A limit `bynk` reports as `limit_bytes` is preferred when present. Sizes are `bynk`'s: from the deploy plan the extension already runs, or from the new **Bynk: Measure Worker Sizes**, which runs `bynk build --target workers --format json`; opening a folder runs nothing. The extension never measures a bundle itself. With a `bynk` that reports no sizes, or a Worker `wrangler` could not bundle, nothing is shown and the readiness check says it was not checked, never passed. The deployment diagram's sizes wait on #219.
+
+- **Test coverage on the architecture map** (#217). After **Run with Coverage**, each service and agent says how many of its handlers were tested (`2 of 3 handlers tested`; an agent whose state model is known says its transitions), a collapsed unit carries the same summary for everything it holds, and an open unit marks its members. A member is marked by a dashed amber (not tested), dotted green (partly tested) or solid green (tested) outline and by a word in its tooltip and accessible name, never by colour alone; a handler with no executable line is left unmarked. It is whole-run line coverage, so it says a handler's lines ran, never which test reached it, and warns when the source has changed since. **Show test coverage** hides it and **Bynk: Clear Model Coverage** removes it. It needs the declaration ranges `bynk/architectureModel` sends from bynk v0.884.8; with an older server the map is unchanged and says coverage needs a newer `bynk`.
+
 - The test explorer shows the value a failed `expect … is` tested, in full, from the case's `actual`: in the failure message and as its actual output (#243). A toolchain that predates the field behaves as before.
+
+### Changed
+
+- The sequence diagram labels each call and reply by its arguments' parameter names where an argument is long: `Raw(body, contentType)` instead of the whole expression, with simple arguments (`order.id`, literals) kept as written and `…` where a name is unknown or already written (a record field). The source text is in the tooltip and the accessible name, and **Show full labels** in the toolbar switches the diagram, and **Copy as Mermaid**, back to it (needs `bynk-lsp` v0.884.8 or later; an older server's labels are drawn as before) (#208).
 
 ### Fixed
 
