@@ -334,6 +334,7 @@ async function startServerNow(
           document,
           position,
           newName,
+          token,
           () => next(document, position, newName, token),
         ),
       // #2093: every publish follows a committed analysis round — the moment

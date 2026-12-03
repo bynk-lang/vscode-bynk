@@ -10,6 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import * as vscode from "vscode";
+import { provideContractAwareRename } from "../../src/renameContract";
 import { waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
@@ -403,6 +404,41 @@ describe("contract-aware rename (#227)", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     assert.match(doc.getText(), /agent Basket replaces Cart \{/);
     assert.match(doc.getText(), /Basket\("k"\)/);
+  });
+
+  it("a cancelled request raises no modal and returns no edit, however late the cancel comes", async function () {
+    this.timeout(120_000);
+    const { uri, doc } = await project({});
+    const at0 = at(doc, "Cart {");
+    const range = new vscode.Range(at0, at0.translate(0, 4));
+    const serverEdit = () => {
+      const e = new vscode.WorkspaceEdit();
+      e.replace(uri, range, "Basket");
+      return e;
+    };
+    // A client that reports a supported server and no experimental requests.
+    const deps = {
+      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
+      hub: () => undefined,
+      log: () => undefined,
+    };
+    const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+
+    // Not cancelled: the modal is raised (the control).
+    const live = new vscode.CancellationTokenSource();
+    const edit = await provideContractAwareRename(deps, doc, at0, "Basket", live.token, serverEdit);
+    assert.strictEqual(stub.modals.length, 1);
+    assert.ok(edit && edit.size > 0);
+
+    // Cancelled while the server's edit is being fetched: no modal, an empty edit.
+    const dead = new vscode.CancellationTokenSource();
+    const cancelledEdit = await provideContractAwareRename(deps, doc, at0, "Basket", dead.token, () => {
+      dead.cancel();
+      return serverEdit();
+    });
+    assert.strictEqual(stub.modals.length, 1, "no second modal");
+    assert.ok(cancelledEdit && cancelledEdit.size === 0, "an empty edit");
+    assert.deepStrictEqual(stub.errors, []);
   });
 
   // --- The test-host checks the design note asks for ------------------------

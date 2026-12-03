@@ -192,6 +192,7 @@ export async function provideContractAwareRename(
   document: vscode.TextDocument,
   _position: vscode.Position,
   newName: string,
+  token: vscode.CancellationToken,
   next: () => vscode.ProviderResult<vscode.WorkspaceEdit>,
 ): Promise<vscode.WorkspaceEdit | null | undefined> {
   const edit = await next();
@@ -207,6 +208,9 @@ export async function provideContractAwareRename(
   }
   const { ctx, found } = classified.value;
   if (!found || !raisesModal(ctx)) return edit;
+  // The user may have cancelled the rename (Esc, or another rename started)
+  // while the lock was being read or `typeModel` answered: no modal, no edit.
+  if (token.isCancellationRequested) return cancelled();
 
   // The edit set must never name a contract lock (design 4.5): a rename edits
   // source only. The server does not; this is the guard, and it fails closed.
