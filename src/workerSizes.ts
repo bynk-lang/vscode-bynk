@@ -9,6 +9,7 @@
 // last measurement, kept in workspace state, so it is there on the next start.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { reportBynkNotFound } from "./doctor";
@@ -125,9 +126,9 @@ export function registerWorkerSizes(context: vscode.ExtensionContext): void {
     sizes,
     item,
     sizes.onDidChange(render),
-    vscode.commands.registerCommand(MEASURE_COMMAND, () => measure(sizes)),
+    registerLocalCommand(MEASURE_COMMAND, () => measure(sizes)),
     // Test seam (not contributed): what the status bar would show.
-    vscode.commands.registerCommand("bynk._workerSizesSnapshot", () => {
+    registerLocalCommand("bynk._workerSizesSnapshot", () => {
       const latest = sizes.latest();
       return latest ? statusModel(latest.history, scopeLabel(latest.key)) : undefined;
     }),

@@ -646,6 +646,25 @@ diagnostic explanations, and the AI-agent tools other than
 Code can't hide a setting per host) but do nothing on the web. Open the folder
 in desktop VS Code for the full language server.
 
+## Virtual workspaces
+
+A virtual workspace is a folder on a file system that is not on your disk, such as
+GitHub Repositories or a repository opened in vscode.dev. The extension declares
+**limited** support for them, because `bynk` and `bynk-lsp` need a local folder:
+
+- **vscode.dev and github.dev:** the web build described above works, with
+  diagnostics, hover, completion and the playground.
+- **Desktop VS Code on a virtual folder** (for example GitHub Repositories): only
+  syntax highlighting, snippets, inline doc rendering, notebook files and the
+  playground commands work. The language server is not started, the status bar reads
+  **Bynk: limited**, and every command that runs `bynk` (tests, debugging, the dev
+  server, deploy, dependencies, the project views and the rest) is hidden. If one is
+  still invoked, from a keybinding or a task, it says that it is unavailable in a
+  virtual workspace and runs nothing. In a workspace that mixes a virtual folder with a
+  local one, those commands work on the local folder and refuse the virtual one.
+
+Open the folder locally (clone it first) for the full extension.
+
 ## The language server
 
 The extension needs the `bynk-lsp` binary and resolves it in this order, most

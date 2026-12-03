@@ -7,6 +7,7 @@
 // is a `LivePanel`: it refreshes on edits and when either lock changes.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
@@ -89,7 +90,7 @@ export function registerContractDiff(
     // `(uri?, { context?, environment? }?)`: the second argument is optional,
     // so the older `(uri)` callers are unchanged. A first argument that is
     // itself `{ uri, context, environment }` is accepted too.
-    vscode.commands.registerCommand("bynk.showContractDiff", (uriArg?: unknown, filterArg?: unknown) => {
+    registerLocalCommand("bynk.showContractDiff", (uriArg?: unknown, filterArg?: unknown) => {
       const opts = uriArg && typeof uriArg === "object" && !(uriArg instanceof vscode.Uri) ? (uriArg as { uri?: unknown }) : undefined;
       filter = parseFilter(filterArg ?? opts);
       const target = commandTarget(opts ? opts.uri : uriArg, undefined, false);

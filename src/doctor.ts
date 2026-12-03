@@ -11,6 +11,7 @@
 // fixed message instead (`reportBynkNotFound`).
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
@@ -27,7 +28,7 @@ export function registerDoctor(context: vscode.ExtensionContext): void {
   const view = new DoctorView();
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand("bynk.doctor", (args?: { only?: string }) =>
+    registerLocalCommand("bynk.doctor", (args?: { only?: string }) =>
       view.run(typeof args?.only === "string" && CAPABILITIES.includes(args.only) ? args.only : undefined),
     ),
   );

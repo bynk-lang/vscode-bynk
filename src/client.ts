@@ -5,6 +5,7 @@
 // can offer it as a "Regenerate" action for the project they know.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { findProjectRoot, runBynk } from "./cli";
 import { clientArgs, clientOutcome, httpServiceChoices, type ClientLayout } from "./clientCore";
@@ -19,7 +20,7 @@ export function clientOutput(): vscode.OutputChannel {
 }
 
 export function registerClient(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(vscode.commands.registerCommand(GENERATE_CLIENT_COMMAND, generateClient));
+  context.subscriptions.push(registerLocalCommand(GENERATE_CLIENT_COMMAND, generateClient));
 }
 
 async function readText(uri: vscode.Uri): Promise<string | undefined> {

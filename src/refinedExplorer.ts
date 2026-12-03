@@ -10,6 +10,7 @@
 // candidate back here, where `refinedEval.ts` checks it.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient, StaticFeature } from "vscode-languageclient/node";
 
 import { checkCandidate } from "./refinedEval";
@@ -71,7 +72,7 @@ export function registerRefinedExplorer(
   const view = new RefinedExplorerView(context);
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand(EXPLORE_COMMAND, (uriArg?: unknown, positionArg?: unknown) =>
+    registerLocalCommand(EXPLORE_COMMAND, (uriArg?: unknown, positionArg?: unknown) =>
       explore(view, getClient, uriArg, positionArg),
     ),
   );

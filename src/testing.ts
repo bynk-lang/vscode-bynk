@@ -19,6 +19,7 @@
 
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { debugBynkTests } from "./debug";
 import { devServerRunning, stopDevServer } from "./devServer";
@@ -136,7 +137,7 @@ export function registerTesting(
   // UI goes through a quick pick, so the integration suite switches it here instead.
   let seamWatch: vscode.CancellationTokenSource | undefined;
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk._watchTests", (on: boolean) => {
+    registerLocalCommand("bynk._watchTests", (on: boolean) => {
       seamWatch?.cancel();
       seamWatch?.dispose();
       seamWatch = undefined;
@@ -282,7 +283,7 @@ export function registerTesting(
     vscode.window.onDidChangeActiveTextEditor((e) => e && isBynk(e.document) && schedule(e.document)),
     vscode.workspace.onDidSaveTextDocument((d) => isBynk(d) && schedule(d)),
     // Slice B: the palette entry for the same thing, over every system test.
-    vscode.commands.registerCommand("bynk.runTestsAgainst", async () => {
+    registerLocalCommand("bynk.runTestsAgainst", async () => {
       const cts = new vscode.CancellationTokenSource();
       try {
         await runAgainst(new vscode.TestRunRequest(), cts.token);
@@ -290,12 +291,12 @@ export function registerTesting(
         cts.dispose();
       }
     }),
-    vscode.commands.registerCommand("bynk.runTests", () => {
+    registerLocalCommand("bynk.runTests", () => {
       void vscode.commands.executeCommand("testing.runAll");
     }),
     // v0.78: the CodeLens "Debug Test" target — the suite runs under the inspector,
     // the breakpoint pauses.
-    vscode.commands.registerCommand("bynk.debugTests", () => {
+    registerLocalCommand("bynk.debugTests", () => {
       void debugBynkTests();
     }),
     // v0.127 (editor-currency slice 6): the per-case run/debug lens targets. Run
@@ -303,7 +304,7 @@ export function registerTesting(
     // `--case`), so the tree item lights up its own pass/fail; debug launches the
     // inspector filtered to the one case. An unknown name falls back to the whole
     // project, so a stale lens never runs nothing.
-    vscode.commands.registerCommand("bynk.runTestCase", async (name: string) => {
+    registerLocalCommand("bynk.runTestCase", async (name: string) => {
       const item = findCase(ctrl, name);
       if (!item) {
         void vscode.commands.executeCommand("testing.runAll");
@@ -317,12 +318,12 @@ export function registerTesting(
         cts.dispose();
       }
     }),
-    vscode.commands.registerCommand("bynk.debugTestCase", (name: string) => {
+    registerLocalCommand("bynk.debugTestCase", (name: string) => {
       void debugBynkTests(name);
     }),
     // Slice C: reproduce, pin and unpin a generative test's seed. The menu hands
     // over the test item; each needs a seed that a failed run reported.
-    vscode.commands.registerCommand("bynk.rerunWithSeed", async (arg?: unknown) => {
+    registerLocalCommand("bynk.rerunWithSeed", async (arg?: unknown) => {
       const item = caseItem(ctrl, arg);
       const failure = item && seedState.failures.get(item.id);
       if (!item || !failure) {
@@ -338,7 +339,7 @@ export function registerTesting(
         cts.dispose();
       }
     }),
-    vscode.commands.registerCommand("bynk.pinSeed", async (arg?: unknown) => {
+    registerLocalCommand("bynk.pinSeed", async (arg?: unknown) => {
       const item = caseItem(ctrl, arg);
       const failure = item && seedState.failures.get(item.id);
       if (!item || !failure) {
@@ -351,7 +352,7 @@ export function registerTesting(
       await savePins(seedState);
       describePins(ctrl, seedState);
     }),
-    vscode.commands.registerCommand("bynk.unpinSeed", async (arg?: unknown) => {
+    registerLocalCommand("bynk.unpinSeed", async (arg?: unknown) => {
       const item = caseItem(ctrl, arg);
       if (!item || !seedState.pins.delete(item.id)) return;
       await savePins(seedState);
@@ -360,7 +361,7 @@ export function registerTesting(
     // Slice A: run every test declared in a file. The cases come from the tree's
     // discovered locations, so it needs no new `bynk test` flag; the run plan then
     // decides between a process per case and one filtered whole-project run.
-    vscode.commands.registerCommand("bynk.runTestsInFile", async (arg?: unknown) => {
+    registerLocalCommand("bynk.runTestsInFile", async (arg?: unknown) => {
       const uri =
         arg instanceof vscode.Uri ? arg : vscode.window.activeTextEditor?.document.uri;
       if (!uri) {

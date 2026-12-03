@@ -6,6 +6,7 @@
 // (#212). The outcomes come from the compiler, never from the predicates.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, runBynk } from "./cli";
 import { dirtyBuffers } from "./dirtyBuffers";
@@ -57,7 +58,7 @@ async function ask(root: vscode.Uri, unit: string, type: string, texts: readonly
 
 export function registerEdgeCases(context: vscode.ExtensionContext, hub: ViewRefresh): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.generateEdgeCases", (uriArg?: unknown, positionArg?: unknown) => generate(hub, uriArg, positionArg)),
+    registerLocalCommand("bynk.generateEdgeCases", (uriArg?: unknown, positionArg?: unknown) => generate(hub, uriArg, positionArg)),
   );
   // Off by default: every HTTP handler already carries `Send request` and the
   // server's own lenses. The command is in the palette.

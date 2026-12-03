@@ -15,6 +15,7 @@
 // cursor from handler to handler (unless pinned), and survives a reload.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
@@ -89,8 +90,8 @@ export function registerSequenceDiagram(
     { dispose: () => repostTimer && clearTimeout(repostTimer) },
     // Not in package.json: every stored trace as the page would be given it,
     // for the integration tests (a webview cannot be read back).
-    vscode.commands.registerCommand("bynk._requestTraces", () => allTraceViews()),
-    vscode.commands.registerCommand("bynk.showRequestTrace", async () => {
+    registerLocalCommand("bynk._requestTraces", () => allTraceViews()),
+    registerLocalCommand("bynk.showRequestTrace", async () => {
       const target = latestTraceTarget();
       if (target.kind === "none") {
         void vscode.window.showInformationMessage(
@@ -111,13 +112,13 @@ export function registerSequenceDiagram(
       return view.show({ uri: target.uri, position: { line: target.line, character: target.character } });
     }),
     // Not in package.json: Send Request's Show trace. Follows the latest request again.
-    vscode.commands.registerCommand("bynk._showTraceAt", (uriArg?: unknown, positionArg?: unknown) => {
+    registerLocalCommand("bynk._showTraceAt", (uriArg?: unknown, positionArg?: unknown) => {
       const target = commandTarget(uriArg, positionArg, true);
       if (!target) return;
       bumpTraceIntent();
       return view.show(target);
     }),
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       "bynk.showSequenceDiagram",
       (uriArg?: unknown, positionArg?: unknown) => {
         const target = commandTarget(uriArg, positionArg, true);

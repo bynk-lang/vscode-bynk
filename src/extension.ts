@@ -8,6 +8,8 @@
 
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { isAllVirtual, registerLocalCommand } from "./virtualWorkspace";
+import { activateVirtual } from "./virtualActivation";
 import {
   LanguageClient,
   LanguageClientOptions,
@@ -74,6 +76,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // v10 of vscode-languageclient types `outputChannel` as a `LogOutputChannel`.
   output = vscode.window.createOutputChannel("Bynk LSP", { log: true });
 
+  // #270: every workspace folder is virtual (GitHub Repositories, ...). `bynk` and
+  // `bynk-lsp` need a local folder, so nothing that runs them is registered.
+  if (isAllVirtual()) {
+    activateVirtual(context, output);
+    return;
+  }
+
   projectNameItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     100,
@@ -90,17 +99,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // them before the first start attempt — that way "Restart"/"Download" are
   // available to recover from a failed start.
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.openProjectConfig", openProjectConfig),
+    registerLocalCommand("bynk.openProjectConfig", openProjectConfig),
     vscode.commands.registerCommand("bynk.showServerOutput", () => output.show()),
-    vscode.commands.registerCommand("bynk.restartServer", () =>
+    registerLocalCommand("bynk.restartServer", () =>
       startServer(context, { interactive: true }),
     ),
-    vscode.commands.registerCommand("bynk.downloadServer", () =>
+    registerLocalCommand("bynk.downloadServer", () =>
       startServer(context, { interactive: true, forceDownload: true }),
     ),
     // Scaffolding (B-2): work without the server, so register them eagerly too.
-    vscode.commands.registerCommand("bynk.newContext", () => newContext()),
-    vscode.commands.registerCommand("bynk.newProject", () => newProject()),
+    registerLocalCommand("bynk.newContext", () => newContext()),
+    registerLocalCommand("bynk.newProject", () => newProject()),
   );
 
   // #2093: the model views share one refresh hub — it turns saves/edits
@@ -165,13 +174,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Test seams for the integration suite (not contributed, so never in the
   // palette): read a view's state, pin it, and drive the reload path.
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk._liveViewState", (viewType: string) =>
+    registerLocalCommand("bynk._liveViewState", (viewType: string) =>
       liveViews[viewType]?.snapshot(),
     ),
-    vscode.commands.registerCommand("bynk._liveViewPin", (viewType: string, pinned: boolean) =>
+    registerLocalCommand("bynk._liveViewPin", (viewType: string, pinned: boolean) =>
       liveViews[viewType]?.setPinned(pinned),
     ),
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       "bynk._liveViewRestore",
       (viewType: string, panel: vscode.WebviewPanel, state: unknown) =>
         liveViews[viewType]?.restore(panel, state),

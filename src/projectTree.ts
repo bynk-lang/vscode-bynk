@@ -14,6 +14,7 @@ import type { ApprovalState } from "./approveRequirements";
 import * as path from "path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { requestArchitectureModel } from "./architectureMap";
 import { loadDependencies } from "./dependencies";
@@ -682,38 +683,38 @@ export function registerProjectTree(
     }),
     manifests.onDidCreate(clearProjectRoots),
     manifests.onDidDelete(clearProjectRoots),
-    vscode.commands.registerCommand("bynk.project.refresh", () => provider.reload(true)),
-    vscode.commands.registerCommand("bynk.migrate.showAgentState", async (root: vscode.Uri, cls: string) => {
+    registerLocalCommand("bynk.project.refresh", () => provider.reload(true)),
+    registerLocalCommand("bynk.migrate.showAgentState", async (root: vscode.Uri, cls: string) => {
       const at = await provider.locateAgent(root, cls);
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
-    vscode.commands.registerCommand("bynk.project.showArchitectureMap", (node?: Node) => {
+    registerLocalCommand("bynk.project.showArchitectureMap", (node?: Node) => {
       const root = node?.type === "project" ? node.root : undefined;
       const file = provider.projectFile(root);
       return vscode.commands.executeCommand("bynk.showArchitectureMap", file);
     }),
-    vscode.commands.registerCommand("bynk.project.showDocumentation", (node?: UnitNode) => {
+    registerLocalCommand("bynk.project.showDocumentation", (node?: UnitNode) => {
       const file = node?.unit.loc?.uri ?? node?.unit.files[0];
       if (file) return vscode.commands.executeCommand("bynk.showDocumentation", file);
     }),
-    vscode.commands.registerCommand("bynk.project.sequenceDiagram", (node?: DeclNode) => {
+    registerLocalCommand("bynk.project.sequenceDiagram", (node?: DeclNode) => {
       if (node) return vscode.commands.executeCommand("bynk.showSequenceDiagram", node.uri, node.symbol.selectionRange.start);
     }),
-    vscode.commands.registerCommand("bynk.project.wireContract", (node?: DeclNode) => {
+    registerLocalCommand("bynk.project.wireContract", (node?: DeclNode) => {
       if (node) return vscode.commands.executeCommand("bynk.showWireContract", node.uri, node.symbol.selectionRange.start);
     }),
-    vscode.commands.registerCommand("bynk.project.sendRequest", (node?: DeclNode) => {
+    registerLocalCommand("bynk.project.sendRequest", (node?: DeclNode) => {
       if (node) return vscode.commands.executeCommand("bynk.sendRequest", node.uri, node.symbol.selectionRange.start);
     }),
     // Test seams (not contributed): the rendered tree, `depth` levels deep,
     // and the reload count / visibility.
-    vscode.commands.registerCommand("bynk._projectTreeSnapshot", async (depth = 3, reload = false) => {
+    registerLocalCommand("bynk._projectTreeSnapshot", async (depth = 3, reload = false) => {
       if (reload) await provider.reload(true);
       return provider.snapshot(depth);
     }),
-    vscode.commands.registerCommand("bynk._sawExternalChange", (uri: string) => hub.sawExternal(uri)),
-    vscode.commands.registerCommand("bynk._projectTreeState", () => ({
+    registerLocalCommand("bynk._sawExternalChange", (uri: string) => hub.sawExternal(uri)),
+    registerLocalCommand("bynk._projectTreeState", () => ({
       reloads: provider.reloads,
       visible: view.visible,
       hub: { ...hub.stats, mode: hub.mode },

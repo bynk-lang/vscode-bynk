@@ -8,6 +8,7 @@
 // without re-requesting the model.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { listLiveInstances, readLiveInstance } from "./agentInspect";
@@ -102,13 +103,13 @@ export function registerAgentStateView(
     coverageChanged,
     // Not in package.json: what the host answers a page's request for one
     // listed instance, for the integration tests (a webview cannot be driven).
-    vscode.commands.registerCommand("bynk._readLiveInstance", (ref: unknown) =>
+    registerLocalCommand("bynk._readLiveInstance", (ref: unknown) =>
       shown && typeof ref === "string" ? readLiveInstance(shown, ref) : undefined,
     ),
     // The listing follows the session: it appears when `bynk dev` serves and
     // goes when it stops.
     onDidChangeDevServer(() => void view.refresh()),
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       "bynk.showAgentState",
       (uriArg?: unknown, positionArg?: unknown) => {
         const target = commandTarget(uriArg, positionArg, true);
