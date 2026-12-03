@@ -327,6 +327,254 @@ describe("Bynk deployment diagram (#265)", () => {
     assert.strictEqual(runs().filter((e) => e.argv?.includes("--yes")).length, 0);
   });
 
+  // #268: the hooks for #222 and #226, through the host's own handler. Against the stand-in
+  // only: `revert` there reads a recorded document and never reaches Cloudflare.
+  // `deploy-plan-v0884-production.json` is DERIVED (the real plan with `staging` replaced by
+  // `production`): the stand-in prints whichever plan it is told to, so a production-named
+  // plan is how the host's "environment on show" is a production-like one.
+  describe("hooks: revert, versions and size (#268)", () => {
+    const page = (message: unknown) => vscode.commands.executeCommand<void>("bynk._deploymentPageMessage", message);
+    const win = vscode.window as unknown as Record<string, unknown>;
+    const originals: Record<string, unknown> = {};
+    let modals: { title: string; detail?: string }[] = [];
+    let infos: string[] = [];
+    let typedPrompts = 0;
+    let answer: string | undefined;
+    let typedAnswer: string | undefined;
+    const reverts = () => fake.read().slice(seen).filter((e) => e.argv?.[0] === "revert").map((e) => e.argv as string[]);
+    const real = () => reverts().filter((a) => a.includes("--yes"));
+    const lockFile = () => path.join(dir, "bynk.deploy.lock");
+    let originalLock = "";
+    const ledger = (...entries: [env: string, worker: string, deployed: boolean][]): string =>
+      ["version = 1", "", ...entries.flatMap(([e, w, d]) => [`[environments.${e}.workers.${w}]`, `deployed = ${d}`, ...(w === "core" ? ['contexts = ["shop.orders", "shop.catalogue"]'] : []), ""])].join("\n");
+    const revert = (environment: string, worker: string) => ({ type: "action", action: "revert", environment, worker });
+
+    before(() => {
+      originalLock = fs.readFileSync(lockFile(), "utf8");
+      for (const k of ["showWarningMessage", "showInformationMessage", "showErrorMessage", "showInputBox"]) originals[k] = win[k];
+      win.showWarningMessage = async (title: string, opts: { detail?: string }, ...items: string[]) => {
+        modals.push({ title, detail: opts?.detail });
+        return answer === undefined ? undefined : items.find((i) => i === answer);
+      };
+      win.showInformationMessage = async (m: string) => (infos.push(m), undefined);
+      win.showErrorMessage = async () => undefined;
+      win.showInputBox = async () => (typedPrompts++, typedAnswer);
+    });
+    after(() => {
+      for (const [k, v] of Object.entries(originals)) win[k] = v;
+      fs.writeFileSync(lockFile(), originalLock);
+      for (const v of ["BYNK_FAKE_REVERT", "BYNK_FAKE_REVERT_DELAY_MS"]) delete process.env[v];
+    });
+    beforeEach(() => {
+      modals = [];
+      infos = [];
+      typedPrompts = 0;
+      answer = undefined;
+      typedAnswer = undefined;
+      delete process.env.BYNK_FAKE_REVERT;
+      delete process.env.BYNK_FAKE_REVERT_DELAY_MS;
+      fs.writeFileSync(lockFile(), originalLock);
+    });
+
+    it("lists as revertible only the Workers the ledger records as deployed, and none from the skeleton", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true], ["staging", "shop-payment", false]));
+      const drawn = need(await show("staging"));
+      assert.deepStrictEqual(drawn.revertable, ["core-staging"], "recorded as deployed; the other is recorded as not deployed");
+      const first = (await posts())[0];
+      assert.strictEqual(first.hasSkeleton, true);
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["other", "core", true]));
+      await closePanel();
+      assert.strictEqual(need(await show("staging")).revertable?.length, 0, "the ledger does not record this environment");
+    });
+
+    it("Revert on a group runs the existing dry-run-then-confirm flow with --worker, and nothing before the confirmation", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      need(await show("staging"));
+      answer = undefined; // the user dismisses the confirmation
+      seen = fake.read().length;
+      await page(revert("staging", "core-staging"));
+      assert.deepStrictEqual(reverts(), [["revert", "--dry-run", "--format", "json", "--env", "staging", "--worker", "core"]]);
+      assert.strictEqual(modals.length, 1, "the same confirmation");
+      assert.match(modals[0].detail ?? "", /staging/);
+      assert.strictEqual(real().length, 0, "nothing real before it is confirmed");
+      answer = "Revert";
+      seen = fake.read().length;
+      await page(revert("staging", "core-staging"));
+      assert.deepStrictEqual(real(), [["revert", "--yes", "--env", "staging", "--worker", "core"]]);
+    });
+
+    it("a Worker holding one context is reverted by that context", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "shop-payment", true]));
+      need(await show("staging"));
+      seen = fake.read().length;
+      await page(revert("staging", "shop-payment-staging"));
+      assert.deepStrictEqual(reverts(), [["revert", "--dry-run", "--format", "json", "--env", "staging", "--context", "shop.payment"]]);
+    });
+
+    it("a production-like environment asks for its name to be typed as well", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884-production.json");
+      fs.writeFileSync(lockFile(), ledger(["production", "core", true]));
+      need(await show("production"));
+      answer = "Revert";
+      typedAnswer = undefined; // typing is cancelled
+      seen = fake.read().length;
+      await page(revert("production", "core-production"));
+      assert.strictEqual(typedPrompts, 1, "the extra production confirmation");
+      assert.strictEqual(real().length, 0, "nothing runs until it is typed");
+      typedAnswer = "production";
+      seen = fake.read().length;
+      await page(revert("production", "core-production"));
+      assert.deepStrictEqual(real(), [["revert", "--yes", "--env", "production", "--worker", "core"]]);
+    });
+
+    it("drops an action naming an unknown action, environment or Worker: nothing runs", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true], ["staging", "shop-payment", false]));
+      need(await show("staging"));
+      seen = fake.read().length;
+      answer = "Revert";
+      for (const m of [
+        { ...revert("staging", "core-staging"), action: "deploy" },
+        { ...revert("staging", "core-staging"), action: "promote" },
+        revert("production", "core-staging"),
+        revert("--yes", "core-staging"),
+        revert("staging", "shop-payment-staging"), // drawn, but the ledger says not deployed
+        revert("staging", "no-such-worker"),
+        revert("staging", "--worker"),
+        revert("staging", "__proto__"),
+        { type: "action", action: "revert", environment: "staging" },
+        { type: "action", action: "revert", worker: "core-staging" },
+        { type: "action", environment: "staging", worker: "core-staging" },
+      ]) {
+        await page(m);
+      }
+      assert.deepStrictEqual(reverts(), [], "no revert of any kind ran");
+      assert.strictEqual(modals.length, 0);
+    });
+
+    it("drops an action for a Worker that was revertible in an earlier payload but no longer is (stale)", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      const first = need(await show("staging"));
+      assert.deepStrictEqual(first.revertable, ["core-staging"]);
+      // The ledger no longer records it: the host recomputes, with no plan.
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", false]));
+      await until(current, (p) => p?.revertable?.length === 0, "the host to stop listing it");
+      seen = fake.read().length;
+      answer = "Revert";
+      await page(revert("staging", "core-staging")); // what the older payload allowed
+      assert.deepStrictEqual(reverts(), []);
+    });
+
+    it("runs nothing from the diagram when there is no plan on show", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture(undefined);
+      process.env.BYNK_FAKE_DEPLOY = "agent-move";
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      try {
+        const failed = need(await show("staging"));
+        assert.strictEqual(failed.revertable, undefined, "a skeleton or a notice lists none");
+        seen = fake.read().length;
+        await page(revert("staging", "core-staging"));
+        await page({ type: "showVersions" });
+        assert.deepStrictEqual(reverts(), []);
+      } finally {
+        delete process.env.BYNK_FAKE_DEPLOY;
+      }
+    });
+
+    it("Show versions asks once, only when asked, and adds live and target to the Worker", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      seen = fake.read().length;
+      const drawn = need(await show("staging"));
+      assert.deepStrictEqual(reverts(), [], "opening and planning never ask Cloudflare");
+      assert.strictEqual(drawn.versions, undefined);
+      const postsBefore = (await posts()).length;
+      await page({ type: "showVersions", environment: "--yes" });
+      const during = (await posts()).slice(postsBefore);
+      assert.ok(during.length > 0 && during.every((p) => !p.planning), "a versions check is not shown as planning");
+      assert.deepStrictEqual(reverts(), [["revert", "--dry-run", "--format", "json", "--env", "staging"]], "one dry run, for the environment on show, never --yes");
+      const after = await until(current, (p) => p?.versions?.kind === "ok", "the versions");
+      assert.deepStrictEqual(after?.model?.workers.find((w) => w.id === "core-staging")?.facets.versions, { live: "v2", target: "v1" });
+      assert.strictEqual(after?.model?.workers.find((w) => w.id === "shop-payment-staging")?.facets.versions, undefined);
+      assert.strictEqual(modals.length + typedPrompts, 0, "it prompts for nothing");
+    });
+
+    it("Show versions without credentials says so on the page and prompts for nothing", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      need(await show("staging"));
+      process.env.BYNK_FAKE_REVERT = "credentials";
+      await page({ type: "showVersions" });
+      const after = await until(current, (p) => p?.versions?.kind === "credentials", "the credentials note");
+      assert.match(after?.versions?.text ?? "", /CLOUDFLARE_API_TOKEN/);
+      assert.match(after?.versions?.text ?? "", /never reads, stores or asks/);
+      assert.ok(after?.model?.workers.every((w) => w.facets.versions === undefined));
+      assert.strictEqual(modals.length + typedPrompts, 0);
+      assert.strictEqual(real().length, 0);
+    });
+
+    it("a versions result that lands after the panel closed is dropped", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      fs.writeFileSync(lockFile(), ledger(["staging", "core", true]));
+      need(await show("staging"));
+      process.env.BYNK_FAKE_REVERT_DELAY_MS = "1500";
+      const pending = page({ type: "showVersions" });
+      await until(() => reverts().length, (n) => n >= 1, "the dry run to start");
+      await closePanel();
+      await pending;
+      assert.strictEqual(await current(), undefined, "nothing was drawn for the closed panel");
+      // A new panel starts with no versions.
+      delete process.env.BYNK_FAKE_REVERT_DELAY_MS;
+      assert.strictEqual(need(await show("staging")).versions, undefined);
+    });
+
+    it("the size badge text is in the plan's drawing only for a Worker that has a size", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      await closePanel();
+      useFixture("deploy-plan-v0884.json");
+      const drawn = need(await show("staging"));
+      const sized = drawn.model?.workers.filter((w) => w.facets.size) ?? [];
+      assert.ok(sized.length > 0, "the v0.884.8 plan carries sizes");
+      assert.ok(sized.every((w) => Number.isFinite(w.facets.size?.rawBytes)));
+    });
+  });
+
   // #267: the page's messages, through the host's own handler (`bynk._deploymentPageMessage`;
   // a test cannot post from inside the webview). The guard list is what the host last SENT.
   describe("the page's messages (#267)", () => {

@@ -16,7 +16,7 @@ import { BynkNotFoundError, findProjectRoot, projectContexts, spawnBynk } from "
 import { lockEnvironments, validContextName, validEnvironmentName } from "./deployPlan";
 import { runExclusiveWithPlans, runPlanReadOnly } from "./deployReadiness";
 import { reportBynkNotFound } from "./doctor";
-import { type RevertTarget, confirmation, credentialsMessage, formatRevertPlan, mentionsMissingCredentials, refusalSummary, revertArgs, revertOutcome, revertScopeFor } from "./revertCore";
+import { type RevertTarget, confirmation, ledgerNames, presetProblem, presetShape, credentialsMessage, formatRevertPlan, mentionsMissingCredentials, refusalSummary, revertArgs, revertOutcome, revertScopeFor } from "./revertCore";
 import { bynkPath } from "./tasks";
 import { readWorkerGroups } from "./workerGroupsStore";
 import { workerScopes } from "./workerGroups";
@@ -81,6 +81,13 @@ async function revertFlow(preset?: Preset): Promise<void> {
     void vscode.window.showErrorMessage("Bynk: no bynk.toml found in the workspace.");
     return;
   }
+  // The command is registered: anything can call it with any value. Reject a preset
+  // that is not the right shape before reading anything from it.
+  const shape = presetShape(preset);
+  if (shape) {
+    void vscode.window.showErrorMessage(`Bynk: ${shape}. Nothing was changed.`);
+    return;
+  }
   for (const [what, v, ok] of [
     ["an environment name", preset?.environment, preset?.environment === undefined || validEnvironmentName(preset.environment)],
     ["a context name", preset?.context, !preset?.context || validContextName(preset.context)],
@@ -94,6 +101,28 @@ async function revertFlow(preset?: Preset): Promise<void> {
   const environment = preset?.environment ?? (await pickEnvironment(root));
   if (!environment) return;
   const manifestGroups = await readWorkerGroups(root);
+  // A Worker or context the preset names must be one this project (or its ledger for
+  // this environment) has: a well-formed name is not enough.
+  if (preset?.worker || preset?.context || preset?.contexts) {
+    let lock: string | undefined;
+    try {
+      lock = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.deploy.lock")));
+    } catch {
+      /* no lock */
+    }
+    const names = ledgerNames(lock, environment);
+    const problem = presetProblem(preset, {
+      groups: manifestGroups,
+      contexts: await projectContexts(root),
+      ledgerWorkers: names.workers,
+      ledgerContexts: names.contexts,
+      ledgerMembers: names.members,
+    });
+    if (problem) {
+      void vscode.window.showErrorMessage(`Bynk: ${problem}. Nothing was changed.`);
+      return;
+    }
+  }
   // A group only the ledger records (not in bynk.toml) is known from the node's members.
   const groups =
     preset?.worker && preset.contexts?.length && !manifestGroups.some((g) => g.key === preset.worker)

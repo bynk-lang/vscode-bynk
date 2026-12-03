@@ -201,6 +201,9 @@ body.vscode-high-contrast .bynk-diagram .bynk-frag-box { stroke: var(--vscode-co
 .bynk-diagram .bynk-ddrift--not-deployed > .bynk-dnode-box,
 .bynk-diagram .bynk-ddrift--unknown > .bynk-dnode-box { fill: var(--vscode-editor-inactiveSelectionBackground); }
 .bynk-diagram .bynk-dnode--refused > .bynk-dnode-box { stroke: var(--vscode-editorError-foreground, #f14c4c); stroke-width: 3; }
+.bynk-diagram .bynk-dsize-text--near { fill: var(--vscode-editorWarning-foreground, #cca700); font-weight: 600; }
+.bynk-diagram .bynk-dsize-text--over { fill: var(--vscode-editorError-foreground, #f14c4c); font-weight: 600; }
+.bynk-diagram .bynk-dversions-text { font-style: italic; }
 .bynk-diagram .bynk-drefused-text { fill: var(--vscode-editorError-foreground, #f14c4c); font-weight: 600; }
 .bynk-diagram .bynk-dnode--skeleton > .bynk-dnode-box { stroke-dasharray: 2 3; }
 .bynk-diagram .bynk-dghost { opacity: 0.6; }

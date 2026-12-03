@@ -117,7 +117,7 @@ const sameMembers = (a: readonly string[], b: readonly string[]): boolean =>
  *  context's Worker-directory key; a Worker that holds several contexts and is no
  *  group the manifest names is the record that holds exactly those. The ledger's
  *  key is not the plan's id (`shop-payment`, not `shop-payment-staging`). */
-function recordOf(w: DeployWorker, env: LedgerEnvironment): WorkerRecord | undefined {
+export function recordOf(w: DeployWorker, env: LedgerEnvironment): WorkerRecord | undefined {
   const key = w.group?.key ?? (w.contexts.length === 1 ? workerKey(w.contexts[0]) : undefined);
   const byKey = key === undefined ? undefined : env.workers.find((r) => r.worker === key);
   if (byKey) return byKey;
