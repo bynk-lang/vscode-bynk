@@ -254,16 +254,27 @@ describe("Bynk deployment diagram (#265)", () => {
     const planned = runs().length;
     const file = path.join(dir, "src", "shop", "orders.bynk");
     await new Promise((r) => setTimeout(r, 100)); // an edit strictly after the plan started
-    // One edit, and no putting it back: a second source change is a second watcher event
-    // that could land after the next plan starts and (rightly) mark that plan stale. The
-    // fixture directory is this file's own copy, removed in `after`.
-    fs.writeFileSync(file, `${fs.readFileSync(file, "utf8")}\n// an edit\n`);
+    // One edit, and no putting it back: a second source change is a second event that
+    // could land after the next plan starts and (rightly) mark that plan stale. The
+    // fixture directory is this file's own copy, removed in `after`. The edit is made and
+    // saved in the editor, so the host is told by the save, not by the operating system's
+    // file watcher, whose event for a file written behind the editor's back can be late.
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(doc.uri, new vscode.Position(doc.lineCount, 0), "\n// an edit\n");
+    assert.ok(await vscode.workspace.applyEdit(edit), "the edit applies");
+    assert.ok(await doc.save(), "the file saves");
     const stale = await until(current, (p) => p?.stale === true, "the stale flag");
     assert.strictEqual(stale?.planned, true, "the drawing is the same plan, marked");
     assert.strictEqual(runs().length, planned, "an edit planned nothing");
     assert.ok((await posts()).some((p) => p.stale));
+    const before = (await posts()).length;
     need(await show());
-    assert.strictEqual((await current())?.stale, undefined, "a new plan clears it");
+    // The post that lands with the new plan is not stale. (Judged on that post, not on
+    // whatever is current later: a stray event for the edit above could still arrive.)
+    const landed = (await posts()).slice(before).find((p) => p.planned && !p.planning);
+    assert.ok(landed, "the new plan landed");
+    assert.strictEqual(landed.stale, false, "a new plan clears it");
   });
 
   it("the plan's own read-only run does not mark it stale", async function () {

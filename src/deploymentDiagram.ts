@@ -46,6 +46,10 @@ const VIEW_TYPE = "bynkDeploymentDiagram";
 const TRUST_MESSAGE =
   "Bynk: trust this workspace first. Show Deployment Diagram compiles and bundles your project, so it does not run in a restricted workspace.";
 
+/** A file-watcher event this soon after the editor saved the same file is that save's
+ *  echo, already counted (`ViewRefresh` makes the same call). */
+const SAVE_ECHO_MS = 2000;
+
 /** How long a burst of ledger or language-server changes settles before the
  *  overlay is recomputed (and, if it changed, drawn once). */
 const OVERLAY_DEBOUNCE_MS = 300;
@@ -159,16 +163,30 @@ export function registerDeploymentDiagram(
       if (inProject(uri)) refreshOverlay(true);
     };
     out.push(lock, lock.onDidChange(onLedger), lock.onDidCreate(onLedger), lock.onDidDelete(onLedger));
+    const onSource = (uri: vscode.Uri): void => {
+      if (!inProject(uri) || !marksStale(uri.fsPath, isPlanLockEvent(), target?.root.fsPath)) return;
+      lastEditAt = Date.now();
+      present();
+      refreshOverlay(false); // a source edit also moves drift: the overlay, not a plan
+    };
+    const savedAt = new Map<string, number>();
+    const onWatched = (uri: vscode.Uri): void => {
+      const saved = savedAt.get(uri.fsPath);
+      if (saved !== undefined && Date.now() - saved < SAVE_ECHO_MS) return; // the echo of a save already counted
+      onSource(uri);
+    };
     for (const glob of ["**/*.bynk", "**/bynk.toml", "**/bynk.schema.lock"]) {
       const w = vscode.workspace.createFileSystemWatcher(glob);
-      const onSource = (uri: vscode.Uri): void => {
-        if (!inProject(uri) || !marksStale(uri.fsPath, isPlanLockEvent(), target?.root.fsPath)) return;
-        lastEditAt = Date.now();
-        present();
-        refreshOverlay(false); // a source edit also moves drift: the overlay, not a plan
-      };
-      out.push(w, w.onDidChange(onSource), w.onDidCreate(onSource), w.onDidDelete(onSource));
+      out.push(w, w.onDidChange(onWatched), w.onDidCreate(onWatched), w.onDidDelete(onWatched));
     }
+    // A save in the editor is told to us directly, not through the operating system's
+    // file watcher (which is for changes made outside the editor: git, a terminal).
+    out.push(
+      vscode.workspace.onDidSaveTextDocument((doc) => {
+        savedAt.set(doc.uri.fsPath, Date.now());
+        onSource(doc.uri);
+      }),
+    );
     // The language server catching up (or restarting) turns "drift unknown" into drift.
     out.push(hub.onDidStartClient(() => refreshOverlay(true)), hub.onDidCommitRound(() => refreshOverlay(false)));
     return out;
