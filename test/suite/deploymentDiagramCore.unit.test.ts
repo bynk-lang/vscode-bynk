@@ -86,6 +86,12 @@ describe("payloadForOutcome (#265)", () => {
     assert.strictEqual(p.model, undefined);
   });
 
+  it("a cancelled run does not say nothing is drawn: a skeleton may be (#266 review)", () => {
+    const text = payloadForOutcome({ kind: "cancelled" }, "staging").notice?.text ?? "";
+    assert.doesNotMatch(text, /Nothing was drawn/);
+    assert.match(text, /bynk\.toml and bynk\.deploy\.lock only/);
+  });
+
   it("a missing bynk is actionable", () => {
     const message = "could not run `bynk` (ENOENT). Install the Bynk toolchain, or point the `bynk.bynkPath` setting at the `bynk` executable.";
     const p = failedPayload("staging", message, true);

@@ -14,7 +14,7 @@ import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { type ContractDiffFilter, parseFilter } from "./contractDiffFilter";
 import { projectRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
-import type { CdModel, CdPayload } from "./webview/contractDiffTypes";
+import type { CdModel, CdPayload, CdService } from "./webview/contractDiffTypes";
 
 const CONTRACT_DIFF_CSS = `
   h1 { font-family: var(--vscode-editor-font-family, monospace); }
@@ -53,6 +53,29 @@ export async function requestContractDiff(
     () => client.sendRequest<CdModel | null>("bynk/contractDiff", params),
     { fresh },
   );
+}
+
+/** The contract diff's service rows for the project at `root`, or `null` when they
+ *  cannot be had: no language server yet, no `.bynk` file, no committed analysis,
+ *  the ledger not read, or a `bynk-lsp` without the request. Drift is then left out
+ *  (the Environments view and the deployment diagram both say "drift unknown"),
+ *  never guessed. Shared by both so they cannot disagree. */
+export async function requestDriftRows(
+  client: LanguageClient | undefined,
+  hub: ViewRefresh,
+  root: vscode.Uri,
+  fresh = false,
+): Promise<CdService[] | null> {
+  if (!client) return null;
+  try {
+    const [file] = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*.bynk"), "**/node_modules/**", 1);
+    if (!file) return null;
+    const model = await requestContractDiff(client, hub, file.toString(), fresh);
+    if (!model || model.ledger !== "read") return null;
+    return model.services;
+  } catch {
+    return null;
+  }
 }
 
 export function registerContractDiff(

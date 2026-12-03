@@ -10,9 +10,10 @@ import * as path from "path";
 import { parseDeployPlan, planOutcomeKeepingPlan } from "../../src/deployPlan";
 import { buildDeploymentModel } from "../../src/deploymentCore";
 import { payloadForOutcome, type DeploymentPayload } from "../../src/deploymentDiagramCore";
+import { overlayFor, skeletonModel, withOverlay, type OverlayInputs } from "../../src/deploymentOverlayCore";
 import { drawDeployment } from "../../src/diagram/deployment/draw";
 import { toDiagram } from "../../src/diagram/deployment/ir";
-import { layoutDeployment } from "../../src/diagram/deployment/layout";
+import { GHOST_CAPTION, layoutDeployment, REFUSED_TEXT } from "../../src/diagram/deployment/layout";
 import { fixedMeasurer } from "../../src/diagram/measure";
 import { HOSTILE, setupDom, type Dom } from "./domHarness";
 
@@ -257,5 +258,287 @@ describe("deployment drawing and page (#265)", () => {
     } finally {
       page.dispose();
     }
+  });
+});
+
+// ---- #266: the plan and drift overlay ----------------------------------------
+
+const GROUPS = [{ key: "core", contexts: ["shop.orders", "shop.catalogue"], name: "acme-core" }];
+const LEDGER = `version = 1
+
+[environments.staging.workers.core]
+deployed = true
+contexts = ["shop.orders", "shop.catalogue"]
+
+[environments.staging.workers.shop-payment]
+deployed = true
+`;
+const overlayInputs = (over: Partial<OverlayInputs> = {}): OverlayInputs => ({ lock: LEDGER, drift: [], groups: GROUPS, ...over });
+const withOrphans = (json: string): string => {
+  const j = JSON.parse(json) as { orphans: Record<string, unknown> };
+  j.orphans = {
+    kv: [{ worker: "old-api", binding: "CACHE" }],
+    workers: ["old-worker"],
+    queues: ["old-queue"],
+    other: [{ kind: "r2", worker: "old-api", binding: "BUCKET", detail: "bucket old" }],
+  };
+  return JSON.stringify(j);
+};
+
+describe("ghosts: the ledger's orphans beside the drawing (#266)", () => {
+  it("are placed in a column to the right, never among the Workers, with no edge", async () => {
+    const model = modelOf(withOrphans(FULL));
+    assert.strictEqual(model.orphans.length, 4);
+    const scene = await layoutDeployment(toDiagram(model), measure);
+    assert.strictEqual(scene.ghosts.length, 4);
+    const rightOfWorkers = Math.max(...scene.workers.map((w) => w.box.x + w.box.w));
+    for (const g of scene.ghosts) {
+      assert.ok(g.box.x >= rightOfWorkers, "right of every Worker");
+      assert.ok(g.box.x + g.box.w <= scene.width && g.box.y + g.box.h <= scene.height, "inside the scene");
+    }
+    for (const a of scene.ghosts) {
+      for (const b of scene.ghosts) {
+        if (a === b) continue;
+        assert.ok(a.box.y + a.box.h <= b.box.y || b.box.y + b.box.h <= a.box.y, "ghosts do not overlap");
+      }
+    }
+    const ghostIds = new Set(scene.ghosts.map((g) => g.ghost.id));
+    for (const e of scene.edges) assert.ok(!ghostIds.has(e.edge.from) && !ghostIds.has(e.edge.to), "never connected");
+    assert.strictEqual(toDiagram(model).edges.filter((e) => ghostIds.has(e.from) || ghostIds.has(e.to)).length, 0);
+  });
+
+  it("are drawn dashed and faded, captioned in words, with an accessible name", async () => {
+    const dom = setupDom();
+    try {
+      const scene = await layoutDeployment(toDiagram(modelOf(withOrphans(FULL))), measure);
+      const { body } = drawDeployment(scene, { title: "t", fontFamily: "sans-serif" });
+      const ghosts = Array.from(body.querySelectorAll(".bynk-dghost"));
+      assert.strictEqual(ghosts.length, 4);
+      for (const g of ghosts) {
+        assert.ok(g.textContent?.includes(GHOST_CAPTION));
+        assert.match(g.getAttribute("aria-label") ?? "", /in the ledger, not in the manifest/);
+        assert.strictEqual(g.querySelectorAll("path, line, polyline").length, 0, "no edge");
+      }
+    } finally {
+      dom.dispose();
+    }
+  });
+
+  it("start at the margin when there is no Worker, and a plan with none draws none", async () => {
+    const empty = { ...modelOf(withOrphans(FULL)), workers: [], edges: [] };
+    const scene = await layoutDeployment(toDiagram(empty), measure);
+    assert.ok(scene.ghosts.every((g) => g.box.x < 100));
+    assert.strictEqual((await sceneOf(FULL)).ghosts.length, 0);
+  });
+
+  it("draw a hostile orphan name as text only", async () => {
+    const dom = setupDom();
+    try {
+      const m = modelOf(withOrphans(FULL));
+      const hostile = { ...m, orphans: m.orphans.map((o) => ({ ...o, name: `${HOSTILE}${o.name}`, detail: HOSTILE })) };
+      const scene = await layoutDeployment(toDiagram(hostile), measure);
+      const { body } = drawDeployment(scene, { title: "t", fontFamily: "sans-serif" });
+      assert.strictEqual(body.querySelectorAll("img, script, iframe, foreignObject").length, 0);
+      for (const el of Array.from(body.querySelectorAll("*"))) for (const a of Array.from(el.attributes)) assert.ok(!/^on/i.test(a.name));
+      assert.ok(Array.from(body.querySelectorAll("text")).some((t) => (t.textContent ?? "").includes(HOSTILE)));
+    } finally {
+      dom.dispose();
+    }
+  });
+});
+
+describe("the overlay drawn on a Worker (#266)", () => {
+  const drawn = async (payload: DeploymentPayload) => {
+    const model = payload.model ?? payload.skeleton;
+    assert.ok(model);
+    const scene = await layoutDeployment(toDiagram(model, payload.overlay), measure);
+    return { scene, ...drawDeployment(scene, { title: "t", fontFamily: "sans-serif" }) };
+  };
+  const planned = (json = FULL, code = 0) =>
+    withOverlay(payloadForOutcome(planOutcomeKeepingPlan({ code, stdout: json, stderr: "" }, false), "staging", GROUPS), overlayInputs());
+  let dom: Dom;
+  beforeEach(() => {
+    dom = setupDom();
+  });
+  afterEach(() => dom.dispose());
+
+  it("each Worker shows its action and its drift as text and a class, not colour alone", async () => {
+    const { body } = await drawn(planned());
+    const nodes = Array.from(body.querySelectorAll(".bynk-dnode"));
+    assert.strictEqual(nodes.length, 2);
+    for (const n of nodes) {
+      assert.match(n.querySelector(".bynk-daction")?.textContent ?? "", /deploy/);
+      assert.match(n.querySelector(".bynk-ddrift-text")?.textContent ?? "", /^✓ in sync$/);
+      assert.ok(n.classList.contains("bynk-ddrift--in-sync"));
+      assert.match(n.getAttribute("aria-label") ?? "", /✓ in sync/);
+    }
+  });
+
+  it("without a language server every deployed Worker says drift unknown, and the diagram still draws", async () => {
+    const p = withOverlay(planned(), overlayInputs({ drift: null }));
+    const { body } = await drawn(p);
+    assert.strictEqual(body.querySelectorAll(".bynk-dnode").length, 2);
+    assert.deepStrictEqual(
+      Array.from(body.querySelectorAll(".bynk-ddrift-text")).map((t) => t.textContent),
+      ["? drift unknown", "? drift unknown"],
+    );
+  });
+
+  it("outlines the Worker a refusal names and says refused in words; the others are not outlined", async () => {
+    const j = JSON.parse(FULL) as Record<string, unknown>;
+    j.refusals = [{ code: "c", message: "m", context: "shop.payment" }];
+    const { body, scene } = await drawn(planned(JSON.stringify(j), 1));
+    const refused = Array.from(body.querySelectorAll(".bynk-dnode--refused"));
+    assert.strictEqual(refused.length, 1);
+    assert.strictEqual(refused[0].getAttribute("data-bynk-ref"), "shop-payment-staging");
+    assert.ok(refused[0].textContent?.includes(REFUSED_TEXT));
+    assert.match(refused[0].getAttribute("aria-label") ?? "", /refused by the plan/);
+    assert.strictEqual(scene.workers.length, 2);
+  });
+
+  it("a refusal that names no Worker outlines nothing, and the banner still lists it", async () => {
+    const j = JSON.parse(FULL) as Record<string, unknown>;
+    j.refusals = [{ code: "c", message: "m" }];
+    const p = planned(JSON.stringify(j), 1);
+    const { body } = await drawn(p);
+    assert.strictEqual(body.querySelectorAll(".bynk-dnode--refused").length, 0);
+    assert.strictEqual(p.refusals.length, 1);
+  });
+
+  it("a skeleton Worker says not planned yet in place of an action, and has no bindings, triggers or edges", async () => {
+    const base = payloadForOutcome({ kind: "cancelled" }, "staging");
+    const p = withOverlay(base, overlayInputs());
+    const { body, scene } = await drawn(p);
+    assert.ok(scene.workers.length > 0);
+    for (const n of Array.from(body.querySelectorAll(".bynk-dnode"))) {
+      assert.strictEqual(n.querySelector(".bynk-daction")?.textContent, "not planned yet");
+      assert.ok(n.classList.contains("bynk-dnode--skeleton"));
+    }
+    assert.strictEqual(body.querySelectorAll(".bynk-dchip, .bynk-dtrigger, .bynk-dedge, .bynk-dbadge, .bynk-dghost").length, 0);
+  });
+
+  it("a hostile Worker, drift text and refusal subject are text: no element or handler", async () => {
+    const j = JSON.parse(hostilePlanFor(FULL)) as Record<string, unknown>;
+    j.refusals = [{ code: "c", message: "m", worker: `${HOSTILE}W` }];
+    const { body } = await drawn(planned(JSON.stringify(j), 1));
+    assert.strictEqual(body.querySelectorAll("img, script, iframe, foreignObject").length, 0);
+    for (const el of Array.from(body.querySelectorAll("*"))) for (const a of Array.from(el.attributes)) assert.ok(!/^on/i.test(a.name), a.name);
+    assert.ok(body.querySelector(".bynk-dnode--refused"), "the hostile-named Worker is the refused one");
+  });
+});
+
+function hostilePlanFor(json: string): string {
+  return json.split("core-staging").join(JSON.stringify(`${HOSTILE}W`).slice(1, -1));
+}
+
+describe("the page's skeleton, stale banner and legend (#266)", () => {
+  const skeletonPayload = (kind: "cancelled" | "failed" = "cancelled"): DeploymentPayload =>
+    withOverlay(
+      kind === "cancelled"
+        ? payloadForOutcome({ kind: "cancelled" }, "staging")
+        : payloadForOutcome({ kind: "failed", detail: "bynk: boom" }, "staging"),
+      overlayInputs(),
+    );
+
+  it("a skeleton is drawn, marked not planned yet, and posts nothing until Plan… is pressed; then only `refresh`", async () => {
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: skeletonPayload(), planning: false } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-dnode") !== null, "the skeleton");
+      assert.match(page.root.querySelector(".bynk-deploy-skeleton")?.textContent ?? "", /Not planned yet/);
+      assert.deepStrictEqual(page.posted, [], "nothing runs on load");
+      const plan = page.root.querySelector("#bynk-deploy-plan") as HTMLButtonElement;
+      assert.strictEqual(plan.textContent, "Plan…");
+      assert.strictEqual(plan.disabled, false);
+      plan.click();
+      assert.deepStrictEqual(page.posted, [{ type: "refresh" }]);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("while the first plan runs the skeleton says so, and offers no second plan", async () => {
+    const planning = withOverlay(payloadForOutcome({ kind: "cancelled" }, "staging"), overlayInputs());
+    const p = { ...planning, notice: { kind: "planning" as const, title: "Planning…", text: "…" } };
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: p, planning: true } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-dnode") !== null, "the skeleton");
+      assert.match(page.root.querySelector(".bynk-deploy-skeleton h2")?.textContent ?? "", /Not planned yet — planning…/);
+      assert.strictEqual((page.root.querySelector("#bynk-deploy-plan") as HTMLButtonElement).disabled, true);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("a failed plan keeps the skeleton and the failure notice, with Plan… and not a second Retry", async () => {
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: skeletonPayload("failed"), planning: false } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-dnode") !== null, "the skeleton");
+      assert.match(page.root.querySelector(".bynk-deploy-notice--failed")?.textContent ?? "", /boom/);
+      assert.ok(page.root.querySelector("#bynk-deploy-plan"));
+      assert.strictEqual(page.root.querySelector("#bynk-deploy-retry"), null);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("an empty skeleton says there is nothing to draw yet, never a blank panel", () => {
+    const p = withOverlay(payloadForOutcome({ kind: "cancelled" }, "staging"), { lock: undefined, drift: null, groups: [] });
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: p } });
+    try {
+      page.load("deployment");
+      assert.match(page.root.querySelector(".bynk-deploy-empty")?.textContent ?? "", /Nothing is declared/);
+      assert.ok(page.root.querySelector("#bynk-deploy-plan"));
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("a stale plan shows the banner and Refresh; a fresh one does not", async () => {
+    const p = withOverlay(payloadOf(FULL), overlayInputs(), true);
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: p } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-dnode") !== null, "the drawing");
+      assert.match(page.root.querySelector(".bynk-deploy-stale")?.textContent ?? "", /The project has changed since this plan: Refresh/);
+      (page.root.querySelector("#bynk-deploy-stale-refresh") as HTMLButtonElement).click();
+      assert.deepStrictEqual(page.posted, [{ type: "refresh" }]);
+      page.post({ type: "deployment", payload: withOverlay(payloadOf(FULL), overlayInputs(), false), planning: false });
+      assert.strictEqual(page.root.querySelector(".bynk-deploy-stale"), null);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("the legend lists every drift state, the ghost and the refusal outline", async () => {
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: withOverlay(payloadOf(FULL), overlayInputs()) } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-deploy-legend") !== null, "the legend");
+      const legend = page.root.querySelector(".bynk-deploy-legend")?.textContent ?? "";
+      for (const words of ["in sync", "compatible change", "breaking change", "contract changed", "new service", "service removed", "not deployed", "drift unknown", "in the ledger, not in the manifest", "refused"]) {
+        assert.ok(legend.includes(words), words);
+      }
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("a skeleton's legend does not claim a bynk is missing queue roles", async () => {
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: skeletonPayload() } });
+    try {
+      page.load("deployment");
+      await until(() => page.root.querySelector(".bynk-deploy-legend") !== null, "the legend");
+      assert.doesNotMatch(page.root.querySelector(".bynk-deploy-legend")?.textContent ?? "", /No queue arrows/);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("the overlay of a skeleton is the same text as a plan's", () => {
+    const i = overlayInputs({ drift: null });
+    assert.ok(overlayFor(skeletonModel("staging", i), i).workers.every((w) => w.text === "? drift unknown"));
   });
 });

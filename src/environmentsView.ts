@@ -13,7 +13,7 @@ import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { requestContractDiff } from "./contractDiff";
+import { requestDriftRows } from "./contractDiff";
 import { buildEnvironmentsTree, type EnvTreeNode } from "./environmentsCore";
 import { readWorkerGroups } from "./workerGroupsStore";
 import { findProjectRoot } from "./cli";
@@ -116,18 +116,8 @@ class EnvironmentsProvider implements vscode.TreeDataProvider<EnvTreeNode>, vsco
   }
 
   /** The contract diff's service rows, or `null` when it cannot be had. */
-  private async drift(root: vscode.Uri, fresh: boolean): Promise<CdService[] | null> {
-    const client = this.client();
-    if (!client) return null;
-    try {
-      const [file] = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*.bynk"), "**/node_modules/**", 1);
-      if (!file) return null;
-      const model = await requestContractDiff(client, this.hub, file.toString(), fresh);
-      if (!model || model.ledger !== "read") return null;
-      return model.services;
-    } catch {
-      return null;
-    }
+  private drift(root: vscode.Uri, fresh: boolean): Promise<CdService[] | null> {
+    return requestDriftRows(this.client(), this.hub, root, fresh);
   }
 
   /** A `.bynk` file in the project, for commands that resolve a project from one. */

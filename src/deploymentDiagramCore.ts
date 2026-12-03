@@ -9,6 +9,8 @@
 
 import type { DeployPlan, PlanEntry, PlanRunOutcome } from "./deployPlan";
 import { buildDeploymentModel, diagramUnavailableMessage, type DeploymentModel } from "./deploymentCore";
+import type { DeploymentOverlay } from "./deploymentOverlayCore";
+import { refusalNamesOf } from "./deploymentOverlayCore";
 import type { WorkerGroup } from "./workerGroups";
 
 export type NoticeKind = "planning" | "unavailable" | "refused" | "failed" | "cancelled" | "untrusted";
@@ -33,6 +35,23 @@ export interface DeploymentPayload {
   /** What `bynk` printed on stderr beside a plan (a Worker it could not bundle,
    *  say), trimmed and clipped: the page lists it under Warnings. */
   stderr?: string;
+  /** True when `model` is a plan's drawing; absent or false otherwise (#266). */
+  planned?: boolean;
+  /** The "not planned yet" drawing of the groups and the ledger, kept under a
+   *  notice while there is no plan to draw (planning, cancelled, failed, or
+   *  refused with no plan). Never set beside `model`. */
+  skeleton?: DeploymentModel;
+  /** Each Worker's drift, and the Workers a refusal names. Live: a ledger change
+   *  recomputes it with no plan. */
+  overlay?: DeploymentOverlay;
+  /** True when a source file changed after this plan started: the page says so
+   *  and offers Refresh; nothing re-plans. */
+  stale?: boolean;
+  /** What a refusal names: only its `worker` and `context`, kept so the host can
+   *  resolve them against whatever is drawn (a plan's Workers, or the skeleton's).
+   *  Host-internal: `withOverlay` drops it, so no entry's `subject` reaches the page,
+   *  only the ids of the Workers it outlines (`overlay.refused`). */
+  refusalNames?: PlanEntry[];
 }
 
 /** Longest text the page is handed for one entry; the rest is cut, so a hostile
@@ -84,7 +103,7 @@ export function cancelledPayload(environment: string): DeploymentPayload {
     environment,
     refusals: [],
     warnings: [],
-    notice: { kind: "cancelled", title: "The plan was cancelled", text: "Nothing was drawn. Refresh to plan again." },
+    notice: { kind: "cancelled", title: "The plan was cancelled", text: "No plan was made. Refresh to plan again; anything drawn here comes from bynk.toml and bynk.deploy.lock only." },
   };
 }
 
@@ -119,9 +138,11 @@ export function payloadForOutcome(
     case "failed": {
       const refusals = entriesOf(outcome.refusals);
       if (refusals.length > 0) {
+        const names = refusalNamesOf(outcome.refusals ?? []);
         return {
           environment,
           refusals,
+          ...(names.length > 0 ? { refusalNames: names } : {}),
           warnings: entriesOf(outcome.warnings),
           notice: {
             kind: "refused",
@@ -137,7 +158,11 @@ export function payloadForOutcome(
       const plan: DeployPlan = outcome.plan;
       const notes = clip((stderr ?? (outcome.kind === "plan" ? outcome.warnings : "")).trim());
       const withNotes = notes ? { stderr: notes } : {};
-      const model = buildDeploymentModel(plan, groups);
+      const full = buildDeploymentModel(plan, groups);
+      // The page is handed no entry's `subject`: only the Worker ids it names, and
+      // the entries without it (a plan's refusals and warnings are bounded here).
+      const names = refusalNamesOf(full.refusals);
+      const model: DeploymentModel = { ...full, refusals: entriesOf(full.refusals), warnings: entriesOf(full.warnings) };
       const unavailable = diagramUnavailableMessage(model.capabilities, found);
       if (unavailable) {
         // An older bynk: nothing partial is drawn, and a refusal it carried is still shown.
@@ -152,8 +177,9 @@ export function payloadForOutcome(
       return {
         environment: model.environment || environment,
         model,
-        refusals: entriesOf(model.refusals),
-        warnings: entriesOf(model.warnings),
+        refusals: model.refusals,
+        warnings: model.warnings,
+        ...(names.length > 0 ? { refusalNames: names } : {}),
         ...withNotes,
         ...(outcome.kind === "plan-refused"
           ? {

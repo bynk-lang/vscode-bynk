@@ -149,7 +149,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // on edit, follow the cursor where handler-scoped, restore after a reload.
   // #218: the request timing diagram, a plain panel over the trace store.
   registerRequestTiming(context);
-  registerDeploymentDiagram(context);
+  registerDeploymentDiagram(context, viewRefresh, () => client);
   const liveViews: Record<string, LivePanel<unknown>> = {
     bynkSequenceDiagram: registerSequenceDiagram(context, viewRefresh) as LivePanel<unknown>,
     bynkDocumentation: registerDocumentationView(context, viewRefresh) as LivePanel<unknown>,

@@ -138,7 +138,9 @@ export interface DeploymentModel {
   warnings: PlanEntry[];
   /** The fraction of requests recorded as traces, when the environment samples. */
   traceSample?: number;
-  source: "plan";
+  /** `plan`: drawn from a plan. `skeleton`: the groups and the ledger before any
+   *  plan (#266): Workers and their contexts only. */
+  source: "plan" | "skeleton";
 }
 
 const sameMembers = (a: readonly string[], b: readonly string[]): boolean =>

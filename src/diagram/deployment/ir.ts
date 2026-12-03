@@ -6,6 +6,7 @@
 
 import type { Binding, DeploymentModel, Trigger } from "../../deploymentCore";
 import { clip } from "../../deploymentDiagramCore";
+import type { DeploymentOverlay } from "../../deploymentOverlayCore";
 
 export type ChipKind = Binding["kind"];
 
@@ -38,6 +39,24 @@ export interface DeployNode {
   triggers: DeployTriggerItem[];
   /** True when the plan could not name every secret the Worker reads. */
   secretsIncomplete: boolean;
+  /** The ledger's drift for the Worker (#266): a state, and the glyph-and-words
+   *  line drawn for it. Absent without an overlay. */
+  drift?: { state: string; text: string };
+  /** A refusal names this Worker: outlined, with the word "refused". */
+  refused?: boolean;
+  /** Drawn from the groups and the ledger before any plan: no action to show. */
+  skeleton?: boolean;
+}
+
+/** A ledger entry the manifest no longer declares (#266): a ghost beside the
+ *  drawing, never connected to anything. */
+export interface DeployGhost {
+  id: string;
+  /** `worker`, `kv`, `queue`, or the plan's list name. */
+  kind: string;
+  /** The ghost's text lines: what it is, then the Worker it belonged to. */
+  text: string;
+  detail: string;
 }
 
 export interface DeployEdgeIR {
@@ -52,6 +71,7 @@ export interface DeployDiagram {
   environment: string;
   nodes: DeployNode[];
   edges: DeployEdgeIR[];
+  ghosts: DeployGhost[];
 }
 
 /** What a chip's prefix says: the binding kind in words. An unknown kind shows
@@ -86,7 +106,9 @@ export const triggerWord = (k: Trigger["kind"]): string => TRIGGER_WORD[k];
 
 const LINE = 160;
 
-export function toDiagram(model: DeploymentModel): DeployDiagram {
+export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay): DeployDiagram {
+  const drift = new Map((overlay?.workers ?? []).map((o) => [o.id, o] as const));
+  const refused = new Set(overlay?.refused ?? []);
   const nodes = model.workers.map((w): DeployNode => ({
     id: w.id,
     ...(w.uploadOrder !== undefined ? { order: w.uploadOrder } : {}),
@@ -104,10 +126,19 @@ export function toDiagram(model: DeploymentModel): DeployDiagram {
     })),
     triggers: w.triggers.map((t, i): DeployTriggerItem => ({ id: `${w.id}#t${i}`, kind: t.kind, text: clip(t.text, LINE) })),
     secretsIncomplete: !w.secretsComplete,
+    ...(drift.has(w.id) ? { drift: { state: drift.get(w.id)?.drift ?? "unknown", text: clip(drift.get(w.id)?.text ?? "", LINE) } } : {}),
+    ...(refused.has(w.id) ? { refused: true } : {}),
+    ...(model.source === "skeleton" ? { skeleton: true } : {}),
   }));
   const ids = new Set(nodes.map((n) => n.id));
   const edges = model.edges
     .filter((e) => ids.has(e.from) && ids.has(e.to))
     .map((e, i): DeployEdgeIR => ({ id: `e${i}:${e.from}>${e.to}`, from: e.from, to: e.to, kind: e.kind, label: clip(e.label, LINE) }));
-  return { environment: model.environment, nodes, edges };
+  const ghosts = model.orphans.map((o, i): DeployGhost => ({
+    id: `ghost${i}`,
+    kind: o.kind,
+    text: clip(`${o.kind}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`, LINE),
+    detail: clip(o.detail),
+  }));
+  return { environment: model.environment, nodes, edges, ghosts };
 }
