@@ -503,7 +503,10 @@ function classifyByLockedSymbol(input: ClassifyInput, ls: Exclude<LockedSymbolRe
   if (!a || a.lock !== "read") return { kind: "plain" };
   if (syntax.kind === "agent") {
     if (!a.recorded || a.kind !== "agent") return { kind: "plain" };
-    return { kind: "agentClass", unit: syntax.unit ?? "", name: syntax.name, locked: true, classRange: syntax.range, hasReplaces: syntax.hasReplaces };
+    // As on the fallback path: no unit (no `context` line) is unknown, so an empty
+    // unit never reaches the modal or `replacesOffer`.
+    if (!syntax.unit) return { kind: "unknown" };
+    return { kind: "agentClass", unit: syntax.unit, name: syntax.name, locked: true, classRange: syntax.range, hasReplaces: syntax.hasReplaces };
   }
   const store = syntax.kind === "storeField";
   const want = store ? "storeField" : "eventField";

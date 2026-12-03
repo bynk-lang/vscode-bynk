@@ -526,6 +526,13 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
     assert.strictEqual(classify(agent, answered(LS.eventOrderId)).kind, "plain", "a kind that is not an agent");
   });
 
+  it("a recorded class with no unit (no context line) is unknown, as on the fallback path", () => {
+    const noUnit = scanDeclaration("agent Cart {\n  key id: String\n}\n", 6);
+    assert.ok(noUnit.kind === "agent" && noUnit.unit === undefined);
+    assert.strictEqual(classify(noUnit, answered(LS.classCart)).kind, "unknown");
+    assert.strictEqual(classify(noUnit, answered(null)).kind, "plain", "an unrecorded class is still plain");
+  });
+
   it("a failed request is unknown for a class, an event field and a store field", () => {
     for (const s of [agent, store, event]) assert.strictEqual(classify(s, { status: "failed" }).kind, "unknown");
   });
