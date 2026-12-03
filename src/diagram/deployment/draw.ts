@@ -8,7 +8,7 @@
 
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
-import { kindWord } from "./ir";
+import { ownChipKind } from "../../deploymentCore";
 import { GHOST_CAPTION, REFUSED_TEXT, sizeLineOf, type DeployScene, type PlacedEdge, type PlacedGhost, type PlacedWorker } from "./layout";
 
 export interface DeployDrawOptions {
@@ -127,7 +127,7 @@ function drawWorker(w: PlacedWorker, parent: Element, revealable: ReadonlySet<st
   for (const r of w.chips) {
     const c = svg(
       "g",
-      { class: `bynk-dchip bynk-dchip--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `${kindWord({ kind: r.item.kind })} binding: ${r.text}`, ...openable(r.item.id, revealable, `${kindWord({ kind: r.item.kind })} binding: ${r.text}`) },
+      { class: `bynk-dchip bynk-dchip--${r.item.kind}${r.item.recreate ? " bynk-dchip--recreate" : ""}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": r.item.label, ...openable(r.item.id, revealable, r.item.label) },
       g,
     );
     svg("rect", { class: "bynk-dchip-box", x: px(r.box.x), y: px(r.box.y), width: px(r.box.w), height: r.box.h, rx: 3 }, c);
@@ -161,7 +161,7 @@ function drawEdge(e: PlacedEdge, names: ReadonlyMap<string, string>, parent: Ele
 function drawGhost(p: PlacedGhost, parent: Element): void {
   const { x, y, w, h } = p.box;
   const what = `${p.ghost.text}, ${GHOST_CAPTION}`;
-  const g = svg("g", { class: "bynk-dghost", "data-bynk-ref": p.ghost.id, role: "img", "aria-label": what }, parent);
+  const g = svg("g", { class: `bynk-dghost${ownChipKind(p.ghost.kind) ? ` bynk-dghost--${ownChipKind(p.ghost.kind)}` : ""}`, "data-bynk-ref": p.ghost.id, role: "img", "aria-label": what }, parent);
   svg("rect", { class: "bynk-dghost-box", x: px(x), y: px(y), width: px(w), height: px(h), rx: 4 }, g);
   svgText(GHOST_CAPTION, { class: "bynk-stereotype bynk-dghost-caption", x: px(x + 12), y: px(y + 18) }, g);
   svgText(p.ghost.text, { class: "bynk-name bynk-dghost-text", x: px(x + 12), y: px(y + 34) }, g);

@@ -214,6 +214,25 @@ describe("the remembered environment (#267)", () => {
   });
 });
 
+describe("Mermaid labels for R2 and D1 (#269)", () => {
+  it("reads as words, escaped like every other label", () => {
+    const plan = parseDeployPlan(
+      JSON.stringify({
+        environment: "e",
+        contexts: [{
+          worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] },
+          r2: [{ binding: 'R2_"X"]', action: "create", bucket: "b" }],
+          d1: [{ binding: "D1_X|Y", action: "reuse", database: "d" }],
+        }],
+      }),
+    );
+    const text = deploymentMermaid(buildDeploymentModel(plan));
+    assert.ok(text.includes(`R2 bucket: R2_${mermaidText('"X"]')}`), text);
+    assert.ok(text.includes(`D1 database: D1_X${mermaidText("|")}Y`), text);
+    assert.ok(!text.includes('R2_"X"]'));
+  });
+});
+
 describe("Copy as Mermaid (#267)", () => {
   it("is a flowchart with a subgraph per Worker, and no secrets by default", () => {
     const text = deploymentMermaid(modelOf());

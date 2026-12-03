@@ -54,7 +54,7 @@ export function sizeUnavailableNote(caps: PlanCapabilities): string {
     : `No size: needs bynk ${SIZE_MIN_BYNK} or later, and an installed Wrangler.`;
 }
 
-export type BindingKind = "kv" | "do" | "queue" | "secret" | "service" | "foreign" | "other";
+export type BindingKind = "kv" | "do" | "queue" | "secret" | "service" | "foreign" | "r2" | "d1" | "other";
 
 /** A resource, queue, secret name or service binding on a Worker. */
 export interface Binding {
@@ -170,6 +170,12 @@ function groupOf(members: readonly string[], groups: readonly WorkerGroup[]): De
   return g ? { key: g.key, scriptName: scriptName(g) } : undefined;
 }
 
+/** The binding lists that have a chip of their own; any other list is a generic
+ *  chip. The one place that says so (#269). */
+export function ownChipKind(list: string): "r2" | "d1" | undefined {
+  return list === "r2" || list === "d1" ? list : undefined;
+}
+
 function bindingsOf(c: ContextPlan, byWorker: ReadonlySet<string>): Binding[] {
   const out: Binding[] = [];
   for (const k of c.kv) out.push({ kind: "kv", name: k.binding, action: k.action, detail: k.namespace });
@@ -200,6 +206,12 @@ function bindingsOf(c: ContextPlan, byWorker: ReadonlySet<string>): Binding[] {
     out.push({ kind: "foreign", name: f.worker, detail: `as ${f.binding}; not created by bynk` });
   }
   for (const o of c.otherBindings ?? []) {
+    // R2 and D1 have their own chips (#269); the plan's `r2` and `d1` lists name them.
+    const own = ownChipKind(o.kind);
+    if (own) {
+      out.push({ kind: own, name: o.name, ...(o.action !== undefined ? { action: o.action } : {}), detail: o.detail });
+      continue;
+    }
     out.push({ kind: "other", name: o.name, ...(o.action !== undefined ? { action: o.action } : {}), list: o.kind, detail: o.detail });
   }
   return out;

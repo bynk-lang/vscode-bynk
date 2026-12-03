@@ -62,9 +62,67 @@ describe("deployment IR (#265)", () => {
   it("draws a binding kind the model does not know as a generic chip, naming its list", () => {
     const d = toDiagram(modelOf(EVERY_KIND));
     const other = d.nodes.flatMap((n) => n.chips).filter((c) => c.kind === "other");
-    assert.ok(other.length > 0, "every_kind has r2, d1, … bindings");
-    assert.ok(other.some((c) => /^r2: /.test(c.text)));
-    assert.ok(other.some((c) => /^d1: /.test(c.text)));
+    assert.ok(other.length > 0, "every_kind has vectorize, hyperdrive, … bindings");
+    assert.ok(other.some((c) => /^vectorize: /.test(c.text)));
+    assert.ok(other.every((c) => !/^(r2|d1): /.test(c.text)), "R2 and D1 are not generic chips any more");
+  });
+
+  // Source: the compiler's own golden plan, bynk-lang/bynk@v0.884.8
+  // bynk/src/deploy/fixtures/every_kind.plan.json, as test/fixtures/deploy-plan-every-kind.json.
+  it("draws R2 buckets and D1 databases as chips of their own, with a glyph, a word, a name and an action (#269)", () => {
+    const chips = toDiagram(modelOf(EVERY_KIND)).nodes.flatMap((n) => n.chips);
+    const r2 = chips.filter((c) => c.kind === "r2");
+    const d1 = chips.filter((c) => c.kind === "d1");
+    assert.ok(r2.length > 0 && d1.length > 0);
+    assert.ok(r2.some((c) => c.text === "⚠ ▣ R2 bucket: R2_ARCHIVE · recreate (jurisdiction changed; old bucket kept)"), r2.map((c) => c.text).join("|"));
+    assert.ok(r2.every((c) => /^(⚠ )?▣ R2 bucket: R2_\w+ · (create|reuse|recreate \(jurisdiction changed; old bucket kept\))$/.test(c.text)));
+    assert.deepStrictEqual(r2.filter((c) => c.recreate === true).map((c) => c.text.includes("recreate")), [true], "only a recreate is tinted");
+    assert.ok(d1.every((c) => /^▤ D1 database: D1_\w+ · (create|reuse)$/.test(c.text)));
+    assert.match(r2.find((c) => c.text.includes("R2_ARCHIVE"))?.detail ?? "", /bucket shop-archive.*jurisdiction eu/);
+    assert.match(d1.find((c) => c.text.includes("D1_ORDERS"))?.detail ?? "", /migrations 2: 0001_init\.sql, 0002_index\.sql/);
+  });
+
+  it("draws the R2 and D1 orphans as ghosts with the same word and glyph, never connected (#269)", () => {
+    const d = toDiagram(modelOf(EVERY_KIND));
+    const ghosts = d.ghosts.filter((g) => g.kind === "r2" || g.kind === "d1");
+    assert.deepStrictEqual(ghosts.map((g) => g.text), [
+      "▣ R2 bucket: R2_OLD (on shop)",
+      "▣ R2 bucket: R2_ARCHIVE (on shop)",
+      "▤ D1 database: D1_OLD (on shop)",
+      "▤ D1 database: D1_ORDERS (on shop)",
+    ]);
+    assert.ok(ghosts.every((g) => !d.edges.some((e) => e.from === g.id || e.to === g.id)));
+  });
+
+  it("keeps a secret-looking field of an R2 or D1 entry out of the model and the drawing (#269)", () => {
+    const plan = parseDeployPlan(
+      JSON.stringify({
+        environment: "e",
+        contexts: [{
+          worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] },
+          r2: [{ binding: "R2_X", action: "create", bucket: "b", token: "hunter2-token" }],
+          d1: [{ binding: "D1_X", action: "create", database: "d", connection_string: "postgres://u:hunter2@h", api_key: "hunter2-key" }],
+        }],
+      }),
+    );
+    const diagram = toDiagram(buildDeploymentModel(plan));
+    const all = JSON.stringify([buildDeploymentModel(plan), diagram]);
+    assert.ok(!all.includes("hunter2"));
+    assert.ok(all.includes("R2_X") && all.includes("D1_X"));
+  });
+
+  it("shows an action it does not know verbatim, with no recreate or warning styling (#269)", () => {
+    const plan = parseDeployPlan(JSON.stringify({ environment: "e", contexts: [{ worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] }, r2: [{ binding: "R2_X", action: "rename", bucket: "b" }], d1: [{ binding: "D1_X", action: "recreate", database: "d" }] }] }));
+    const chips = toDiagram(buildDeploymentModel(plan)).nodes.flatMap((n) => n.chips);
+    assert.deepStrictEqual(chips.map((c) => [c.text, c.recreate]), [["▣ R2 bucket: R2_X · rename", undefined], ["▤ D1 database: D1_X · recreate", undefined]]);
+    assert.deepStrictEqual(chips.map((c) => c.label), ["R2 bucket binding: R2_X · rename", "D1 database binding: D1_X · recreate"]);
+  });
+
+  it("falls back to a generic chip for any other kind, and still draws a plan with no r2 or d1", () => {
+    const plan = parseDeployPlan(JSON.stringify({ environment: "e", contexts: [{ worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] }, frobnicators: [{ binding: "F", action: "create" }] }] }));
+    const chips = toDiagram(buildDeploymentModel(plan)).nodes.flatMap((n) => n.chips);
+    assert.deepStrictEqual(chips.map((c) => [c.kind, c.text]), [["other", "frobnicators: F · create"]]);
+    assert.strictEqual(toDiagram(modelOf(OLD)).nodes.flatMap((n) => n.chips).filter((c) => c.kind === "r2" || c.kind === "d1").length, 0);
   });
 
   it("has queue edges from the roles, and none without them", () => {
@@ -120,6 +178,19 @@ describe("deployment drawing and page (#265)", () => {
     dom = setupDom();
   });
   afterEach(() => dom.dispose());
+
+  it("styles R2 and D1 chips and ghosts by their own classes (#269)", async () => {
+    const d = toDiagram(modelOf(EVERY_KIND));
+    const { body } = drawDeployment(await layoutDeployment(d, measure), { title: "t", fontFamily: "sans-serif" });
+    assert.strictEqual(body.querySelectorAll(".bynk-dghost--r2").length, 2);
+    assert.strictEqual(body.querySelectorAll(".bynk-dghost--d1").length, 2);
+    assert.ok(body.querySelectorAll(".bynk-dchip--recreate.bynk-dchip--r2").length > 0, "a recreate has the warning class");
+    const rec = body.querySelector(".bynk-dchip--recreate");
+    assert.strictEqual(rec?.getAttribute("aria-label"), "R2 bucket binding: R2_ARCHIVE · recreate (jurisdiction changed; old bucket kept). The old bucket and its objects are left in place");
+    assert.ok(!(rec?.getAttribute("aria-label") ?? "").includes("▣"), "the glyph is not read aloud");
+    assert.strictEqual(body.querySelectorAll(".bynk-dghost--other").length, 0, "no ghost gets an `other` modifier");
+    assert.ok(body.querySelectorAll(".bynk-dchip--r2").length > 0 && body.querySelectorAll(".bynk-dchip--d1").length > 0);
+  });
 
   it("draws each capability set: Workers, upload badges, contexts, chips, triggers, arrows", async () => {
     for (const json of [FULL, NO_SIZE, EVERY_KIND]) {
@@ -518,7 +589,7 @@ describe("the page's skeleton, stale banner and legend (#266)", () => {
       page.load("deployment");
       await until(() => page.root.querySelector(".bynk-deploy-legend") !== null, "the legend");
       const legend = page.root.querySelector(".bynk-deploy-legend")?.textContent ?? "";
-      for (const words of ["in sync", "compatible change", "breaking change", "contract changed", "new service", "service removed", "not deployed", "drift unknown", "in the ledger, not in the manifest", "refused"]) {
+      for (const words of ["in sync", "compatible change", "breaking change", "contract changed", "new service", "service removed", "not deployed", "drift unknown", "in the ledger, not in the manifest", "refused", "▣ R2 bucket", "▤ D1 database"]) {
         assert.ok(legend.includes(words), words);
       }
     } finally {

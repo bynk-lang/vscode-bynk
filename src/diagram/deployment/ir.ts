@@ -4,7 +4,7 @@
 // places it. Built from the pure `DeploymentModel` by `toDiagram`; every string
 // is the plan's or the project's own and reaches the page as text only.
 
-import type { Binding, DeploymentModel, Trigger } from "../../deploymentCore";
+import { ownChipKind, type Binding, type DeploymentModel, type Trigger } from "../../deploymentCore";
 import { clip } from "../../deploymentDiagramCore";
 import type { DeploymentOverlay } from "../../deploymentOverlayCore";
 import { sizeBadge, versionsLine } from "../../deploymentFacetsCore";
@@ -18,6 +18,12 @@ export interface DeployChip {
   text: string;
   /** The tooltip: the plan's remaining text. */
   detail: string;
+  /** The accessible name: the kind and the text without the glyph, and for an R2
+   *  `recreate` that the old bucket and its objects are left in place. */
+  label: string;
+  /** An R2 `recreate`: the one action that leaves something behind. A warning
+   *  stroke, and the words and a glyph in `text`, never the stroke alone. */
+  recreate?: true;
 }
 
 export interface DeployTriggerItem {
@@ -97,9 +103,38 @@ export function kindWord(b: Pick<Binding, "kind" | "list">): string {
       return "Service";
     case "foreign":
       return "Foreign service";
+    case "r2":
+      return "R2 bucket";
+    case "d1":
+      return "D1 database";
     case "other":
       return b.list ? b.list : "binding";
   }
+}
+
+/** A glyph for the kinds that have their own chip, so the kind is never the tint
+ *  or the outline alone: the chip says the word as well. Empty for the rest. */
+export function kindGlyph(kind: string): string {
+  switch (ownChipKind(kind)) {
+    case "r2":
+      return "▣";
+    case "d1":
+      return "▤";
+    default:
+      return "";
+  }
+}
+
+/** What a ghost calls its kind: R2 and D1 in words, any other the plan's list name. */
+/** What an R2 `recreate` says in words: the old bucket and its objects stay. Any
+ *  other action, known or not, is the plan's own text, never mapped. */
+export const RECREATE_NOTE = "recreate (jurisdiction changed; old bucket kept)";
+
+const recreates = (b: Pick<Binding, "kind" | "action">): boolean => b.kind === "r2" && b.action === "recreate";
+
+export function ghostWord(kind: string): string {
+  const own = ownChipKind(kind);
+  return own ? kindWord({ kind: own }) : kind;
 }
 
 const TRIGGER_WORD: Record<Trigger["kind"], string> = {
@@ -137,8 +172,13 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
     chips: w.bindings.flatMap((b, i): DeployChip[] => (b.kind === "secret" && !showSecrets ? [] : [{
       id: `${w.id}#b${i}`,
       kind: b.kind,
+      label: clip(
+        `${kindWord(b)} binding: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${recreates(b) ? `${RECREATE_NOTE}. The old bucket and its objects are left in place` : b.action}` : ""}`,
+        LINE,
+      ),
+      ...(recreates(b) ? { recreate: true as const } : {}),
       text: clip(
-        `${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${b.action}` : ""}`,
+        `${recreates(b) ? "⚠ " : ""}${kindGlyph(b.kind) ? `${kindGlyph(b.kind)} ` : ""}${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${recreates(b) ? RECREATE_NOTE : b.action}` : ""}`,
         LINE,
       ),
       detail: clip([b.origin ? `origin ${b.origin}` : "", b.detail].filter((x) => x !== "").join("; ")),
@@ -157,7 +197,7 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
   const ghosts = model.orphans.map((o, i): DeployGhost => ({
     id: `ghost${i}`,
     kind: o.kind,
-    text: clip(`${o.kind}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`, LINE),
+    text: clip(`${kindGlyph(o.kind) ? `${kindGlyph(o.kind)} ` : ""}${ghostWord(o.kind)}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`, LINE),
     detail: clip(o.detail),
   }));
   return { environment: model.environment, nodes, edges, ghosts };

@@ -24,6 +24,7 @@ import { ensureDiagramStyles } from "../diagram/style";
 import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import { entryLine, type PlanEntry } from "../deployPlan";
+import { ghostWord } from "../diagram/deployment/ir";
 import { DRIFT_VIEWS, driftGlyph, driftText } from "../deploymentOverlayCore";
 import { VERSIONS_BUTTON_TITLE, versionsLine } from "../deploymentFacetsCore";
 import type { DeploymentNotice, DeploymentPayload } from "../deploymentDiagramCore";
@@ -322,6 +323,8 @@ function legend(p: DeploymentPayload): HTMLElement {
     ["Numbered badge", "upload order: dependencies first"],
     ["Solid arrow", "a service binding: the Worker calls the other"],
     ["Dashed arrow", "a queue: the producer sends to the queue the consumer reads"],
+    ["▣ R2 bucket", "a bucket the Worker binds, with what the next deploy does (create, reuse, or ⚠ recreate, tinted amber: a changed jurisdiction makes a new bucket and leaves the old one and its objects where they are)"],
+    ["▤ D1 database", "a database the Worker binds, with create or reuse; its migrations are in the tooltip (the plan cannot say which are unapplied)"],
     ["Rounded rows", "triggers: crons, routes, custom domains. Routes and domains are reported only for a Worker group"],
     ["Dashed, faded box", "in the ledger, not in the manifest: reported only, never connected, never removed here (no --prune)"],
     ["Size line", "the uncompressed bundle against the Worker size limit; ⚠ past 80%, ✗ over the limit (the compressed size is not limited, and is in the tooltip). Absent when bynk reported no size"],
@@ -345,7 +348,7 @@ function orphans(list: readonly { kind: string; name: string; worker?: string }[
   s.append(el("h2", "In the ledger, not in the manifest"));
   s.append(el("p", "bynk reports these and never removes them here (no --prune).", "bynk-deploy-note"));
   const ul = el("ul");
-  for (const o of list) ul.append(el("li", `${o.kind}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`));
+  for (const o of list) ul.append(el("li", `${ghostWord(o.kind)}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`));
   s.append(ul);
   return s;
 }
