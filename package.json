@@ -914,6 +914,12 @@
         "icon": "$(sync)"
       },
       {
+        "command": "bynk.migrate.writeStep",
+        "title": "Write Migration Step…",
+        "category": "Bynk",
+        "icon": "$(edit)"
+      },
+      {
         "command": "bynk.migrate.showAgentState",
         "title": "Show Agent State",
         "category": "Bynk"
@@ -1339,6 +1345,10 @@
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
+          "command": "bynk.migrate.writeStep",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
+        },
+        {
           "command": "bynk.migrate.showAgentState",
           "when": "false"
         },
@@ -1591,6 +1601,16 @@
           "command": "bynk.migrate.sweep",
           "when": "view == bynk.project && viewItem == bynkMigrationClass && !isWeb && !virtualWorkspace",
           "group": "inline"
+        },
+        {
+          "command": "bynk.migrate.writeStep",
+          "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
+          "group": "inline"
+        },
+        {
+          "command": "bynk.migrate.writeStep",
+          "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
+          "group": "navigation"
         },
         {
           "command": "bynk.project.sequenceDiagram",

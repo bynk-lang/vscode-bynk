@@ -57,7 +57,10 @@ const DESKTOP_BUDGETS = {
   // 1064 KiB (was 1056): field `replaces` in the rename (#227, slice 2) adds ~8 KiB of host
   // logic (the single-line insertion scan, the `bynk/lockedSymbol` reader and its
   // decision table, the field offer); main was 1056 KiB.
-  "extension.js": 1064 * 1024,
+  // 1072 KiB (was 1064): writing the migration step (#228, slice 1) adds ~7 KiB of host
+  // logic (the state classifier, the action picker and its edit guards, the hole finder,
+  // the lock reader, the pending rows and the command); main was 1064 KiB.
+  "extension.js": 1072 * 1024,
   total: 3584 * 1024,
 };
 
