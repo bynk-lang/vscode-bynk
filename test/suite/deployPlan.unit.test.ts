@@ -6,6 +6,7 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
+import { reportsUnapproved } from "../../src/approveReport";
 
 import {
   commandLine,
@@ -273,6 +274,18 @@ describe("planOutcome and settledState", () => {
     it("keeps what the driver printed on stderr after the refusals", () => {
       const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal] }), stderr: "bynk.requires.unapproved: x\n" }, false);
       assert.ok(o.kind === "failed" && o.detail.endsWith("\n\nbynk.requires.unapproved: x"));
+    });
+
+    it("still triggers the approval detection when stderr carries the unapproved code", () => {
+      const stderr = "bynk.requires.unapproved: package `left-pad` is not approved";
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal] }), stderr }, false);
+      assert.ok(o.kind === "failed" && reportsUnapproved(o.detail));
+    });
+
+    it("labels refusal-time warnings after the refusals", () => {
+      const stdout = JSON.stringify({ environment: "e", refusals: [refusal], warnings: [warning], order: [] });
+      const o = planOutcome({ code: 1, stdout, stderr: "" }, false);
+      assert.ok(o.kind === "failed" && o.detail.endsWith("Warnings:\nbynk.deploy.account_note: a note"));
     });
 
     it("fails closed when a plan lists refusals but the exit says success", () => {

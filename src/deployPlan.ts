@@ -283,7 +283,13 @@ export function planOutcome(
       kind: "failed",
       // The refusals first, then what the driver printed besides (build errors,
       // hints, an unapproved-requirement note), which the approvals check reads.
-      detail: [refused.refusals.map(entryLine).join("\n"), result.stderr.trim()].filter((t) => t !== "").join("\n\n"),
+      detail: [
+        refused.refusals.map(entryLine).join("\n"),
+        refused.warnings.length > 0 ? `Warnings:\n${refused.warnings.map(entryLine).join("\n")}` : "",
+        result.stderr.trim(),
+      ]
+        .filter((t) => t !== "")
+        .join("\n\n"),
       refusals: refused.refusals,
       ...(refused.warnings.length > 0 ? { warnings: refused.warnings } : {}),
     };
