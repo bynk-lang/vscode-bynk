@@ -8,7 +8,7 @@ import * as path from "path";
 
 import { parseDeployPlan } from "../../src/deployPlan";
 import { buildDeploymentModel, type DeploymentModel } from "../../src/deploymentCore";
-import { pageAction, type DeploymentPayload, type KnownToPage } from "../../src/deploymentDiagramCore";
+import { knownFrom, pageAction, type DeploymentPayload, type KnownToPage } from "../../src/deploymentDiagramCore";
 import { bindingId, chooseEnvironment, contextId, environmentChoices, revealTable, triggerId } from "../../src/deploymentRevealCore";
 import { deploymentMermaid, mermaidText } from "../../src/diagram/deployment/mermaid";
 import { toDiagram } from "../../src/diagram/deployment/ir";
@@ -95,6 +95,39 @@ describe("pageAction: the messages slice 4 adds (#267)", () => {
     ]) {
       assert.strictEqual(pageAction(m, known()), undefined, JSON.stringify(m));
     }
+  });
+});
+
+describe("what the page may name is what the host sent (#267)", () => {
+  const sent = (extra: Partial<DeploymentPayload>): DeploymentPayload => ({ environment: "staging", refusals: [], warnings: [], ...extra });
+
+  it("with no ledger the dropdown offers default and the one on show, and both are accepted", () => {
+    const environments = environmentChoices([], "staging");
+    assert.deepStrictEqual(environments, ["default", "staging"]);
+    const k = knownFrom(sent({ environments }));
+    assert.deepStrictEqual(pageAction({ type: "selectEnvironment", name: "default" }, k), { kind: "selectEnvironment", name: "default" });
+    assert.deepStrictEqual(pageAction({ type: "selectEnvironment", name: "staging" }, k), { kind: "selectEnvironment", name: "staging" });
+    assert.strictEqual(pageAction({ type: "selectEnvironment", name: "production" }, k), undefined);
+  });
+
+  it("nothing sent means nothing accepted", () => {
+    const k = knownFrom(undefined);
+    assert.strictEqual(pageAction({ type: "selectEnvironment", name: "default" }, k), undefined);
+    assert.strictEqual(pageAction({ type: "reveal", id: "a#c0" }, k), undefined);
+    assert.strictEqual(pageAction({ type: "selectEnvironment", name: "default" }, knownFrom(sent({}))), undefined);
+  });
+
+  it("an id maps to the context of the model actually sent, whatever order another model had", () => {
+    const plan = modelOf();
+    const w = plan.workers[0];
+    const skeleton: DeploymentModel = { ...plan, source: "skeleton", workers: [{ ...w, contexts: [...w.contexts].reverse() }, ...plan.workers.slice(1)] };
+    const arch: ArchModel = { nodes: w.contexts.map((c) => node(c)), edges: [] };
+    const fromPlan = revealTable(plan, arch).get(contextId(w.id, 0));
+    const fromSkeleton = revealTable(skeleton, arch).get(contextId(w.id, 0));
+    assert.deepStrictEqual(fromPlan, loc(w.contexts[0]));
+    assert.deepStrictEqual(fromSkeleton, loc(w.contexts[w.contexts.length - 1]), "the skeleton's #c0 is the skeleton's own first context");
+    assert.notDeepStrictEqual(fromPlan, fromSkeleton);
+    assert.strictEqual(revealTable(skeleton, null).size, 0, "no architecture model: nothing to open");
   });
 });
 
@@ -214,6 +247,17 @@ describe("Copy as Mermaid (#267)", () => {
     assert.ok(!/\bclick\b.*\(/.test(text), "no click directive");
   });
 
+  it("pins a queue edge, with a hostile label, and clips by code point", () => {
+    const m = modelOf();
+    m.edges = [{ from: m.workers[0].id, to: m.workers[1].id, kind: "queue", label: 'q"|x' }, { from: m.workers[0].id, to: m.workers[1].id, kind: "service", label: "" }];
+    const lines = deploymentMermaid(m).split("\n");
+    assert.ok(lines.includes('  w0 -.->|"queue q#34;#124;x"| w1'), "the queue edge, label escaped");
+    assert.ok(lines.includes("  w0 --> w1"));
+    const long = mermaidText("😀".repeat(400));
+    assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(long), "no lone surrogate");
+    assert.ok(Array.from(long).length <= 160);
+  });
+
   it("an empty or unrelated edge draws nothing odd", () => {
     const m = modelOf();
     m.edges.push({ from: "nope", to: "nada", kind: "service", label: "" });
@@ -241,6 +285,7 @@ describe("SVG export (#267)", () => {
     assert.match(svg, /class="bynk-diagram bynk-deploy"/);
     assert.match(svg, /data-drawing="deployment"/);
     assert.ok(!svg.includes("bynk-seq"));
+    assert.strictEqual(svg.split('xmlns="http://www.w3.org/2000/svg"').length - 1, 1, "the namespace is declared once, on the root: the file opens on its own");
     assert.ok(!svg.includes("var("), "every theme variable is resolved");
     assert.ok(svg.includes("#112233"), "the editor background is painted");
     // The export parses back as XML: a round trip.
@@ -256,6 +301,8 @@ describe("SVG export (#267)", () => {
     const svg = exportSvg(drawing, style, SEQUENCE_EXPORT);
     assert.match(svg, /class="bynk-diagram bynk-seq"/);
     assert.match(svg, /data-drawing="sequence"/);
+    assert.strictEqual(svg.split('xmlns="http://www.w3.org/2000/svg"').length - 1, 1, "the sequence export declares the namespace too, once");
+    assert.ok(/^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svg), "on the root element");
   });
 });
 

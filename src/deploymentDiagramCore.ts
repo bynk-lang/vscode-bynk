@@ -221,6 +221,12 @@ export interface KnownToPage {
   revealable: ReadonlySet<string>;
 }
 
+/** What the page may name, taken from exactly the payload the host sent it: the
+ *  dropdown's list and the ids it can open. Nothing sent, nothing accepted. */
+export function knownFrom(sent: DeploymentPayload | undefined): KnownToPage {
+  return { environments: sent?.environments ?? [], revealable: new Set(sent?.revealable ?? []) };
+}
+
 const MAX_ID = 256;
 
 /** The one place that says what the page may ask for: `refresh` (no payload; any

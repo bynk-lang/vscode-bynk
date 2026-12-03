@@ -14,7 +14,9 @@ const MAX_LABEL = 160;
  *  read as syntax becomes a numeric entity (`#35;`), `#` first. */
 export function mermaidText(text: string): string {
   const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim();
-  const clipped = flat.length > MAX_LABEL ? `${flat.slice(0, MAX_LABEL - 1)}…` : flat;
+  // By code point: a UTF-16 slice could split a surrogate pair.
+  const points = Array.from(flat);
+  const clipped = points.length > MAX_LABEL ? `${points.slice(0, MAX_LABEL - 1).join("")}…` : flat;
   let out = "";
   for (const ch of clipped) {
     out += /["#&<>()[\]{}|\\`%;]/.test(ch) ? `#${ch.codePointAt(0)};` : ch;

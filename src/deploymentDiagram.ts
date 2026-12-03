@@ -27,6 +27,7 @@ import { deployArgs, lockEnvironments, planOutcomeKeepingPlan, validEnvironmentN
 import { isPlanLockEvent, runPlanReadOnly } from "./deployReadiness";
 import {
   failedPayload,
+  knownFrom,
   pageAction,
   payloadForOutcome,
   planningPayload,
@@ -37,7 +38,7 @@ import {
 import { chooseEnvironment, environmentChoices, revealTable } from "./deploymentRevealCore";
 import { requestArchitectureModel } from "./architectureMap";
 import { diagramMessages } from "./diagramHost";
-import type { ArchLoc } from "./webview/architectureTypes";
+import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
@@ -101,7 +102,15 @@ export function registerDeploymentDiagram(
   /** What the page may name (#267), as the host last sent it: the environments the
    *  dropdown offers, and the element ids whose source the host can open. */
   let envList: string[] = [];
+  /** The architecture model the reveal table is built from (nothing without a server). */
+  let arch: ArchModel | null = null;
+  /** What each element id of the payload last POSTED opens: built from that payload's
+   *  own model, so an id never means a context the drawing on show does not hold. */
   let locations = new Map<string, ArchLoc>();
+  const tableFor = (p: DeploymentPayload): Map<string, ArchLoc> => {
+    const model = p.model ?? p.skeleton;
+    return model ? revealTable(model, arch) : new Map();
+  };
   const shared = diagramMessages(context, "deployment diagram");
   context.subscriptions.push({ dispose: () => shared.dispose() });
   let latest = 0;
@@ -110,6 +119,7 @@ export function registerDeploymentDiagram(
 
   const post = (payload: DeploymentPayload, planning: boolean): void => {
     shown = payload;
+    locations = tableFor(payload);
     posts.push({
       planning,
       planned: payload.planned === true,
@@ -143,7 +153,7 @@ export function registerDeploymentDiagram(
     return {
       ...withExtras,
       environments: environmentChoices(envList, withExtras.environment),
-      revealable: [...locations.keys()],
+      revealable: [...tableFor(withExtras).keys()],
     };
   };
 
@@ -153,22 +163,23 @@ export function registerDeploymentDiagram(
     return text === undefined ? [] : lockEnvironments(text);
   };
 
-  /** Which elements the architecture model can point at, built by the host from the
-   *  model it holds. Without a language server, or on an older one, nothing is
-   *  openable and the page is the same drawing without links. */
-  const refreshLocations = async (root: vscode.Uri): Promise<void> => {
-    const model = base?.model ?? base?.skeleton;
+  /** Fetch the architecture model the reveal table is built from. Without a language
+   *  server, or on an older one, it is absent and nothing is openable: the same drawing
+   *  without links. Returns whether it changed. */
+  const refreshArch = async (root: vscode.Uri): Promise<boolean> => {
     const lsp = client();
-    let table = new Map<string, ArchLoc>();
-    if (model && lsp) {
+    let next: ArchModel | null = null;
+    if (lsp) {
       try {
         const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*.bynk"), "**/node_modules/**", 1);
-        if (files.length > 0) table = revealTable(model, await requestArchitectureModel(lsp, hub, files[0].toString()));
+        if (files.length > 0) next = await requestArchitectureModel(lsp, hub, files[0].toString());
       } catch {
-        table = new Map();
+        next = null;
       }
     }
-    locations = table;
+    const changed = JSON.stringify(next) !== JSON.stringify(arch);
+    arch = next;
+    return changed;
   };
 
   /** Post the overlay again, only when it says something new: a re-post redraws. */
@@ -261,6 +272,8 @@ export function registerDeploymentDiagram(
       panel = undefined;
       shown = undefined;
       base = undefined;
+      arch = null;
+      locations = new Map();
       feed.reset();
       feedRoot = undefined;
       planStartedAt = undefined;
@@ -271,7 +284,7 @@ export function registerDeploymentDiagram(
     });
     created.webview.onDidReceiveMessage((message: unknown) => {
       // The page is untrusted: default deny.
-      const action = pageAction(message, { environments: envList.length > 0 ? environmentChoices(envList, target?.environment) : [], revealable: new Set(locations.keys()) });
+      const action = pageAction(message, knownFrom(shown));
       if (!action) return;
       switch (action.kind) {
         case "pageError":
@@ -319,7 +332,6 @@ export function registerDeploymentDiagram(
         const mine = ++latest;
         if (feedRoot && feedRoot.toString() !== root.toString()) feed.reset(); // another project: its drift is not this one's
         feedRoot = root;
-        if (target && target.environment !== environment) locations = new Map(); // another environment's elements
         target = { root, environment };
         void context.workspaceState.update(LAST_ENV_KEY, environment);
         envList = await readEnvironments(root);
@@ -337,6 +349,7 @@ export function registerDeploymentDiagram(
           ensurePanel(first);
           post(first, true);
           refreshOverlay(false, 0); // the drift, when the language server answers
+          void refreshArch(root).then((changed) => changed && mine === latest && present());
         }
         let payload: DeploymentPayload;
         try {
@@ -375,7 +388,7 @@ export function registerDeploymentDiagram(
         // The ledger may have moved while the plan ran: read it again, cheaply. The drift
         // is not waited for: the plan lands now, and the drift follows when it answers.
         await feed.quick();
-        await refreshLocations(root);
+        await refreshArch(root);
         if (mine !== latest || !panel) return;
         const landed = compose();
         if (landed) post(landed, false);
