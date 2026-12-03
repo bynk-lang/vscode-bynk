@@ -156,6 +156,22 @@ export function refusedWorkers(refusals: readonly PlanEntry[], model: Deployment
   return [...out];
 }
 
+/** What refusals name, reduced to their `worker` and `context` (bounded): what the
+ *  host keeps so a refusal can be resolved against whatever is drawn. Nothing else
+ *  of an entry's `subject` is kept. */
+export function refusalNamesOf(refusals: readonly PlanEntry[], max = 50): PlanEntry[] {
+  const out: PlanEntry[] = [];
+  for (const e of refusals) {
+    const s = e.subject;
+    if (!s || out.length >= max) continue;
+    const subject: Record<string, string> = {};
+    if (typeof s.worker === "string") subject.worker = s.worker.slice(0, 200);
+    if (typeof s.context === "string") subject.context = s.context.slice(0, 200);
+    if (Object.keys(subject).length > 0) out.push({ code: "", message: "", subject });
+  }
+  return out;
+}
+
 /** The overlay for a model. */
 export function overlayFor(model: DeploymentModel, inputs: OverlayInputs, refused: readonly string[] = []): DeploymentOverlay {
   const ledger = readLedger(inputs.lock, model.environment);
@@ -256,18 +272,21 @@ const SKELETON_UNDER: ReadonlySet<string> = new Set(["planning", "failed", "canc
  *  the notice, and the stale flag. Pure, so a ledger change recomputes it with no
  *  plan. */
 export function withOverlay(base: DeploymentPayload, inputs: OverlayInputs, stale = false): DeploymentPayload {
-  const { skeleton: _s, overlay: _o, planned: _p, stale: _st, ...rest } = base;
+  // `refusalNames` is the host's: it never goes to the page, only the ids it resolves to.
+  const { skeleton: _s, overlay: _o, planned: _p, stale: _st, refusalNames, ...rest } = base;
+  const names = refusalNames ?? [];
   if (base.model) {
     return {
       ...rest,
       planned: true,
       ...(stale ? { stale: true } : {}),
-      overlay: overlayFor(base.model, inputs, base.refusedWorkers ?? []),
+      overlay: overlayFor(base.model, inputs, refusedWorkers(names, base.model)),
     };
   }
   if (base.notice && SKELETON_UNDER.has(base.notice.kind)) {
     const skeleton = skeletonModel(base.environment, inputs);
-    return { ...rest, planned: false, skeleton, overlay: overlayFor(skeleton, inputs, []) };
+    // A refusal with no plan still names a Worker or context the skeleton may hold.
+    return { ...rest, planned: false, skeleton, overlay: overlayFor(skeleton, inputs, refusedWorkers(names, skeleton)) };
   }
   return { ...rest, planned: false };
 }
@@ -282,12 +301,16 @@ export function isStale(planStartedAt: number | undefined, lastEditAt: number | 
 }
 
 /** Whether a changed file marks the plan stale: a Bynk source file or the manifest
- *  (not under `node_modules` or the build's own `.bynk/`), or `bynk.schema.lock`
- *  when it is not the echo of a plan run (the diagram's own read-only plan writes
- *  and restores it). `bynk.deploy.lock` is the ledger: the overlay, not staleness. */
-export function marksStale(fsPath: string, ownLockEcho: boolean): boolean {
+ *  (not under `node_modules` or the build's own `.bynk/`, judged by the part of the
+ *  path inside the project `rootPath`, so a project that itself lives under a
+ *  `.bynk/` directory is not shut out), or `bynk.schema.lock` when it is not the
+ *  echo of a plan run (the diagram's own read-only plan writes and restores it).
+ *  `bynk.deploy.lock` is the ledger: the overlay, not staleness. */
+export function marksStale(fsPath: string, ownLockEcho: boolean, rootPath?: string): boolean {
   const p = fsPath.replace(/\\/g, "/");
-  if (/(^|\/)(node_modules|\.bynk)\//.test(p)) return false;
+  const root = rootPath?.replace(/\\/g, "/").replace(/\/+$/, "");
+  const inside = root !== undefined && isWithin(root, p) ? p.slice(root.length) : p;
+  if (/(^|\/)(node_modules|\.bynk)\//.test(inside)) return false;
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (base === "bynk.schema.lock") return !ownLockEcho;
   return base === "bynk.toml" || base.endsWith(".bynk");

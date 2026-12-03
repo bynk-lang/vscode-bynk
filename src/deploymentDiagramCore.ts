@@ -10,7 +10,7 @@
 import type { DeployPlan, PlanEntry, PlanRunOutcome } from "./deployPlan";
 import { buildDeploymentModel, diagramUnavailableMessage, type DeploymentModel } from "./deploymentCore";
 import type { DeploymentOverlay } from "./deploymentOverlayCore";
-import { refusedWorkers } from "./deploymentOverlayCore";
+import { refusalNamesOf } from "./deploymentOverlayCore";
 import type { WorkerGroup } from "./workerGroups";
 
 export type NoticeKind = "planning" | "unavailable" | "refused" | "failed" | "cancelled" | "untrusted";
@@ -47,9 +47,11 @@ export interface DeploymentPayload {
   /** True when a source file changed after this plan started: the page says so
    *  and offers Refresh; nothing re-plans. */
   stale?: boolean;
-  /** The Worker ids the plan's refusals name (`entryWorker`), set when the plan
-   *  was refused. The entries' `subject` is never sent to the page: only these. */
-  refusedWorkers?: string[];
+  /** What a refusal names: only its `worker` and `context`, kept so the host can
+   *  resolve them against whatever is drawn (a plan's Workers, or the skeleton's).
+   *  Host-internal: `withOverlay` drops it, so no entry's `subject` reaches the page,
+   *  only the ids of the Workers it outlines (`overlay.refused`). */
+  refusalNames?: PlanEntry[];
 }
 
 /** Longest text the page is handed for one entry; the rest is cut, so a hostile
@@ -101,7 +103,7 @@ export function cancelledPayload(environment: string): DeploymentPayload {
     environment,
     refusals: [],
     warnings: [],
-    notice: { kind: "cancelled", title: "The plan was cancelled", text: "Nothing was drawn. Refresh to plan again." },
+    notice: { kind: "cancelled", title: "The plan was cancelled", text: "No plan was made. Refresh to plan again; anything drawn here comes from bynk.toml and bynk.deploy.lock only." },
   };
 }
 
@@ -136,9 +138,11 @@ export function payloadForOutcome(
     case "failed": {
       const refusals = entriesOf(outcome.refusals);
       if (refusals.length > 0) {
+        const names = refusalNamesOf(outcome.refusals ?? []);
         return {
           environment,
           refusals,
+          ...(names.length > 0 ? { refusalNames: names } : {}),
           warnings: entriesOf(outcome.warnings),
           notice: {
             kind: "refused",
@@ -157,7 +161,7 @@ export function payloadForOutcome(
       const full = buildDeploymentModel(plan, groups);
       // The page is handed no entry's `subject`: only the Worker ids it names, and
       // the entries without it (a plan's refusals and warnings are bounded here).
-      const refused = refusedWorkers(full.refusals, full);
+      const names = refusalNamesOf(full.refusals);
       const model: DeploymentModel = { ...full, refusals: entriesOf(full.refusals), warnings: entriesOf(full.warnings) };
       const unavailable = diagramUnavailableMessage(model.capabilities, found);
       if (unavailable) {
@@ -175,7 +179,7 @@ export function payloadForOutcome(
         model,
         refusals: model.refusals,
         warnings: model.warnings,
-        ...(refused.length > 0 ? { refusedWorkers: refused } : {}),
+        ...(names.length > 0 ? { refusalNames: names } : {}),
         ...withNotes,
         ...(outcome.kind === "plan-refused"
           ? {

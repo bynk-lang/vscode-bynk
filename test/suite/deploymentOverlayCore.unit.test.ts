@@ -27,6 +27,7 @@ import {
   withOverlay,
   workerDrift,
   readLedger,
+  refusalNamesOf,
 } from "../../src/deploymentOverlayCore";
 import type { CdService } from "../../src/webview/contractDiffTypes";
 import type { WorkerGroup } from "../../src/workerGroups";
@@ -290,10 +291,10 @@ describe("a refusal's subject never reaches the page (#276, #266)", () => {
     const json = JSON.parse(FULL) as Record<string, unknown>;
     json.refusals = [{ code: "bynk.deploy.agent_move_refused", message: "m", worker: "shop-payment-staging", context: "shop.catalogue", from: "SUBJECT-ONLY-VALUE" }];
     const p = payloadForOutcome(planOutcomeKeepingPlan({ code: 1, stdout: JSON.stringify(json), stderr: "" }, false), "staging", GROUPS);
-    assert.deepStrictEqual(p.refusedWorkers, ["shop-payment-staging"]);
     const wire = JSON.stringify(withOverlay(p, inputs()));
     assert.ok(!wire.includes('"subject"'), "no subject key anywhere in the payload");
     assert.ok(!wire.includes("SUBJECT-ONLY-VALUE"), "the subject's values are not sent either");
+    assert.ok(!wire.includes("refusalNames"), "the host's own field is dropped");
     assert.deepStrictEqual(withOverlay(p, inputs()).overlay?.refused, ["shop-payment-staging"]);
   });
 
@@ -302,12 +303,51 @@ describe("a refusal's subject never reaches the page (#276, #266)", () => {
     const plan = { ...JSON.parse(FULL), refusals: doc.refusals, warnings: doc.warnings };
     const p = payloadForOutcome(planOutcomeKeepingPlan({ code: 1, stdout: JSON.stringify(plan), stderr: "" }, false), "staging", GROUPS);
     // `shop.orders` is held by `core-staging` in this plan.
-    assert.deepStrictEqual(p.refusedWorkers, ["core-staging"]);
-    assert.ok(!JSON.stringify(p).includes('"subject"'));
+    assert.deepStrictEqual(withOverlay(p, inputs()).overlay?.refused, ["core-staging"]);
+    assert.ok(!JSON.stringify(withOverlay(p, inputs())).includes('"subject"'));
+  });
+});
+
+describe("a refusal with no plan outlines the skeleton's Worker it names (#266 review)", () => {
+  const refusedNoPlan = (subject: Record<string, string>) =>
+    payloadForOutcome({ kind: "failed", detail: "", refusals: [{ code: "c", message: "m", subject }] }, "staging", GROUPS);
+
+  it("by context, or by Worker id, among the skeleton's Workers", () => {
+    const byContext = withOverlay(refusedNoPlan({ context: "shop.catalogue", from: "SUBJECT-ONLY-VALUE" }), inputs());
+    assert.strictEqual(byContext.notice?.kind, "refused");
+    assert.deepStrictEqual(byContext.overlay?.refused, ["core"]);
+    assert.deepStrictEqual(withOverlay(refusedNoPlan({ worker: "shop-payment" }), inputs()).overlay?.refused, ["shop-payment"]);
+    assert.ok(!JSON.stringify(byContext).includes("SUBJECT-ONLY-VALUE") && !JSON.stringify(byContext).includes('"subject"'));
+  });
+
+  it("outlines nothing when the refusal names nothing the skeleton holds", () => {
+    assert.deepStrictEqual(withOverlay(refusedNoPlan({ context: "no.such" }), inputs()).overlay?.refused, []);
+    assert.deepStrictEqual(withOverlay(refusedNoPlan({ environment: "staging" }), inputs()).overlay?.refused, []);
+  });
+
+  it("keeps only the worker and context of a subject, bounded", () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ code: "c", message: "m", subject: { worker: `w${i}`, path: "/secret/path" } }));
+    const names = refusalNamesOf(many);
+    assert.strictEqual(names.length, 50);
+    assert.deepStrictEqual(names[0].subject, { worker: "w0" });
+    assert.deepStrictEqual(refusalNamesOf([{ code: "c", message: "m", subject: { worker: "x".repeat(900) } }])[0].subject?.worker?.length, 200);
+    assert.deepStrictEqual(refusalNamesOf([{ code: "c", message: "m" }, { code: "c", message: "m", subject: { path: "p" } }]), []);
   });
 });
 
 describe("isStale, marksStale, isWithin (#266)", () => {
+  it("judges node_modules and .bynk by the path inside the project, so a project under ~/.bynk still goes stale", () => {
+    const root = "/home/u/.bynk/examples/shop";
+    assert.strictEqual(marksStale(`${root}/src/orders.bynk`, false, root), true);
+    assert.strictEqual(marksStale(`${root}/bynk.toml`, false, root), true);
+    assert.strictEqual(marksStale(`${root}/.bynk/build/x.bynk`, false, root), false, "the build's own directory, inside the project");
+    assert.strictEqual(marksStale(`${root}/node_modules/d/a.bynk`, false, root), false);
+    assert.strictEqual(marksStale("C:\\p\\.bynk\\ex\\src\\a.bynk", false, "C:\\p\\.bynk\\ex"), true);
+    // Without a root (or outside it) the whole path is judged, as before.
+    assert.strictEqual(marksStale(`${root}/src/orders.bynk`, false), false);
+    assert.strictEqual(marksStale("/elsewhere/.bynk/x.bynk", false, root), false);
+  });
+
   it("is stale only for an edit after the plan started, so an edit while it ran counts", () => {
     assert.strictEqual(isStale(undefined, 5), false, "no plan, nothing to be stale against");
     assert.strictEqual(isStale(10, undefined), false);
