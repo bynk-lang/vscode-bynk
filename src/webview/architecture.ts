@@ -118,14 +118,17 @@ async function render(root: HTMLElement, next: ArchPayload | null): Promise<void
   // #217: the last coverage run, projected onto the model's extents.
   const cov = next.coverage ? projectArchitectureCoverage(next.model, next.coverage) : undefined;
   covBar.replaceChildren();
-  if (next.coverage && cov?.supported) {
+  // A run that lists none of this model's files (another project's, in a
+  // multi-root workspace) says nothing here: no toggle, no legend.
+  const listed = next.coverage !== undefined && Object.keys(next.coverage.files).length > 0;
+  if (next.coverage && cov?.supported && listed) {
     covBar.append(
       coverageBar(noteCoverage(next.coverage), countLines(cov), showCoverage, (on) => {
         showCoverage = on;
         live?.rerender();
       }),
     );
-  } else if (next.coverage && cov) {
+  } else if (next.coverage && cov && !cov.supported) {
     // A server older than bynk#3784: the map is as it was, and says why.
     const bar = document.createElement("div");
     bar.className = "bynk-cov-bar";
@@ -139,7 +142,7 @@ async function render(root: HTMLElement, next: ArchPayload | null): Promise<void
     diagram = toArchitectureDiagram(next.model, {
       expanded,
       events: showEvents,
-      ...(next.coverage && cov?.supported && showCoverage
+      ...(next.coverage && cov?.supported && listed && showCoverage
         ? { coverage: cov, coverageNote: coverageTooltip(noteCoverage(next.coverage)) }
         : {}),
     });

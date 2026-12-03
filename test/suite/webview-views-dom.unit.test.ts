@@ -630,6 +630,12 @@ describe("architecture coverage (jsdom, #217)", function () {
     assert.ok(/needs a newer bynk/.test(q(".bynk-cov-bar")?.textContent ?? ""));
   });
 
+  it("shows no toggle or legend when the run lists none of the model's files", async () => {
+    await open({ model: model(true), coverage: { ...cov, files: {} } });
+    assert.ok(!q(".bynk-cov-bar") && !q("#bynk-coverage-toggle"));
+    assert.ok(!q(".bynk-cov-partial, .bynk-cov-covered, .bynk-cov-uncovered"));
+  });
+
   it("shows nothing without a run", async () => {
     await open({ model: model(true) });
     assert.ok(!q(".bynk-cov-bar") && !q("#bynk-coverage-toggle"));

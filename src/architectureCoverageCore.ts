@@ -184,6 +184,15 @@ interface Member {
   mark: CoverageMark;
   /** Whether its handlers are known, so a count can be said. */
   counted: boolean;
+  /** An agent's transitions, when its state model is known and measured. */
+  moves?: Tally;
+}
+
+/** The mark a count of tested elements stands for: none, all of the measured,
+ *  or some. */
+function tallyMark(t: Tally): CoverageMark {
+  if (t.tested === 0) return "uncovered";
+  return t.tested >= t.total - t.unmeasured ? "covered" : "partial";
 }
 
 function memberOf(
@@ -230,21 +239,25 @@ export function projectArchitectureCoverage(model: ArchModel, cov: ArchCoverage)
   };
   for (const n of list(model.nodes)) {
     const members = unitMembers(cov, n);
+    // An agent with a known state model says its transitions instead, and its
+    // mark follows them, so the outline and the text describe the same thing.
+    for (const m of members) {
+      const moves = validTally(cov.transitions && Object.prototype.hasOwnProperty.call(cov.transitions, m.id) ? cov.transitions[m.id] : undefined);
+      if (moves && moves.total > 0 && moves.unmeasured < moves.total) {
+        m.moves = moves;
+        m.mark = tallyMark(moves);
+      }
+    }
     let unit = { tested: 0, total: 0, unmeasured: 0 };
     for (const m of members) {
       keep(m.id, m.mark);
+      if (m.moves) view.details[m.id] = tallyText(m.moves, "transition");
       if (!m.counted) continue;
       const handlers = tallyOf(m.marks, m.handlerTotal);
       unit = addTally(unit, handlers);
       // A measured member says its count; one with nothing measured is left
       // as drawn.
-      if (handlers.unmeasured < handlers.total) view.details[m.id] = tallyText(handlers, "handler");
-    }
-    // An agent with a known state model says its transitions instead.
-    for (const a of list(n.agents)) {
-      const id = ids.agent(n.name, a.name);
-      const moves = validTally(cov.transitions && Object.prototype.hasOwnProperty.call(cov.transitions, id) ? cov.transitions[id] : undefined);
-      if (moves && moves.total > 0 && moves.unmeasured < moves.total) view.details[id] = tallyText(moves, "transition");
+      if (!m.moves && handlers.unmeasured < handlers.total) view.details[m.id] = tallyText(handlers, "handler");
     }
     if (unit.total > 0 && unit.unmeasured < unit.total) {
       view.unitSummaries[n.name] = tallyText(unit, "handler");

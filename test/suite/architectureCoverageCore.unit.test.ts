@@ -118,8 +118,18 @@ describe("projectArchitectureCoverage", () => {
   it("says an agent's transitions where its state model is known", () => {
     const v = projectArchitectureCoverage(model(), run([13], [16], { transitions: { [AGENT]: { tested: 1, total: 3, unmeasured: 0 } } }));
     assert.strictEqual(v.details[AGENT], "1 of 3 transitions tested");
-    // The mark still follows the handlers.
+    // The mark follows the transitions the text counts.
     assert.strictEqual(v.marks[AGENT], "partial");
+  });
+  it("marks an agent from its transitions, so outline and text agree", () => {
+    // Its handlers ran (partly), but it wrote none of its state.
+    const none = projectArchitectureCoverage(model(), run([13], [16], { transitions: { [AGENT]: { tested: 0, total: 3, unmeasured: 0 } } }));
+    assert.strictEqual(none.details[AGENT], "0 of 3 transitions tested");
+    assert.strictEqual(none.marks[AGENT], "uncovered");
+    const all = projectArchitectureCoverage(model(), run([13], [16], { transitions: { [AGENT]: { tested: 2, total: 3, unmeasured: 1 } } }));
+    assert.strictEqual(all.marks[AGENT], "covered");
+    // The unit's mark combines its members' marks as drawn.
+    assert.strictEqual(none.marks["u:shop"], "uncovered");
   });
   it("falls back to handlers when no transition was measured, and ignores a malformed tally", () => {
     const none = projectArchitectureCoverage(model(), run([13], [16], { transitions: { [AGENT]: { tested: 0, total: 2, unmeasured: 2 } } }));

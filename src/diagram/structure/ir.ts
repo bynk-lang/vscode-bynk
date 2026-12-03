@@ -124,9 +124,6 @@ export interface StructEdge {
   diff?: DiffMark;
   /** Names it answers to (the handlers on a transition), for highlighting. */
   tags?: string[];
-  /** #217: how much of its source the last coverage run executed, on the
-   *  architecture map. Drawn as a class and a word on its accessible name. */
-  coverage?: "covered" | "partial" | "uncovered";
   /** More to say in its tooltip, under its description. */
   note?: string;
 }
