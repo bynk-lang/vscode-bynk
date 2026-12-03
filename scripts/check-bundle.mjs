@@ -54,7 +54,10 @@ const DESKTOP_BUDGETS = {
   // 1056 KiB (was 1040): contract-aware rename (#227, slice 1) adds ~13 KiB of host logic
   // (the classifier and lock reader from slice 0 now reach the bundle, the modal copy, the
   // rename middleware); main was 1038 KiB.
-  "extension.js": 1056 * 1024,
+  // 1064 KiB (was 1056): field `replaces` in the rename (#227, slice 2) adds ~8 KiB of host
+  // logic (the single-line insertion scan, the `bynk/lockedSymbol` reader and its
+  // decision table, the field offer); main was 1056 KiB.
+  "extension.js": 1064 * 1024,
   total: 3584 * 1024,
 };
 

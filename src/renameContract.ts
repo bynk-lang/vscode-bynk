@@ -21,12 +21,14 @@ import {
   emptyLock,
   isCandidate,
   keepsPlainRename,
+  readLockedSymbol,
   needsTypeModel,
   raisesModal,
   readRenameLock,
   replacesOffer,
   scanDeclaration,
   type DeclSyntax,
+  type LockedSymbolResult,
   type RenameContext,
   type RenameLock,
   type ReplacesOffer,
@@ -98,7 +100,7 @@ async function findDeclaration(edit: vscode.WorkspaceEdit, current: vscode.Uri):
 }
 
 // Reading `bynk.schema.lock` here is a workaround for the server having no
-// per-symbol "does the lock record this" request (bynk-lang/bynk#4968); the
+// per-symbol "does the lock record this" request, which only a server newer than v0.884.8 answers (asked for in bynk-lang/bynk#4968, landed as bynk-lang/bynk#4977); the
 // reader is read-only and fails to "not locked".
 async function readLock(deps: RenameDeps, uri: vscode.Uri): Promise<RenameLock> {
   const root = await projectRootFor(uri);
@@ -140,15 +142,55 @@ async function requestTypeModel(deps: RenameDeps, uri: vscode.Uri, found: Found)
   }
 }
 
-async function classify(deps: RenameDeps, edit: vscode.WorkspaceEdit, current: vscode.Uri): Promise<{ ctx: RenameContext; found?: Found }> {
+/** `bynk/lockedSymbol` for the declaration's position (bynk-lang/bynk#4968): the
+ *  server's own answer to "does the lock record this symbol", read on request. A
+ *  failure is `failed` (unknown), logged once. */
+async function requestLockedSymbol(deps: RenameDeps, found: Found): Promise<LockedSymbolResult> {
+  const client = deps.client();
+  if (!client) return { status: "failed" };
+  try {
+    const start = found.edit.range.start;
+    const raw = await client.sendRequest<unknown>("bynk/lockedSymbol", {
+      textDocument: { uri: found.uri.toString() },
+      position: { line: start.line, character: start.character },
+    });
+    const result = readLockedSymbol(raw);
+    if (result.status === "failed") deps.log("[rename] bynk/lockedSymbol answered a shape this version does not read; renaming without contract checks.");
+    if (result.status === "answered" && result.answer?.lock === "unreadable") {
+      deps.log(`[rename] ${SCHEMA_LOCK} does not parse; renaming without contract checks.`);
+    }
+    return result;
+  } catch (e) {
+    deps.log(`[rename] bynk/lockedSymbol failed (${String(e)}); renaming without contract checks.`);
+    return { status: "failed" };
+  }
+}
+
+/** The capability flags the server advertises under `experimental`. */
+function advertised(deps: RenameDeps): { lockedSymbol: boolean; fieldReplaces: boolean } {
+  const experimental = deps.client()?.initializeResult?.capabilities.experimental as Record<string, unknown> | undefined;
+  return { lockedSymbol: experimental?.lockedSymbol === true, fieldReplaces: experimental?.fieldReplaces === true };
+}
+
+async function classify(
+  deps: RenameDeps,
+  edit: vscode.WorkspaceEdit,
+  current: vscode.Uri,
+): Promise<{ ctx: RenameContext; found?: Found }> {
   const found = await findDeclaration(edit, current);
   // Not a candidate: nothing is read and nothing is asked.
   if (!found || !isCandidate(found.syntax)) return { ctx: { kind: "plain" } };
-  const lock = await readLock(deps, found.uri);
-  const typeModel: TypeModelAnswer = needsTypeModel(found.syntax) ? await requestTypeModel(deps, found.uri, found) : { status: "missing" };
-  // `wireContract` is not consulted in this slice: with `typeModel` missing a
-  // record field is `unknown`, the server's rename.
-  const ctx = classifyRename({ syntax: found.syntax, lock, typeModel, wire: { status: "missing" } });
+  // With `bynk/lockedSymbol` the server is the authority on the lock, for a class
+  // too; the lock is read here only when the server cannot say (design Q8).
+  const flags = advertised(deps);
+  const [lockedSymbol, lock, typeModel] = await Promise.all([
+    flags.lockedSymbol ? requestLockedSymbol(deps, found) : Promise.resolve<LockedSymbolResult>({ status: "missing" }),
+    flags.lockedSymbol ? Promise.resolve(emptyLock("absent")) : readLock(deps, found.uri),
+    needsTypeModel(found.syntax) ? requestTypeModel(deps, found.uri, found) : Promise.resolve<TypeModelAnswer>({ status: "missing" }),
+  ]);
+  // `wireContract` is not consulted: with `typeModel` missing a record field is
+  // `unknown`, the server's rename.
+  const ctx = classifyRename({ syntax: found.syntax, lock, typeModel, wire: { status: "missing" }, lockedSymbol });
   return { ctx, found };
 }
 
@@ -202,15 +244,20 @@ function announceWhenApplied(
 
 /** Whether **Rename with replaces** can be offered. An agent class needs only the
  *  lock entry. A field needs a server that parses the clause (gated on its
- *  version until the compiler advertises it, bynk-lang/bynk#4967), a lock that
+ *  `experimental.fieldReplaces` flag, bynk-lang/bynk#4975, else its reported version), a lock that
  *  records the old name, and a declaration whose single-line shape is recognised.
  *  A `store` field is not offered: the server does not rename one at v0.884.8
  *  (bynk-lang/bynk#4980), so it is not reached here. */
-function offerFor(ctx: RenameContext, serverVersion: string | undefined, insertion: FieldInsertion | undefined): ReplacesOffer {
+function offerFor(
+  ctx: RenameContext,
+  serverVersion: string | undefined,
+  fieldReplacesFlag: boolean,
+  insertion: FieldInsertion | undefined,
+): ReplacesOffer {
   if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
   if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
   if (ctx.where.includes("store")) return { ok: false, reason: "a replaces clause on a stored field is not offered yet (bynk-lang/bynk#4980)." };
-  const base = replacesOffer(ctx, serverVersion);
+  const base = replacesOffer(ctx, serverVersion, fieldReplacesFlag);
   if (!base.ok) return base;
   if (!insertion || !insertion.ok) return { ok: false, reason: insertion ? insertion.reason : "the declaration was not read." };
   return { ok: true };
@@ -257,7 +304,7 @@ export async function provideContractAwareRename(
   const oldName0 = found.syntax.name;
   const fieldInsertion =
     ctx.kind === "field" ? fieldReplacesInsertion(found.doc.getText(), found.doc.offsetAt(found.edit.range.start), oldName0) : undefined;
-  const offer: ReplacesOffer = offerFor(ctx, serverVersion, fieldInsertion);
+  const offer: ReplacesOffer = offerFor(ctx, serverVersion, advertised(deps).fieldReplaces, fieldInsertion);
   const spec = modalSpec(ctx, offer, newName);
   if (!spec) return edit;
   const oldName = found.syntax.name;

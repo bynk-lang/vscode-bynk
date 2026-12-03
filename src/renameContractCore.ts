@@ -315,6 +315,57 @@ export type TypeModelAnswer =
  *  missing: whether the type is a request or response type of a handler. */
 export type WireAnswer = { status: "missing" } | { status: "failed" } | { status: "ok"; wire: boolean };
 
+// --- Evidence: `bynk/lockedSymbol` (design Q8, bynk-lang/bynk#4968) --------------
+
+/** The wire answer of `bynk/lockedSymbol` (`bynk-lsp/src/locked_symbol_request.rs`
+ *  on bynk main, `WireLockedSymbol`, camelCase): whether `bynk.schema.lock`
+ *  records the symbol as a live name. `lock` says whether the lock was read:
+ *  `absent` and `unreadable` are never "not recorded". */
+export interface LockedSymbolAnswer {
+  lock: "read" | "absent" | "unreadable";
+  recorded: boolean;
+  kind?: "agent" | "event" | "storeField" | "eventField" | "nestedField";
+  name?: string;
+  renamedFrom: string[];
+}
+
+/** What asking came to. `missing`: the server does not advertise the request
+ *  (`experimental.lockedSymbol`); then the lock reader above is the evidence.
+ *  `failed`: the request errored, timed out or answered a shape we do not read.
+ *  `answered` with `null`: the server answered nothing (no project, or the
+ *  position names no recorded agent, event or field). */
+export type LockedSymbolResult =
+  | { status: "missing" }
+  | { status: "failed" }
+  | { status: "answered"; answer: LockedSymbolAnswer | null };
+
+const LOCK_WIRE = new Set(["read", "absent", "unreadable"]);
+const KIND_WIRE = new Set(["agent", "event", "storeField", "eventField", "nestedField"]);
+
+/** Read a `bynk/lockedSymbol` reply strictly: `null` stays `answered` with no
+ *  answer, anything not of the documented shape is `failed` (unknown, so the
+ *  rename stays plain), never a guess. */
+export function readLockedSymbol(raw: unknown): LockedSymbolResult {
+  if (raw === null || raw === undefined) return { status: "answered", answer: null };
+  if (typeof raw !== "object") return { status: "failed" };
+  const r = raw as Record<string, unknown>;
+  if (typeof r.lock !== "string" || !LOCK_WIRE.has(r.lock) || typeof r.recorded !== "boolean") return { status: "failed" };
+  if (r.kind !== undefined && (typeof r.kind !== "string" || !KIND_WIRE.has(r.kind))) return { status: "failed" };
+  if (r.name !== undefined && typeof r.name !== "string") return { status: "failed" };
+  const from = r.renamedFrom;
+  if (!Array.isArray(from) || !from.every((x) => typeof x === "string")) return { status: "failed" };
+  return {
+    status: "answered",
+    answer: {
+      lock: r.lock as LockedSymbolAnswer["lock"],
+      recorded: r.recorded,
+      ...(r.kind !== undefined ? { kind: r.kind as NonNullable<LockedSymbolAnswer["kind"]> } : {}),
+      ...(r.name !== undefined ? { name: r.name } : {}),
+      renamedFrom: from as string[],
+    },
+  };
+}
+
 // --- The classification ------------------------------------------------------
 
 export type FieldPosition = "store" | "event" | "wire" | "locked";
@@ -343,6 +394,10 @@ export interface ClassifyInput {
   lock: RenameLock;
   typeModel: TypeModelAnswer;
   wire: WireAnswer;
+  /** `bynk/lockedSymbol` for the declaration's position, when the server
+   *  advertises it: then its answer, not `lock`, is the authority on what the lock
+   *  records. Absent means `missing`. */
+  lockedSymbol?: LockedSymbolResult;
 }
 
 /** The decision table of design section 4.2. Pure and total. Whether a request
@@ -350,9 +405,12 @@ export interface ClassifyInput {
  *  that is not a candidate pays no request. */
 export function classifyRename(input: ClassifyInput): RenameContext {
   const { syntax, lock } = input;
+  const ls = input.lockedSymbol ?? { status: "missing" };
+  if (syntax.kind === "other") return { kind: "plain" };
+
+  if (ls.status !== "missing") return classifyByLockedSymbol(input, ls);
+
   switch (syntax.kind) {
-    case "other":
-      return { kind: "plain" };
     case "agent": {
       if (!syntax.unit) return { kind: "unknown" };
       if (lock.state !== "ok") return { kind: "plain" };
@@ -377,38 +435,88 @@ export function classifyRename(input: ClassifyInput): RenameContext {
         declRange: syntax.range,
       };
     }
-    case "recordField": {
-      const where: FieldPosition[] = [];
-      const t = input.typeModel;
-      if (t.status === "ok") {
-        if (t.boundary.wire) where.push("wire");
-        if (t.boundary.locked) where.push("locked");
-        if (t.boundary.store.length > 0) where.push("store");
-      } else if (t.status === "failed") {
-        return { kind: "unknown" };
-      } else if (input.wire.status === "ok") {
-        // `typeModel` missing, `wireContract` present: wire if it says so.
-        if (!input.wire.wire) return { kind: "unknown" };
-        where.push("wire");
-      } else {
-        return { kind: "unknown" };
-      }
-      if (where.length === 0) return { kind: "plain" };
-      return {
-        kind: "field",
-        owner: syntax.type,
-        name: syntax.name,
-        where,
-        hasReplaces: syntax.hasReplaces,
-        // Warn-only for now: `replaces` is checked against the lock entry of the
-        // event or agent that carries this record, and tying a record to that
-        // entry (through `typeModel.boundary`) is slice 2's work. A field of the
-        // same name elsewhere in the lock says nothing about this record.
-        lockRecordsField: false,
-        declRange: syntax.range,
-      };
-    }
+    case "recordField":
+      return classifyRecordField(syntax, input, false);
   }
+}
+
+/** A record field's positions from `typeModel` (or, with it missing, from
+ *  `wireContract`). `recorded` says whether `bynk/lockedSymbol` confirmed the
+ *  lock records this field; without it a record field is warn-only, never offered
+ *  `replaces` (a field of the same name elsewhere in the lock says nothing about
+ *  this record). */
+function classifyRecordField(
+  syntax: Extract<DeclSyntax, { kind: "recordField" }>,
+  input: ClassifyInput,
+  recorded: boolean,
+): RenameContext {
+  const where: FieldPosition[] = [];
+  const t = input.typeModel;
+  if (t.status === "ok") {
+    if (t.boundary.wire) where.push("wire");
+    if (t.boundary.locked) where.push("locked");
+    if (t.boundary.store.length > 0) where.push("store");
+  } else if (t.status === "failed") {
+    return { kind: "unknown" };
+  } else if (input.wire.status === "ok") {
+    // `typeModel` missing, `wireContract` present: wire if it says so.
+    if (!input.wire.wire) return { kind: "unknown" };
+    where.push("wire");
+  } else if (recorded) {
+    // No boundary evidence, but the lock records the field: a contract position.
+    where.push("locked");
+  } else {
+    return { kind: "unknown" };
+  }
+  if (where.length === 0) return { kind: "plain" };
+  return {
+    kind: "field",
+    owner: syntax.type,
+    name: syntax.name,
+    where,
+    hasReplaces: syntax.hasReplaces,
+    lockRecordsField: recorded,
+    declRange: syntax.range,
+  };
+}
+
+const FIELD_KINDS = new Set(["storeField", "eventField", "nestedField"]);
+
+/** The decision table when the server answers `bynk/lockedSymbol`: its answer is
+ *  the authority on whether the lock records the symbol, for a class too, and the
+ *  lock reader is not consulted. A failed request is `unknown` for a class, an
+ *  event field and a store field (the server's rename, unchanged), and warn-only
+ *  for a record field, whose modal rests on `typeModel`. */
+function classifyByLockedSymbol(input: ClassifyInput, ls: Exclude<LockedSymbolResult, { status: "missing" }>): RenameContext {
+  const syntax = input.syntax;
+  if (syntax.kind === "other") return { kind: "plain" };
+  if (syntax.kind === "recordField") {
+    const a = ls.status === "answered" ? ls.answer : null;
+    const recorded = !!a && a.lock === "read" && a.recorded && a.kind !== undefined && FIELD_KINDS.has(a.kind);
+    return classifyRecordField(syntax, input, recorded);
+  }
+  if (ls.status === "failed") return { kind: "unknown" };
+  const a = ls.answer;
+  // Nothing recorded owns this position, or there is no readable lock: not locked.
+  if (!a || a.lock !== "read") return { kind: "plain" };
+  if (syntax.kind === "agent") {
+    if (!a.recorded || a.kind !== "agent") return { kind: "plain" };
+    return { kind: "agentClass", unit: syntax.unit ?? "", name: syntax.name, locked: true, classRange: syntax.range, hasReplaces: syntax.hasReplaces };
+  }
+  const store = syntax.kind === "storeField";
+  const want = store ? "storeField" : "eventField";
+  if (a.kind !== want) return { kind: "plain" };
+  return {
+    kind: "field",
+    owner: store ? syntax.agent : syntax.event,
+    name: syntax.name,
+    where: [store ? "store" : "event", "locked"],
+    hasReplaces: syntax.hasReplaces,
+    // `recorded` is the server's answer for the field's current name, which is the
+    // name a `replaces` clause would give.
+    lockRecordsField: a.recorded,
+    declRange: syntax.range,
+  };
 }
 
 /** Whether classifying this declaration could need a `typeModel` (or
@@ -459,13 +567,20 @@ function atLeast(v: [number, number, number], min: string): boolean {
 }
 
 /** Can a field `replaces` clause be written for this server? Gated on the
- *  reported version until the compiler advertises it (bynk-lang/bynk#4967, an
+ *  reported version until the compiler advertises it (asked for in bynk-lang/bynk#4967, landed as bynk-lang/bynk#4975; an
  *  `experimental` capability flag for field `replaces`). Only when the
  *  version parses and is at least v0.791.0; anything else degrades to
  *  warn-only. */
 export function fieldReplacesSupported(serverVersion: string | undefined): boolean {
   const v = parseServerVersion(serverVersion);
   return !!v && atLeast(v, FIELD_REPLACES_MIN_VERSION);
+}
+
+/** Can a field `replaces` clause be written? The server's own flag
+ *  (`experimental.fieldReplaces`, bynk-lang/bynk#4975) when it advertises one;
+ *  otherwise the reported version (`fieldReplacesSupported`). */
+export function fieldReplacesAvailable(flag: boolean | undefined, serverVersion: string | undefined): boolean {
+  return flag === true || fieldReplacesSupported(serverVersion);
 }
 
 /** Does a server this old keep the plain rename untouched? True below the
@@ -486,14 +601,14 @@ export type ReplacesOffer = { ok: true } | { ok: false; reason: string };
  *  confirmed. A field needs a server that parses the clause, no existing clause
  *  (Q7), and a lock that records the old name (else `replaces_unknown`). The
  *  reason is the one line the modal's detail shows. */
-export function replacesOffer(ctx: RenameContext, serverVersion: string | undefined): ReplacesOffer {
+export function replacesOffer(ctx: RenameContext, serverVersion: string | undefined, fieldReplacesFlag?: boolean): ReplacesOffer {
   if (ctx.kind === "agentClass") {
     return ctx.hasReplaces
       ? { ok: false, reason: "The class already has a replaces clause." }
       : { ok: true };
   }
   if (ctx.kind !== "field") return { ok: false, reason: "Not a contract rename." };
-  if (!fieldReplacesSupported(serverVersion)) {
+  if (!fieldReplacesAvailable(fieldReplacesFlag, serverVersion)) {
     return { ok: false, reason: `Field replaces needs bynk ${FIELD_REPLACES_MIN_VERSION} or later.` };
   }
   if (ctx.hasReplaces) return { ok: false, reason: "The field already has a replaces clause." };
