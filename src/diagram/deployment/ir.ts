@@ -4,7 +4,7 @@
 // places it. Built from the pure `DeploymentModel` by `toDiagram`; every string
 // is the plan's or the project's own and reaches the page as text only.
 
-import type { Binding, DeploymentModel, Trigger } from "../../deploymentCore";
+import { ownChipKind, type Binding, type DeploymentModel, type Trigger } from "../../deploymentCore";
 import { clip } from "../../deploymentDiagramCore";
 import type { DeploymentOverlay } from "../../deploymentOverlayCore";
 import { sizeBadge, versionsLine } from "../../deploymentFacetsCore";
@@ -18,9 +18,12 @@ export interface DeployChip {
   text: string;
   /** The tooltip: the plan's remaining text. */
   detail: string;
-  /** `warn` for an action that leaves something behind (R2 `recreate`): a tint,
-   *  and the words and a glyph in `text`, never the tint alone. */
-  tone?: "warn";
+  /** The accessible name: the kind and the text without the glyph, and for an R2
+   *  `recreate` that the old bucket and its objects are left in place. */
+  label: string;
+  /** An R2 `recreate`: the one action that leaves something behind. A warning
+   *  stroke, and the words and a glyph in `text`, never the stroke alone. */
+  recreate?: true;
 }
 
 export interface DeployTriggerItem {
@@ -112,7 +115,7 @@ export function kindWord(b: Pick<Binding, "kind" | "list">): string {
 /** A glyph for the kinds that have their own chip, so the kind is never the tint
  *  or the outline alone: the chip says the word as well. Empty for the rest. */
 export function kindGlyph(kind: string): string {
-  switch (kind) {
+  switch (ownChipKind(kind)) {
     case "r2":
       return "▣";
     case "d1":
@@ -130,7 +133,8 @@ export const RECREATE_NOTE = "recreate (jurisdiction changed; old bucket kept)";
 const recreates = (b: Pick<Binding, "kind" | "action">): boolean => b.kind === "r2" && b.action === "recreate";
 
 export function ghostWord(kind: string): string {
-  return kind === "r2" || kind === "d1" ? kindWord({ kind }) : kind;
+  const own = ownChipKind(kind);
+  return own ? kindWord({ kind: own }) : kind;
 }
 
 const TRIGGER_WORD: Record<Trigger["kind"], string> = {
@@ -168,7 +172,11 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
     chips: w.bindings.flatMap((b, i): DeployChip[] => (b.kind === "secret" && !showSecrets ? [] : [{
       id: `${w.id}#b${i}`,
       kind: b.kind,
-      ...(recreates(b) ? { tone: "warn" as const } : {}),
+      label: clip(
+        `${kindWord(b)} binding: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${recreates(b) ? `${RECREATE_NOTE}. The old bucket and its objects are left in place` : b.action}` : ""}`,
+        LINE,
+      ),
+      ...(recreates(b) ? { recreate: true as const } : {}),
       text: clip(
         `${recreates(b) ? "⚠ " : ""}${kindGlyph(b.kind) ? `${kindGlyph(b.kind)} ` : ""}${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${recreates(b) ? RECREATE_NOTE : b.action}` : ""}`,
         LINE,

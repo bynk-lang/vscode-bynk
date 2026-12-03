@@ -170,6 +170,12 @@ function groupOf(members: readonly string[], groups: readonly WorkerGroup[]): De
   return g ? { key: g.key, scriptName: scriptName(g) } : undefined;
 }
 
+/** The binding lists that have a chip of their own; any other list is a generic
+ *  chip. The one place that says so (#269). */
+export function ownChipKind(list: string): "r2" | "d1" | undefined {
+  return list === "r2" || list === "d1" ? list : undefined;
+}
+
 function bindingsOf(c: ContextPlan, byWorker: ReadonlySet<string>): Binding[] {
   const out: Binding[] = [];
   for (const k of c.kv) out.push({ kind: "kv", name: k.binding, action: k.action, detail: k.namespace });
@@ -201,7 +207,7 @@ function bindingsOf(c: ContextPlan, byWorker: ReadonlySet<string>): Binding[] {
   }
   for (const o of c.otherBindings ?? []) {
     // R2 and D1 have their own chips (#269); the plan's `r2` and `d1` lists name them.
-    const own = o.kind === "r2" || o.kind === "d1" ? o.kind : undefined;
+    const own = ownChipKind(o.kind);
     if (own) {
       out.push({ kind: own, name: o.name, ...(o.action !== undefined ? { action: o.action } : {}), detail: o.detail });
       continue;

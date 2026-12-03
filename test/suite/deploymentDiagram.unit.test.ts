@@ -76,7 +76,7 @@ describe("deployment IR (#265)", () => {
     assert.ok(r2.length > 0 && d1.length > 0);
     assert.ok(r2.some((c) => c.text === "⚠ ▣ R2 bucket: R2_ARCHIVE · recreate (jurisdiction changed; old bucket kept)"), r2.map((c) => c.text).join("|"));
     assert.ok(r2.every((c) => /^(⚠ )?▣ R2 bucket: R2_\w+ · (create|reuse|recreate \(jurisdiction changed; old bucket kept\))$/.test(c.text)));
-    assert.deepStrictEqual(r2.filter((c) => c.tone === "warn").map((c) => c.text.includes("recreate")), [true], "only a recreate is tinted");
+    assert.deepStrictEqual(r2.filter((c) => c.recreate === true).map((c) => c.text.includes("recreate")), [true], "only a recreate is tinted");
     assert.ok(d1.every((c) => /^▤ D1 database: D1_\w+ · (create|reuse)$/.test(c.text)));
     assert.match(r2.find((c) => c.text.includes("R2_ARCHIVE"))?.detail ?? "", /bucket shop-archive.*jurisdiction eu/);
     assert.match(d1.find((c) => c.text.includes("D1_ORDERS"))?.detail ?? "", /migrations 2: 0001_init\.sql, 0002_index\.sql/);
@@ -111,10 +111,11 @@ describe("deployment IR (#265)", () => {
     assert.ok(all.includes("R2_X") && all.includes("D1_X"));
   });
 
-  it("shows an action it does not know verbatim, never mapped to create or reuse, and tints only recreate (#269)", () => {
-    const plan = parseDeployPlan(JSON.stringify({ environment: "e", contexts: [{ worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] }, r2: [{ binding: "R2_X", action: "frobnicate", bucket: "b" }], d1: [{ binding: "D1_X", action: "recreate", database: "d" }] }] }));
+  it("shows an action it does not know verbatim, with no recreate or warning styling (#269)", () => {
+    const plan = parseDeployPlan(JSON.stringify({ environment: "e", contexts: [{ worker: "w", action: "deploy", contexts: ["a"], triggers: { crons: [], routes: [], custom_domains: [], queue_consumers: [] }, r2: [{ binding: "R2_X", action: "rename", bucket: "b" }], d1: [{ binding: "D1_X", action: "recreate", database: "d" }] }] }));
     const chips = toDiagram(buildDeploymentModel(plan)).nodes.flatMap((n) => n.chips);
-    assert.deepStrictEqual(chips.map((c) => [c.text, c.tone]), [["▣ R2 bucket: R2_X · frobnicate", undefined], ["▤ D1 database: D1_X · recreate", undefined]]);
+    assert.deepStrictEqual(chips.map((c) => [c.text, c.recreate]), [["▣ R2 bucket: R2_X · rename", undefined], ["▤ D1 database: D1_X · recreate", undefined]]);
+    assert.deepStrictEqual(chips.map((c) => c.label), ["R2 bucket binding: R2_X · rename", "D1 database binding: D1_X · recreate"]);
   });
 
   it("falls back to a generic chip for any other kind, and still draws a plan with no r2 or d1", () => {
@@ -183,7 +184,11 @@ describe("deployment drawing and page (#265)", () => {
     const { body } = drawDeployment(await layoutDeployment(d, measure), { title: "t", fontFamily: "sans-serif" });
     assert.strictEqual(body.querySelectorAll(".bynk-dghost--r2").length, 2);
     assert.strictEqual(body.querySelectorAll(".bynk-dghost--d1").length, 2);
-    assert.ok(body.querySelectorAll(".bynk-dchip--warn.bynk-dchip--r2").length > 0, "a recreate is tinted");
+    assert.ok(body.querySelectorAll(".bynk-dchip--recreate.bynk-dchip--r2").length > 0, "a recreate has the warning class");
+    const rec = body.querySelector(".bynk-dchip--recreate");
+    assert.strictEqual(rec?.getAttribute("aria-label"), "R2 bucket binding: R2_ARCHIVE · recreate (jurisdiction changed; old bucket kept). The old bucket and its objects are left in place");
+    assert.ok(!(rec?.getAttribute("aria-label") ?? "").includes("▣"), "the glyph is not read aloud");
+    assert.strictEqual(body.querySelectorAll(".bynk-dghost--other").length, 0, "no ghost gets an `other` modifier");
     assert.ok(body.querySelectorAll(".bynk-dchip--r2").length > 0 && body.querySelectorAll(".bynk-dchip--d1").length > 0);
   });
 
