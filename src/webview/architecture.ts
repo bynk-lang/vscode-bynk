@@ -31,6 +31,9 @@ import { ensureDiagramStyles } from "../diagram/style";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import type { Drawing } from "../diagram/viewport";
 import { DiagramViewport } from "../diagram/viewport";
+import { countLines, NEEDS_NEWER_SERVER, noteCoverage, projectArchitectureCoverage } from "../architectureCoverageCore";
+import { coverageTooltip } from "../projectCoverageCore";
+import { coverageBar } from "./coverageMarks";
 import { toMermaidArch } from "./architecture-gen";
 import type { ArchLoc, ArchPayload, ArchRevealMessage } from "./architectureTypes";
 import { type LiveView, startLiveView, type VsCodeApi } from "./live";
@@ -62,6 +65,10 @@ let drawing: Drawing | undefined;
 /** Which units the reader opened (names that no longer exist match nothing). */
 const expanded = new Set<string>();
 let showEvents = true;
+/** #217: whether the coverage overlay is drawn (when there is coverage). */
+let showCoverage = true;
+/** The coverage toggle and legend above the diagram. */
+const covBar = document.createElement("div");
 /** Sources by IR id for the current drawing, refilled on each render. */
 const locs = new Map<string, ArchLoc>();
 
@@ -108,9 +115,34 @@ async function render(root: HTMLElement, next: ArchPayload | null): Promise<void
 
   const keep = focusedRef(viewport.element);
   const font = fontFamily();
+  // #217: the last coverage run, projected onto the model's extents.
+  const cov = next.coverage ? projectArchitectureCoverage(next.model, next.coverage) : undefined;
+  covBar.replaceChildren();
+  if (next.coverage && cov?.supported) {
+    covBar.append(
+      coverageBar(noteCoverage(next.coverage), countLines(cov), showCoverage, (on) => {
+        showCoverage = on;
+        live?.rerender();
+      }),
+    );
+  } else if (next.coverage && cov) {
+    // A server older than bynk#3784: the map is as it was, and says why.
+    const bar = document.createElement("div");
+    bar.className = "bynk-cov-bar";
+    const p = document.createElement("p");
+    p.textContent = NEEDS_NEWER_SERVER;
+    bar.append(p);
+    covBar.append(bar);
+  }
   let diagram: StructDiagram;
   try {
-    diagram = toArchitectureDiagram(next.model, { expanded, events: showEvents });
+    diagram = toArchitectureDiagram(next.model, {
+      expanded,
+      events: showEvents,
+      ...(next.coverage && cov?.supported && showCoverage
+        ? { coverage: cov, coverageNote: coverageTooltip(noteCoverage(next.coverage)) }
+        : {}),
+    });
     const scene = await layoutStructure(diagram, measurerFor(font));
     drawing = drawStructure(scene, { title: "Architecture map", fontFamily: font });
   } catch (err) {
@@ -121,8 +153,8 @@ async function render(root: HTMLElement, next: ArchPayload | null): Promise<void
   locs.clear();
   for (const [id, loc] of locsOf(diagram)) locs.set(id, loc);
 
-  if (actionsBar.parentElement !== root || viewport.element.parentElement !== root) {
-    root.replaceChildren(actionsBar, viewport.element);
+  if (covBar.parentElement !== root || actionsBar.parentElement !== root || viewport.element.parentElement !== root) {
+    root.replaceChildren(covBar, actionsBar, viewport.element);
     document.body.appendChild(viewport.minimapElement);
   }
   if (!wired) {

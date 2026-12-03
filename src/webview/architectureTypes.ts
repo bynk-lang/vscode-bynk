@@ -8,6 +8,8 @@
 // single document URI the whole payload is relative to, so every location
 // here (`ArchLoc`) carries its own `uri` alongside its `range`.
 
+import type { ArchCoverage } from "../architectureCoverageCore";
+
 export type NodeKind = "Context" | "Adapter";
 
 export interface Position {
@@ -36,17 +38,35 @@ export interface ArchCapability {
   loc: ArchLoc;
 }
 
+/** bynk-lang/bynk#3784 (v0.884.8): one handler (or provider operation) with
+ *  the span of its whole declaration beside the name a click lands on. */
+export interface ArchHandler {
+  name: string;
+  loc: ArchLoc;
+  /** Omitted when the server could not lower it. */
+  extent?: ArchLoc;
+}
+
 export interface ArchProvider {
   capability: string;
   providerName: string;
   external: boolean;
   loc: ArchLoc;
+  /** bynk#3784: the whole `provides … { … }` declaration. */
+  extent?: ArchLoc;
+  /** bynk#3784: the provider's operations. */
+  handlers?: ArchHandler[];
 }
 
 export interface ArchService {
   name: string;
   handlerCount: number;
   loc: ArchLoc;
+  /** bynk#3784 (v0.884.8): the whole `service` declaration. Absent from older
+   *  servers. */
+  extent?: ArchLoc;
+  /** bynk#3784: each handler, in declaration order. Absent from older servers. */
+  handlers?: ArchHandler[];
   /** Model-diagrams slice 4 (bynk-lang/bynk#3654): how it is reached —
    *  `call`, `http`, `cron`, `queue`, `websocket`, `events` or `email`.
    *  Absent from older servers. */
@@ -59,6 +79,10 @@ export interface ArchAgent {
   name: string;
   handlerCount: number;
   loc: ArchLoc;
+  /** bynk#3784: the whole `agent` declaration. Absent from older servers. */
+  extent?: ArchLoc;
+  /** bynk#3784: each handler, in declaration order. Absent from older servers. */
+  handlers?: ArchHandler[];
   /** Model-diagrams slice 5 (bynk-lang/bynk#3657): the key as written
    *  (`client: ClientId`). Absent from older servers. */
   key?: string;
@@ -70,6 +94,9 @@ export interface ArchNode {
   name: string;
   kind: NodeKind;
   loc: ArchLoc;
+  /** bynk#3784: the whole unit declaration, one range per file the unit spans.
+   *  Absent from older servers. */
+  extents?: ArchLoc[];
   capabilities: ArchCapability[];
   providers: ArchProvider[];
   services: ArchService[];
@@ -148,6 +175,9 @@ export interface ArchModel {
  *  in the model already carries its own (see the module doc). */
 export interface ArchPayload {
   model: ArchModel;
+  /** #217: the last coverage run's lines for the model's files; client-only,
+   *  never on the wire from the server. */
+  coverage?: ArchCoverage;
 }
 
 /** Model-diagrams slice 5: the component view's payload — the project's

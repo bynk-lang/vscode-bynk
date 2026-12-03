@@ -10,6 +10,7 @@
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
 
+import type { ArchCoverage } from "./architectureCoverageCore";
 import { type CoverageRun, type ModelCoverage, mergeRun, modelCoverageFor } from "./modelCoverageCore";
 
 export class ModelCoverageStore implements vscode.Disposable {
@@ -69,6 +70,24 @@ export class ModelCoverageStore implements vscode.Disposable {
       }
     }
     return modelCoverageFor(run.files, target.fsPath, { runAt: run.runAt, scope: run.scope, stale });
+  }
+
+  /** #217: the run's coverage of each of `uris` (the files a model's
+   *  declarations are in), keyed by the URI as given, with the run's own scope
+   *  and start. A file the report does not list is absent. `undefined` when
+   *  there is no run. */
+  async forUris(uris: readonly string[]): Promise<ArchCoverage | undefined> {
+    const run = this.run;
+    if (!run) return undefined;
+    const files: ArchCoverage["files"] = {};
+    let stale = false;
+    for (const uri of uris) {
+      const c = await this.forUri(uri);
+      if (!c) continue;
+      files[uri] = { ran: c.ran, missed: c.missed };
+      stale ||= c.stale;
+    }
+    return { runAt: run.runAt, scope: run.scope, stale, files };
   }
 
   dispose(): void {

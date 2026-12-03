@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Test coverage on the architecture map** (#217). After **Run with Coverage**, each service and agent says how many of its handlers were tested (`2 of 3 handlers tested`; an agent whose state model is known says its transitions), a collapsed unit carries the same summary for everything it holds, and an open unit marks its members. A member is marked by a dashed amber (not tested), dotted green (partly tested) or solid green (tested) outline and by a word in its tooltip and accessible name, never by colour alone; a handler with no executable line is left unmarked. It is whole-run line coverage, so it says a handler's lines ran, never which test reached it, and warns when the source has changed since. **Show test coverage** hides it and **Bynk: Clear Model Coverage** removes it. It needs the declaration ranges `bynk/architectureModel` sends from bynk v0.884.8; with an older server the map is unchanged and says coverage needs a newer `bynk`.
+
 ## [0.884.8] - 2026-12-03
 
 Built against `bynk` v0.884.8. Typed HTML highlighting, platform-limit hints, Revert for a deployment, and notebooks that follow the toolchain's newer `bynk eval`.

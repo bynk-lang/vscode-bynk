@@ -555,6 +555,87 @@ describe("architecture view (jsdom, model-diagrams slice 4)", () => {
   });
 });
 
+describe("architecture coverage (jsdom, #217)", function () {
+  this.timeout(20_000);
+  let dom: Dom;
+  const loc = (line: number, end = line) => ({ uri: "file:///shop.bynk", range: { start: { line, character: 0 }, end: { line: end, character: 3 } } });
+  const handlers = [
+    { name: "GET /a", loc: loc(2), extent: loc(2, 3) },
+    { name: "GET /b", loc: loc(5), extent: loc(5, 6) },
+  ];
+  const model = (withExtents: boolean): ArchPayload["model"] => ({
+    edges: [],
+    nodes: [
+      {
+        name: "shop",
+        kind: "Context",
+        loc: loc(0),
+        ...(withExtents ? { extents: [loc(0, 9)] } : {}),
+        capabilities: [],
+        providers: [],
+        services: [{ name: "web", handlerCount: 2, loc: loc(1), ...(withExtents ? { extent: loc(1, 7), handlers } : {}) }],
+        agents: [],
+      },
+    ],
+  });
+  // /a (lines 3-4) ran; /b (lines 6-7) did not.
+  const cov = { runAt: Date.now(), scope: "the whole project", stale: false, files: { "file:///shop.bynk": { ran: [3], missed: [6] } } };
+  const open = async (payload: ArchPayload): Promise<void> => {
+    dom = setupDom({ __BYNK_ARCH_MODEL__: payload });
+    dom.load("architecture");
+    await settle();
+    for (let i = 0; i < 200 && !dom.root.querySelector("svg.bynk-struct[role=group]"); i++) await new Promise((r) => setTimeout(r, 10));
+  };
+  afterEach(() => dom.dispose());
+  const q = (sel: string): Element | null => dom.root.querySelector(sel);
+
+  it("summarises a collapsed unit with a mark and a word, not colour alone", async () => {
+    await open({ model: model(true), coverage: cov });
+    const unit = q('[data-bynk-ref="u:shop"]') as Element;
+    assert.ok(unit.classList.contains("bynk-cov-partial"));
+    assert.ok(/1 of 2 handlers tested/.test(unit.getAttribute("aria-label") ?? ""), unit.getAttribute("aria-label") ?? "");
+    assert.ok(/partly tested/.test(unit.getAttribute("aria-label") ?? ""));
+    assert.ok(/lines ran/.test(unit.querySelector("title")?.textContent ?? ""), "the tooltip says line-level");
+    assert.ok(q("#bynk-coverage-toggle"));
+    assert.ok(/1 of 2 handlers tested/.test(q(".bynk-cov-count")?.textContent ?? ""));
+  });
+
+  it("marks an open unit's members, and the toggle hides the marks", async () => {
+    await open({ model: model(true), coverage: cov });
+    (q('[data-bynk-fold-toggle="u:shop"]') as Element).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    await settle();
+    for (let i = 0; i < 100 && !q('[data-bynk-ref="svc:shop/web"]'); i++) await new Promise((r) => setTimeout(r, 10));
+    const svc = q('[data-bynk-ref="svc:shop/web"]') as Element;
+    assert.ok(svc.classList.contains("bynk-cov-partial"));
+    assert.ok(/1 of 2 handlers tested/.test(svc.getAttribute("aria-label") ?? ""));
+    assert.ok(!q('[data-bynk-ref="u:shop"]')?.classList.contains("bynk-cov-partial"), "an open unit has no mark of its own");
+    const box = q("#bynk-coverage-toggle") as HTMLInputElement;
+    box.checked = false;
+    box.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    await settle();
+    for (let i = 0; i < 100 && q('[data-bynk-ref="svc:shop/web"]')?.classList.contains("bynk-cov-partial"); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(!q('[data-bynk-ref="svc:shop/web"]')?.classList.contains("bynk-cov-partial"));
+    assert.ok(/2 handlers/.test(q('[data-bynk-ref="svc:shop/web"]')?.getAttribute("aria-label") ?? ""));
+  });
+
+  it("warns when the source has changed since the run", async () => {
+    await open({ model: model(true), coverage: { ...cov, stale: true } });
+    assert.ok(/changed since that run/.test(q(".bynk-cov-stale")?.textContent ?? ""));
+  });
+
+  it("leaves the map unchanged on an older server and says coverage needs a newer bynk", async () => {
+    await open({ model: model(false), coverage: cov });
+    assert.ok(!q(".bynk-cov-partial, .bynk-cov-covered, .bynk-cov-uncovered"));
+    assert.ok(!q("#bynk-coverage-toggle"));
+    assert.ok(/needs a newer bynk/.test(q(".bynk-cov-bar")?.textContent ?? ""));
+  });
+
+  it("shows nothing without a run", async () => {
+    await open({ model: model(true) });
+    assert.ok(!q(".bynk-cov-bar") && !q("#bynk-coverage-toggle"));
+  });
+});
+
 describe("component view (jsdom, model-diagrams slice 5)", function () {
   // ELK lays out a whole context; give it room on a slow runner.
   this.timeout(20_000);

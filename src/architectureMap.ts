@@ -18,11 +18,15 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
+import { type ArchCoverage, coverageUris, transitionTally } from "./architectureCoverageCore";
+import { ids } from "./diagram/structure/architecture";
 import { diagramMessages } from "./diagramHost";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
+import { modelCoverage } from "./modelCoverage";
 import { projectRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import type { ArchModel, ArchPayload } from "./webview/architectureTypes";
+import type { AgentStateModel } from "./webview/stateTypes";
 
 interface ArchitectureModelParams {
   textDocument: { uri: string };
@@ -48,6 +52,32 @@ export async function requestArchitectureModel(
   );
 }
 
+/** The run's coverage of the model's files, with each stateful agent's
+ *  transitions where the server gives its state model (as the sidebar does; an
+ *  older server, or an agent it does not answer for, is counted by handlers). */
+async function coverageFor(client: LanguageClient, model: ArchModel): Promise<ArchCoverage | undefined> {
+  const coverage = await modelCoverage.forUris(coverageUris(model));
+  if (!coverage || Object.keys(coverage.files).length === 0) return coverage;
+  const transitions: NonNullable<ArchCoverage["transitions"]> = {};
+  const agents = model.nodes.flatMap((n) => (n.agents ?? []).filter((a) => (a.state ?? []).length > 0).map((a) => ({ unit: n.name, agent: a })));
+  await Promise.all(
+    agents.map(async ({ unit, agent }) => {
+      try {
+        const state = await client.sendRequest<AgentStateModel | null>("bynk/agentStateModel", {
+          textDocument: { uri: agent.loc.uri },
+          position: agent.loc.range.start,
+        });
+        if (!state || state.agent !== agent.name) return;
+        const tally = transitionTally(coverage, agent.loc.uri, state.machines);
+        if (tally) transitions[ids.agent(unit, agent.name)] = tally;
+      } catch {
+        // No state model: the agent's handlers are counted instead.
+      }
+    }),
+  );
+  return Object.keys(transitions).length > 0 ? { ...coverage, transitions } : coverage;
+}
+
 export function registerArchitectureMap(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
@@ -64,7 +94,11 @@ export function registerArchitectureMap(
     title: () => "Bynk Architecture Map",
     request: async (client: LanguageClient, target: ViewTarget, h: ViewRefresh, fresh: boolean) => {
       const model = await requestArchitectureModel(client, h, target.uri, fresh);
-      return model ? { model } : null;
+      if (!model) return null;
+      // #217: the last coverage run's lines for the files the model's
+      // declarations are in, if there is a run.
+      const coverage = await coverageFor(client, model);
+      return { model, ...(coverage ? { coverage } : {}) };
     },
     missMessage:
       "Bynk: no architecture model for this project (not a project file, or no committed analysis yet).",
@@ -73,6 +107,8 @@ export function registerArchitectureMap(
   }, hub);
   context.subscriptions.push(
     view,
+    // #217: a coverage run, or clearing it, redraws the marks in place.
+    modelCoverage.onDidChange(() => void view.refresh()),
     vscode.commands.registerCommand("bynk.showArchitectureMap", (uriArg?: unknown) => {
       const target = commandTarget(uriArg, undefined, false);
       if (!target) {
