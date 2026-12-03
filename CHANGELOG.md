@@ -14,7 +14,7 @@ version).
 
 ### Added
 
-- The test explorer shows the value a failed `expect … is` tested: the whole text, from the case's `actual` (#243). A toolchain that predates the field behaves as before.
+- The test explorer shows the value a failed `expect … is` tested, in full, from the case's `actual`: in the failure message and as its actual output (#243). A toolchain that predates the field behaves as before.
 
 ## [0.884.8] - 2026-12-03
 

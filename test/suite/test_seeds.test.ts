@@ -321,12 +321,13 @@ describe("a failed case carries the tested value (#243)", () => {
     const [first] = build({ actual: long });
     assert.strictEqual(first.actualOutput, long);
     assert.strictEqual(first.expectedOutput, undefined);
-    assert.strictEqual(first.message, "expect r is Ok(_)");
+    assert.strictEqual(first.message, `expect r is Ok(_)\nactual: ${long}`);
   });
 
   it("behaves as before when the record has no `actual`", () => {
     const messages = build({});
     assert.strictEqual(messages.length, 1);
+    assert.strictEqual(messages[0].message, "expect r is Ok(_)");
     assert.strictEqual(messages[0].actualOutput, undefined);
     assert.strictEqual(messages[0].expectedOutput, undefined);
   });

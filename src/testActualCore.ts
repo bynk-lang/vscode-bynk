@@ -7,3 +7,12 @@
 export function actualOf(c: { actual?: unknown }): string | undefined {
   return typeof c.actual === "string" && c.actual.length > 0 ? c.actual : undefined;
 }
+
+/** The failure message with the tested value on a line of its own. VS Code's peek
+ *  shows `actualOutput` only as half of a diff, which needs an expected value this
+ *  record does not carry, so the value goes in the text too. A message that already
+ *  holds the whole value, and a record without one, come back unchanged. */
+export function messageWithActual(message: string, actual: string | undefined): string {
+  if (actual === undefined || message.includes(actual)) return message;
+  return `${message}\nactual: ${actual}`;
+}
