@@ -56,6 +56,9 @@ export interface MessageEvent {
   to: number;
   arrow: ArrowKind;
   label: string;
+  /** #208: the full source text, when `label` is the short form of it; for
+   *  the tooltip and the accessible name. */
+  source?: string;
   /** Set when the server located the handler this call reaches. */
   callee?: CalleeLink;
 }

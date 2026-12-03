@@ -57,6 +57,11 @@ export interface Message {
   to: number;
   kind: MessageKind;
   label: string;
+  /** #208: the call or constructor name, and its arguments (see
+   *  `sequenceLabelCore.ts`). Absent from servers older than v0.884.8, and
+   *  checked before use: they come off the wire. */
+  head?: unknown;
+  args?: unknown;
   range: Range;
   block: number | null;
   /** Model-diagrams slice 3: for a call to an agent or a consumed context.

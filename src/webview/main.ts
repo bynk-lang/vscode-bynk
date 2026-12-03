@@ -26,7 +26,7 @@ import { elementAt, renderSequence, type SequenceRender } from "../diagram/seque
 import { ensureDiagramStyles } from "../diagram/style";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
-import { type LiveView, startLiveView, type VsCodeApi } from "./live";
+import { type LiveView, loadPageState, savePageState, startLiveView, type VsCodeApi } from "./live";
 import { sequenceCoverage, tallyText } from "../modelCoverageCore";
 import { applyCoverageMarks, coverageBar } from "./coverageMarks";
 import { toMermaid } from "./mermaid-gen";
@@ -75,6 +75,15 @@ let showCoverage = true;
 /** The toggle and legend above the diagram; rebuilt on each render. */
 const covBar = document.createElement("div");
 
+/** #208: whether messages show their source text, not the short labels. Kept
+ *  in the webview's state, so it survives a reload and a live update. */
+let fullLabels = loadFullLabels();
+
+function loadFullLabels(): boolean {
+  const page = loadPageState(vscodeApi) as { fullLabels?: unknown } | null | undefined;
+  return page?.fullLabels === true;
+}
+
 const viewport = new DiagramViewport(document);
 const actionsBar = buildActions();
 const traceBar = document.createElement("div");
@@ -98,16 +107,36 @@ function buildActions(): HTMLElement {
   return buildToolbar({
     viewport,
     post,
-    mermaid: () => (payload ? toMermaid(payload.model).text : null),
+    mermaid: () => (payload ? toMermaid(payload.model, { fullLabels }).text : null),
     drawing: () => (current ? { drawing: current.drawing, name: fileName() } : null),
     fontFamily,
     // Model-diagrams slice 5: up a level, to the handler's context.
     extra: [
+      fullLabelsButton(),
       toolbarButton("Components", "Show the component view of this handler's context", "bynk-open-component", () => {
         if (payload) post({ type: "openComponent", uri: payload.uri });
       }),
     ],
   });
+}
+
+/** #208: the toggle between the short labels (parameter names for complex
+ *  arguments) and each message's source text. It also decides what Copy as
+ *  Mermaid writes. */
+function fullLabelsButton(): HTMLButtonElement {
+  const button = toolbarButton(
+    "Show full labels",
+    "Label each message with its source text, not the short form (parameter names for long arguments). Also what Copy as Mermaid writes.",
+    "bynk-full-labels",
+    () => {
+      fullLabels = !fullLabels;
+      button.setAttribute("aria-pressed", String(fullLabels));
+      savePageState(vscodeApi, { fullLabels });
+      live?.rerender();
+    },
+  );
+  button.setAttribute("aria-pressed", String(fullLabels));
+  return button;
 }
 
 /** The diagram's file name: the handler's entry lifeline. */
@@ -400,7 +429,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
   const font = fontFamily();
   let result: SequenceRender;
   try {
-    result = renderSequence(next.model, { measure: measurerFor(font), fontFamily: font, overrides });
+    result = renderSequence(next.model, { measure: measurerFor(font), fontFamily: font, overrides, fullLabels });
   } catch (err) {
     current = undefined;
     root.textContent = `Failed to render diagram: ${String(err)}`;

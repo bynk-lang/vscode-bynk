@@ -22,6 +22,7 @@
 // stays empty, and labels need no escaping (drawing sets text, never markup).
 
 import type { AltBlock, Callee, Message, MessageKind, Participant, ParticipantKind, Range, SequenceModel, Trigger } from "../../webview/types";
+import { messageLabel } from "../../sequenceLabelCore";
 import type { ArrowKind, CalleeLink, FoundMessage, Lifeline, LifelineKind, NoteTone, SequenceDiagram, SequenceEvent } from "./ir";
 
 const LIFELINE: Record<ParticipantKind, { kind: LifelineKind; stereotype: string | null }> = {
@@ -58,7 +59,12 @@ function startOf(range: Range): [number, number] {
 
 type Item = { start: [number, number]; message?: { m: Message; index: number }; block?: AltBlock };
 
-export function toSequenceDiagram(model: SequenceModel): SequenceDiagram {
+export interface AdapterOptions {
+  /** #208: label messages with their source text, not the short form. */
+  fullLabels?: boolean;
+}
+
+export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {}): SequenceDiagram {
   const indexOf = new Map<number, number>();
   const lifelines: Lifeline[] = model.participants.map((p: Participant, i) => {
     indexOf.set(p.id, i);
@@ -97,13 +103,16 @@ export function toSequenceDiagram(model: SequenceModel): SequenceDiagram {
   const messageEvent = (m: Message, index: number): SequenceEvent => {
     if (m.kind === "StateWrite") return note(m.range, clean(m.label), "state");
     const callee = calleeLink(m.callee);
+    const label = clean(messageLabel(m, opts.fullLabels === true));
+    const source = clean(m.label);
     return {
       type: "message",
       ref: { id: ids.message(index), range: m.range },
       from: lifelineOf(m.from),
       to: lifelineOf(m.to),
       arrow: ARROW[m.kind] ?? "sync",
-      label: clean(m.label),
+      label,
+      ...(source !== label ? { source } : {}),
       ...(callee ? { callee } : {}),
     };
   };

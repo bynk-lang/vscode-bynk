@@ -162,6 +162,55 @@ describe("sequence view (jsdom)", () => {
     assert.ok(copy.text.startsWith("sequenceDiagram"));
   });
 
+  describe("short labels (#208)", () => {
+    const FULL = 'Raw(Bytes.fromUtf8(render(x)), "<img src=x>")';
+    const withArgs = (): SequencePayload => {
+      const p = payload(FULL);
+      Object.assign(p.model.messages[1], {
+        head: "Raw",
+        args: [
+          { text: "Bytes.fromUtf8(render(x))", param: "body", simple: false },
+          { text: '"<img src=x>"', param: "contentType", simple: true },
+        ],
+      });
+      return p;
+    };
+    const labelText = (): string => el("m1").querySelector(".bynk-label")?.textContent ?? "";
+    const toggle = (): HTMLButtonElement => dom.document.getElementById("bynk-full-labels") as HTMLButtonElement;
+    const copied = (): string => {
+      (dom.document.getElementById("bynk-copy-mermaid") as HTMLButtonElement).click();
+      return (dom.posted.slice(-1)[0] as { text: string }).text;
+    };
+
+    it("draws the short label, with the source in the tooltip and accessible name, as text", async () => {
+      await open(withArgs());
+      assert.strictEqual(labelText(), 'Raw(body, "<img src=x>")');
+      assert.ok(el("m1").getAttribute("aria-label")?.includes(FULL));
+      assert.ok(el("m1").querySelector("title")?.textContent?.includes(FULL));
+      assert.strictEqual(dom.root.querySelectorAll("img, script").length, 0);
+      assert.ok(copied().includes('Raw(body, "<img src=x>")'));
+    });
+
+    it("switches the diagram and the Mermaid copy to the source text, and back", async () => {
+      await open(withArgs());
+      assert.strictEqual(toggle().getAttribute("aria-pressed"), "false");
+      toggle().click();
+      await settle();
+      assert.strictEqual(labelText(), FULL);
+      assert.strictEqual(toggle().getAttribute("aria-pressed"), "true");
+      assert.ok(copied().includes(FULL));
+      assert.ok(dom.states.some((s) => (s as { page?: { fullLabels?: boolean } }).page?.fullLabels === true));
+      toggle().click();
+      await settle();
+      assert.strictEqual(labelText(), 'Raw(body, "<img src=x>")');
+    });
+
+    it("keeps the label as the server sent it when there are no arguments (an older server)", async () => {
+      await open(payload(FULL));
+      assert.strictEqual(labelText(), FULL);
+    });
+  });
+
   it("says so when there is no model", async () => {
     await open(null);
     assert.strictEqual(dom.root.textContent, "No sequence model to render.");

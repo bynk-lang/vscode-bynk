@@ -180,9 +180,9 @@ function summarise(f: FragmentEvent): { lifelines: Set<number>; messages: number
   return out;
 }
 
-function label(full: string): Label {
-  const chars = Array.from(full);
-  const text = chars.length > M.maxLabel ? `${chars.slice(0, M.maxLabel - 1).join("")}…` : full;
+function label(shown: string, full: string = shown): Label {
+  const chars = Array.from(shown);
+  const text = chars.length > M.maxLabel ? `${chars.slice(0, M.maxLabel - 1).join("")}…` : shown;
   return { text, full };
 }
 
@@ -208,7 +208,7 @@ export function layoutSequence(diagram: SequenceDiagram, measure: TextMeasurer, 
   const collect = (events: SequenceEvent[]): void => {
     for (const e of events) {
       if (e.type === "message") {
-        const lw = w(label(e.label).text, "label");
+        const lw = w(label(e.label, e.source).text, "label");
         if (e.from === e.to) {
           const need = M.selfLoopW + lw + M.labelPad;
           if (e.from < n - 1) constraints.push({ a: e.from, b: e.from + 1, need: need + headW[e.from + 1] / 2 });
@@ -255,7 +255,7 @@ export function layoutSequence(diagram: SequenceDiagram, measure: TextMeasurer, 
     const ext: Extent = { min: Infinity, max: -Infinity };
     for (const e of events) {
       if (e.type === "message") {
-        const l = label(e.label);
+        const l = label(e.label, e.source);
         const lw = w(l.text, "label");
         const x1 = xs[e.from] ?? xs[entry];
         const x2 = xs[e.to] ?? xs[entry];

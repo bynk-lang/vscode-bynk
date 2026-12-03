@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- The sequence diagram labels each call and reply by its arguments' parameter names where an argument is long: `Raw(body, contentType)` instead of the whole expression, with simple arguments (`order.id`, literals) kept as written and `…` where a name is unknown. The source text is in the tooltip and the accessible name, and **Show full labels** in the toolbar switches the diagram, and **Copy as Mermaid**, back to it (needs `bynk-lsp` v0.884.8 or later; an older server's labels are drawn as before) (#208).
+
 ## [0.884.8] - 2026-12-03
 
 Built against `bynk` v0.884.8. Typed HTML highlighting, platform-limit hints, Revert for a deployment, and notebooks that follow the toolchain's newer `bynk eval`.
