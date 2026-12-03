@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft. The maintainer answers section 8 before this merges; it is then marked Settled and one issue per slice (section 7) is opened. |
+| **Status** | Settled (3 December 2026). The maintainer answered every question in section 8; the answers are recorded there. One issue per slice (section 7) is opened next. |
 | **Issue** | #219. Builds on #182 (Worker groups), #150 (Environments view), #221 (readiness), #236 (Revert). Shapes #222, #226, #223, #224. |
 | **Pinned toolchain** | bynk v0.884.8 (`package.json` `bynkServerVersion`); minimum server v0.434.0 (`bynkServerMinVersion`). |
 | **Verified against** | The compiler source at tag `v0.884.8` (`bynk-lang/bynk`, read-only), and the repository at `8e1c603`. |
@@ -18,7 +18,7 @@ The architecture map and the component view answer "how is my *code* related?". 
 
 **Goals**
 
-- G1. Draw exactly what the plan says, without re-deriving it. Where the plan lacks a fact, say where the fact came from (a "derived" mark), never invent it.
+- G1. Draw exactly what the plan says, without re-deriving it. Where the plan lacks a fact, say so (assets, below); never invent it.
 - G2. One data model that #222 (revert and rollout splits), #226 (size budget) and #223/#224 (production errors and traces) add to without reshaping it.
 - G3. Dependency-free core with unit tests over fixtures (`…Core.ts`, no `vscode` import), matching `deployPlan.ts` and `environmentsCore.ts`.
 - G4. Safe by construction: names only for secrets, no credentials read, the webview untrusted.
@@ -51,16 +51,16 @@ What the run does, which matters for refresh, trust and speed (section 5):
 | Element in #219 | Source | Status |
 |---|---|---|
 | **Worker (node, script name)** | Plan `contexts[].worker`, the deployed name (`deployed_worker_name`, environment-qualified, #2028). Plan `order` gives upload order. | **Verified** in source (`model.rs:~108`); parsed today (`ContextPlan.worker`, `order`). |
-| **Contexts inside a Worker** | Plan `contexts[].contexts` (#3786): a group's members in manifest order, or the single context. | **Verified** in source (`ContextPlan.contexts`, `model.rs:129`). **Not parsed yet** (`ContextPlan` has no such field). Fallback below. |
+| **Contexts inside a Worker** | Plan `contexts[].contexts` (#3786): a group's members in manifest order, or the single context. | **Verified** in source (`ContextPlan.contexts`, `model.rs:129`). **Not parsed yet** (`ContextPlan` has no such field). Required: see 2.3. |
 | **Worker groups** | `bynk.toml` `[deploy.workers.<key>]` via `parseWorkerGroups` (`workerGroups.ts`); the ledger's `contexts`/`script` for a deployed group (`WorkerRecord`, `environmentsCore.ts`). Plan `contexts[].contexts` also says it, but not whether the Worker *is* a group: the compiler keeps `grouped` out of the JSON (`#[serde(skip)]`). A group of one context is therefore indistinguishable from an ungrouped context **in the plan alone**. | **Verified.** Groups come from `bynk.toml`, not the plan. |
 | **KV namespaces** | Plan `contexts[].kv[]`: `binding`, `action` (`create`/`reuse`), `namespace` (`kind/kv.rs:517`). | **Verified**; parsed. |
 | **Durable Objects** | Plan `durable_objects[]`: `class`, `storage`, `reconciled_by`, plus `jurisdiction` when set (`model.rs`, `PlanDurableObject`). Renames and deletions: `durable_objects_renamed`, `durable_objects_deleted`, `durable_objects_jurisdiction_changed`. | **Verified.** `class`/`storage`/`reconciledBy` parsed; `jurisdiction` and the three change lists not parsed. |
-| **Queues (produce/consume)** | Plan `queues[]`: `queue`, `action`, and **`role`: `consume` or `produce`** (#3786, `kind/queue.rs:577`). One entry per queue; a queue both consumed and sent to reads `consume`. Plus `triggers.queue_consumers` (account names) and `event_queues` (event delivery's own queues, #3898). | **Verified** in source. `role` and `event_queues` not parsed. Fallback below. |
+| **Queues (produce/consume)** | Plan `queues[]`: `queue`, `action`, and **`role`: `consume` or `produce`** (#3786, `kind/queue.rs:577`). One entry per queue; a queue both consumed and sent to reads `consume`. Plus `triggers.queue_consumers` (account names) and `event_queues` (event delivery's own queues, #3898). | **Verified** in source. `role` and `event_queues` not parsed. Required: see 2.3. |
 | **Secrets (names only)** | Plan `secrets[]`: `name`, `origin`, `action` (`set`, `overwrite`, `keep`, `set if absent or re-keyed`), optional `on_missing`; `secrets_complete`. The struct has **no value field**, so the plan cannot carry one (`PlanSecret`, `model.rs`). Origins: `declared`, `supplied`, `managed` (the extension's comment also lists `read`). | **Verified** that no value is carried. `origin` values unverified for `read` (see open question 9's note on parsing leniently). `secretsComplete` is parsed and **must be drawn** ("not every secret is listed"): a silent short list is the failure the compiler's comment warns about. |
 | **Service bindings between Workers** | Plan `binds_to[]`: target Worker names, each by deployed name (`model.rs`, `binds_to`). Edge from this Worker to each. | **Verified**; parsed. Direction is caller → callee (the Worker holding the binding calls it). |
 | **Service bindings to foreign services** | Plan `foreign_services[]`: `binding`, `worker`. Never provisioned; whether it exists is not claimed. | **Verified**; parsed. |
 | **Assets** | **Not in the plan.** The emitter writes an `[assets]` block into a Worker's `wrangler.toml` when the Worker or a commons it `uses` serves static files (`workers_emit.rs:850-870`); files come from `<project>/assets/` (`bynk-project/src/assets.rs`). | **Unverified as a diagram source.** Options in 2.4. |
-| **Crons** | Plan `triggers.crons[]` (#3786, `PlanTriggers`), sorted. | **Verified** in source. **Not parsed yet.** Fallback below. |
+| **Crons** | Plan `triggers.crons[]` (#3786, `PlanTriggers`), sorted. | **Verified** in source. **Not parsed yet.** Required: see 2.3. |
 | **Routes, custom domains** | Plan `triggers.routes[]`, `triggers.custom_domains[]`. The compiler fills them **only from a `[deploy.workers.<key>]` group's own entry** (`model.rs:1138`, `groups.get(worker)`): an ungrouped context reports none. | **Verified**; the "only groups" rule is **a fact the legend must state**. `bynk.toml` is the same data (`parseWorkerGroups` does not read routes today). |
 | **workers.dev** | Plan `triggers.workers_dev`: `true`/`false`, or **absent** when the config leaves it to Wrangler's default (`PlanTriggers`). Three states, not two. | **Verified** in source. |
 | **Plan `action`** | Worker level: `deploy` (first time) or `redeploy` (`ContextPlan.action`). Resource level: KV and queues `create`/`reuse` (queues also `create or reuse`). **There is no Worker-level `create`/`reuse`/`delete`**, which differs from #219's wording ("create, reuse or delete"). Deletion appears only as an orphan. | **Verified.** #219's wording is corrected here. |
@@ -72,19 +72,20 @@ What the run does, which matters for refresh, trust and speed (section 5):
 | **Agent moves** | Plan `moves[]` (`--move-agent`). | Verified present; **out of scope** (the diagram never passes `--move-agent`). |
 | **Worker versions** (#222) | Not in the deploy plan. `bynk revert --dry-run` reports `live_version`/`target_version` per Worker (`test/fixtures/revert-plan.json`, parsed by the existing revert code). | **Verified** in the fixture; a second, slower command (section 3.1). |
 
-### 2.3 Fallbacks for older servers
+### 2.3 Older CLIs: require the fields
 
-The minimum is **v0.434.0**, but `bynk-lsp` and the `bynk` CLI are different binaries: the plan is the **CLI's**. The extension provisions both at the pinned release, so the realistic old case is a user on a custom `bynk.path` or an older install. The first release carrying #3786 and #3792 is **unverified** (the clone is shallow and the tag list is not reachable here); slice 1 should read the compiler's changelog. **Detect by field, not by version.** The parser records `capabilities = { members, triggers, queueRoles, size }` from the *presence of the keys*, and the renderer degrades per capability:
+The minimum is **v0.434.0**, but `bynk-lsp` and the `bynk` CLI are different binaries: the plan is the **CLI's**. The extension provisions both at the pinned release. **Decided (3 December 2026):** there are no known users on a custom `bynk.path` with an older CLI, so there are **no derived fallbacks** (no `bynk.toml`, ledger or `bynk/wireContract` stand-ins). The diagram requires the fields, and says which `bynk` is needed when they are missing.
 
-| Missing | Degrades to | Marked as |
-|---|---|---|
-| `contexts[].contexts` | One context per Worker, taken from the ledger (`contexts`) or `workerKey` naming, and from `bynk.toml` groups: for each plan Worker, the group whose `scriptName` matches. | `derived` |
-| `triggers` | Routes and custom domains from `bynk.toml` (needs a small `[deploy.workers.*]` extension in `workerGroups.ts`, which today ignores them). Crons from the architecture model's handlers or `bynk/wireContract` (`Cron { expr }`, per handler, so a project-wide scan). Queue consumers from the plan's `queues[]` plus the LSP's handler list. | `derived` |
-| `queues[].role` | Every queue drawn as "uses", no producer/consumer arrows. | none; no arrow rather than a guess |
-| `size` | No size badge. | "needs bynk ≥ …" in the tooltip |
-| everything (a CLI that does not run `deploy --dry-run --format json`) | The diagram states that it needs the plan, and offers nothing. | error message that says what to do |
+**Detect by field, not by version.** The first release carrying #3786 and #3792 is **unverified** (the clone is shallow and the tag list is not reachable here); slice 1 reads the compiler's changelog and puts that version in the message. The parser records `capabilities = { members, triggers, queueRoles, size }` from the *presence of the keys*, and the renderer degrades per capability:
 
-`bynk/wireContract` is **per handler, not project-wide** (`bynk-ide/src/wire_contract.rs`: "narrowed to *one* handler"; #855). It is a poor cron source at scale, and a fallback only. If #3786 is in every release the extension supports for deploy features, drop the fallback and its tests (open question 6).
+| Missing | Behaviour |
+|---|---|
+| `contexts[].contexts`, or `triggers` | The diagram is not drawn. A message says "Show Deployment Diagram needs bynk v… or later (the plan reports each Worker's contexts and triggers); this is `<version>`", with the way to update (the extension's own provisioning, or the `bynk.path` setting). Nothing partial is shown, because a Worker without its contexts is the misleading picture G1 forbids. |
+| `queues[].role` | Queues are drawn as bindings, with no producer or consumer arrows (no arrow rather than a guess). Required together with the two above in practice, since all arrived in #3786. |
+| `size` | No size badge; the tooltip says "needs bynk v… or later, and an installed Wrangler". Sizes are also absent when Wrangler cannot bundle, so this is not an error. |
+| everything (a CLI that does not run `deploy --dry-run --format json`) | The same message. |
+
+`bynk/wireContract` is per handler, not project-wide (`bynk-ide/src/wire_contract.rs`: "narrowed to *one* handler"; #855), so it is not a source for this diagram.
 
 ### 2.4 Gaps that are not in the plan
 
@@ -106,7 +107,7 @@ The principle: **the diagram's data model is a list of Workers, each with typed,
 
 - **Facet** `size?: { gzipBytes: number; rawBytes: number; limitBytes?: number; largestModules: {name: string; bytes: number}[] }`, from the plan's `size` as given.
 - The **diagram** draws a bar or badge on the Worker node: `gzipBytes / limit`, amber past 80 %, red past 100 %, and a tooltip with the five largest modules. No size: no badge, and a tooltip saying why when the plan's stderr warned.
-- The **limit** is the extension's: a new `platformLimits` row ("Worker size, compressed": 3 MiB on the free plan, 10 MiB on paid, per the Workers limits page, **to be verified at implementation**) with the existing plan setting choosing the column. `limit_bytes` from the plan wins if a later compiler sets it.
+- The **limit** is the extension's, as one value: a new `platformLimits` row ("Worker size, compressed"). **Decided (3 December 2026):** do not bake in a free/paid split. There has been recent discovery about Worker size limits, and the tiers may not differ. At implementation, verify the current limits against Cloudflare's Workers limits page and read `bynk-lang/bynk` (read-only) for any recent finding. I found none in the v0.884.8 sources (only `limit_bytes: None` in `bundle_size.rs`). If the tiers match, use one limit and no plan setting; if they differ, key the row by the existing plan setting. The plan's `limit_bytes` wins when present.
 - The **status bar, readiness check and trend** (#226's other parts) read the same parsed `size`. The shared parser and the facet type are slice 1; the diagram is a consumer, not the owner. The trend ("+120 KiB since last build") is workspace state keyed by environment and Worker; not the diagram's concern.
 - Bundling costs time (it runs Wrangler), so size arrives with the plan, not independently. "Plan took 14 s, mostly bundling" is the honest cost; see refresh (4.5).
 
@@ -142,13 +143,13 @@ DeploymentModel {
   source: "plan" | "plan+ledger"
 }
 Worker { id (deployed name), group?: {key, scriptName}, action, contexts: Context[],
-         bindings: Binding[], triggers: Trigger[], facets: Facets, origin: Provenance }
+         bindings: Binding[], triggers: Trigger[], facets: Facets }
 Binding { kind: "kv"|"do"|"queue"|"secret"|"service"|"foreign"|"asset"|"other", name, action?, role?, detail }
-Trigger { kind: "cron"|"route"|"domain"|"workersDev", text, origin: "plan"|"derived" }
+Trigger { kind: "cron"|"route"|"domain"|"workersDev", text }
 Edge { from, to, kind: "service"|"queue", label }
 ```
 
-Every field that can come from more than one place carries a `Provenance` (`plan` | `derived`), which drives the legend. `buildDeploymentModel(plan, groups, ledger, drift)` is pure and total. The existing `parseDeployPlan` is **extended, not forked** (new optional fields; no existing consumer changes), so Deploy…, readiness and the diagram read one parser.
+Every fact in the model comes from the plan, the manifest groups or the ledger; none is guessed. `buildDeploymentModel(plan, groups, ledger, drift)` is pure and total. The existing `parseDeployPlan` is **extended, not forked** (new optional fields; no existing consumer changes), so Deploy…, readiness and the diagram read one parser.
 
 **Layout and drawing options**
 
@@ -190,7 +191,7 @@ If the language server is not ready, drift is "unknown" (as the Environments vie
 - **Click a trigger** → the handler (`on cron`, `on http` route) where the LSP can say, otherwise the `[deploy.workers.<key>]` entry in `bynk.toml` for a route or domain.
 - **Hover** → a tooltip (all text via `textContent`/`escapeHtml`, never `innerHTML`); the engine's hover also marks the source range in the editor (`diagramMessages`).
 - **Keyboard** → the engine's roving tabindex and arrow keys (`interact.ts`) work unchanged, which is a reason for B sharing it.
-- **Actions** (slice 6 only): a Worker node's context menu offers the allow-listed actions of section 5.3.
+- **Actions** (slice 5 only): a Worker node's context menu offers the allow-listed actions of section 5.3.
 
 ### 4.5 Refresh
 
@@ -241,14 +242,14 @@ Follows `.github/review-guidelines.md` exactly:
 
 ### 5.3 Messages from the page
 
-The page posts: `reveal` (existing), `copyText`, `saveFile`, `highlight`, `pageError` (all existing, handled by `diagramMessages`, already checked by `isRevealMessage`, `isCopyText`, `isSaveFile`, `isHighlight`, `allowedPageUri`), plus **new**, in slices 4 and 6:
+The page posts: `reveal` (existing), `copyText`, `saveFile`, `highlight`, `pageError` (all existing, handled by `diagramMessages`, already checked by `isRevealMessage`, `isCopyText`, `isSaveFile`, `isHighlight`, `allowedPageUri`), plus **new**, in slices 4 and 5:
 
 | Message | Check before acting |
 |---|---|
 | `selectEnvironment { name }` | `validEnvironmentName(name)` **and** it is in the environment list the host holds. Never forwarded unchecked to `deployArgs`. |
 | `refresh {}` | No payload. Rate-limited to one plan in flight (the queue). |
 | `showSecrets { on: boolean }` | `typeof === "boolean"`. Presentation only. |
-| `action { action, environment, worker }` (slice 6) | `action` is in a **closed allow-list** (`revert`, later `promote`); `environment` and `worker` are **looked up in the host's current model**, not trusted: an id the host did not send is dropped. The action then runs the *existing* command, which confirms with the user. The page cannot name a flag. |
+| `action { action, environment, worker }` (slice 5) | `action` is in a **closed allow-list** (`revert`, later `promote`); `environment` and `worker` are **looked up in the host's current model**, not trusted: an id the host did not send is dropped. The action then runs the *existing* command, which confirms with the user. The page cannot name a flag. |
 
 A new handler **without** a guard is a review blocker. Each guard is a pure function in a `…Core.ts` module with tests for the malformed and hostile cases (missing field, wrong type, an unknown action, an environment that looks like a flag such as `--yes`, a worker not in the model, a `file:` or `command:` URI).
 
@@ -283,6 +284,7 @@ Extend `parseDeployPlan` with `contexts[].contexts`, `triggers`, `queues[].role`
 - `refusals` are returned with a non-zero-exit plan; Deploy… and readiness behave exactly as before (existing tests unchanged and green).
 - No `value`-like field exists on a secret in the model.
 - Fixtures are compiler output; a real-toolchain contract test checks the key set.
+- The compiler changelog is read and the first release carrying #3786 and #3792 is recorded in the document and in the "needs bynk v…" message.
 
 *Tests*: parser (full/old/odd), builder (groups, group of one, orphans, queue edges, `binds_to` edges, foreign services), refusal plan, web-tsconfig import.
 
@@ -293,6 +295,8 @@ Extend `parseDeployPlan` with `contexts[].contexts`, `triggers`, `queues[].role`
 *Acceptance*
 - For the fixture project the panel shows every Worker, its contexts, bindings, triggers, upload order, and the service and queue edges; a group's members are inside one node.
 - An untrusted workspace gets a message and runs nothing.
+- A plan without `contexts` or `triggers` (an older `bynk`) draws nothing and shows "needs bynk v… or later", naming the version found; there is no partial or derived drawing.
+- Binding kinds the model does not know draw as generic chips (R2 and D1 get their own in slice 6).
 - A CLI that fails, is missing, or is cancelled shows an actionable message, not a blank panel.
 - CSP and nonce as `renderWebviewHtml`; hostile names render as text.
 - `bynk.schema.lock` is byte-identical after a run.
@@ -304,6 +308,7 @@ Extend `parseDeployPlan` with `contexts[].contexts`, `triggers`, `queues[].role`
 Plan action glyphs, orphan ghosts, drift tint and label from the ledger and contract diff, "deployed / not deployed", the stale banner, and a live ledger overlay that does not re-plan.
 
 *Acceptance*
+- Before the first plan, the groups and ledger draw a skeleton marked "not planned yet", with a "Plan…" button; it runs nothing (question 12).
 - Each Worker shows its `action` and its drift state, each with a glyph or text as well as colour.
 - Orphans appear as ghosts, never connected.
 - Without the language server the diagram says "drift unknown" and still draws.
@@ -324,15 +329,7 @@ Click-to-source for contexts, bindings and triggers; hover marks; keyboard; envi
 
 *Tests*: message guards (hostile and malformed), Mermaid golden and escaping, export round trip, keyboard order.
 
-### Slice 5 — Triggers and member fallbacks for older CLIs (S–M; skip if open question 6 drops them)
-
-`bynk.toml` routes and custom domains (`workerGroups.ts` extension), crons and consumers from the model, member contexts from ledger and manifest, all marked `derived`.
-
-*Acceptance*: with a plan lacking `contexts`/`triggers`, the diagram draws members and triggers marked `derived`; with a full plan the derived paths are never used; routes parse for the manifest forms `parseWorkerGroups` already accepts (table, dotted keys, inline tables).
-
-*Tests*: manifest parsing (each form, comments, multi-line arrays), fallback selection by capability.
-
-### Slice 6 — Hooks for #222 and #226 (S–M)
+### Slice 5 — Hooks for #222 and #226 (S–M)
 
 `OverlayProvider` and the `facets`' types; the size badge and tooltip with the platform limit row; the version facet (opt-in, from `bynk revert --dry-run`); the action allow-list and its guard for `revert`, reusing `bynk.environments.revert`.
 
@@ -344,25 +341,48 @@ Click-to-source for contexts, bindings and triggers; hover marks; keyboard; envi
 
 *Tests*: size thresholds (pure), overlay merge, action guard (hostile), revert wiring against fake-bynk.
 
-Rollout splits (#222 part 2) and production errors (#223) get their own issues after #3789 and #3788 land; they use slice 6's providers.
+### Slice 6 — First-class R2 and D1 chips (S, follow-up)
+
+Decided with question 7: slice 2 draws every binding kind the model does not know as a generic chip; this slice gives R2 buckets and D1 databases their own chips (name, action, and their orphans, which the plan reports).
+
+*Acceptance*: an R2 bucket and a D1 database from the plan draw with their own glyph and a legend entry; their orphans draw as ghosts; the golden test that fails on an unknown kind still passes for them.
+
+*Tests*: model builder and draw smoke over a plan fixture with `r2` and `d1`.
+
+Rollout splits (#222 part 2) and production errors (#223) get their own issues after #3789 and #3788 land; they use slice 5's providers.
 
 ## 8. Open questions for the maintainer
 
 1. **Drawing: shared structure IR or a sibling deployment IR?** (a) Reuse the structure IR and ELK layout with new node kinds. (b) A sibling `diagram/deployment/` sharing ELK and the engine's svg, interaction, export and toolbar. **Lean (b)**: the node vocabulary differs, and the model in 4.1 is the stable interface either way.
+   - **Decided (3 December 2026):** (b) a sibling `diagram/deployment/` IR sharing ELK and the engine layers.
 2. **Parse `deployPlan.ts` once or fork?** (a) Extend `parseDeployPlan` for every consumer. (b) A separate parser for the diagram. **Lean (a)**: one source of truth, and the extension is lenient already.
+   - **Decided (3 December 2026):** (a) extend `parseDeployPlan` for every consumer.
 3. **Environment selection.** (a) One at a time with a dropdown. (b) Several panels. (c) Side by side. **Lean (a)**, remembered per workspace; (c) as a later slice.
+   - **Decided (3 December 2026):** (a) one environment at a time, with a dropdown, remembered per workspace.
 4. **Refresh.** (a) Re-plan on source edits. (b) Plan on open and explicit Refresh, ledger live, stale banner. (c) Re-plan on save. **Lean (b)**, because a plan builds, runs Wrangler and writes files. Is a setting for (c) wanted later?
+   - **Decided (3 December 2026):** (b) plan on open and on explicit Refresh; ledger overlay live; stale banner.
 5. **A plan with refusals.** The CLI prints a full plan *and* exits non-zero. (a) Draw the plan and list refusals in a banner (needs `planOutcome` to keep it). (b) Show only the refusal text, as now. **Lean (a)**; it is the point of #3797.
+   - **Decided (3 December 2026):** (a) draw the plan and list the refusals in a banner.
 6. **Fallbacks for a CLI older than #3786.** (a) Derive members and triggers from `bynk.toml`, the ledger and `bynk/wireContract`, marked `derived` (slice 5). (b) Require the field; below it, say "needs bynk ≥ the release that adds it". **Lean (b)** unless users commonly run an older CLI (the extension provisions the pinned one), since `wireContract` is per handler and a poor cron source. If (b), slice 5 is dropped. Do you know of users on a custom `bynk.path`?
+   - **Decided (3 December 2026):** (b) require the fields. No users are known on a custom `bynk.path` with an older CLI, so the former slice 5 and all derived fallbacks are dropped (2.3). The message names which `bynk` is needed.
 7. **A binding kind the model does not know** (r2, d1, vectorize, hyperdrive, …, all in the v0.884.8 plan but not in #219). (a) Draw each as a generic chip, and add a golden test that fails when the compiler adds a kind. (b) Only the kinds #219 lists. **Lean (a).** Should first-class chips for r2 and d1 be in slice 2 or a follow-up?
+   - **Decided (3 December 2026):** (a) generic chips for unknown kinds, with a golden test that fails on a new kind. First-class R2 and D1 chips are a follow-up (slice 6), not slice 2.
 8. **Where does the Worker size limit come from?** `limit_bytes` is always absent in v0.884.8. (a) A `platformLimits` row chosen by the plan setting (3 MiB free, 10 MiB paid, to be verified at implementation). (b) Ask bynk-lang/bynk to fill `limit_bytes`. **Lean both**: (a) now, (b) as a request; the plan's value wins when present. Confirm the free-plan default.
+   - **Decided (3 December 2026):** both: a `platformLimits` row now, and the plan's `limit_bytes` wins when present. Confirmed with a caveat: recent discovery says the free and paid limits may not differ, so no free/paid split is baked in. Verify the current limits against Cloudflare's docs at implementation and check `bynk-lang/bynk` for any finding (3.2); one limit if the tiers match.
 9. **Secrets in the drawing.** Names only, with origin. Draw them (a) always as chips, (b) behind a toggle, default on, (c) behind a toggle, default off. **Lean (b)**: the names help review ("why does this Worker need STRIPE_KEY?"), and the toggle is for screenshots. Note the plan's `origin` values include `declared`, `supplied`, `managed`; the parser stays lenient on others.
+   - **Decided (3 December 2026):** (b) secret chips behind a toggle, default on.
 10. **Mermaid export and secret names.** Exclude them by default even when the page shows them (a), or follow the page toggle (b)? **Lean (a).**
+   - **Decided (3 December 2026):** (a) exclude secret names from the Mermaid copy by default.
 11. **Web build.** (a) Not offered. (b) "Open a plan JSON" on web. **Lean (a)**, keeping the core Node-free so (b) is cheap later.
+   - **Decided (3 December 2026):** (a) not offered on web; the core stays Node-free.
 12. **A diagram before the first plan.** The ledger and `bynk.toml` can draw a skeleton instantly, without running anything. (a) Show it, marked "not planned yet", with a "Plan…" button. (b) Show nothing until the plan runs. **Lean (a)**: it makes opening instant and safe in any trust state, at the cost of a second render path. Worth it?
+   - **Decided (3 December 2026):** (a) draw a "not planned yet" skeleton from groups and the ledger, with a "Plan…" button (slice 3).
 13. **Assets.** (a) Not drawn until the plan reports them. (b) Derive an "assets" chip from the emitted `wrangler.toml`. (c) File a compiler request to add `assets` to the plan. **Lean (c)**, with (a) meanwhile.
+   - **Decided (3 December 2026):** (c) ask the compiler to add `assets` to the plan, with (a) not drawn meanwhile.
 14. **Upload order.** Draw as numbered badges (lean) or left-to-right layering by `order`?
+   - **Decided (3 December 2026):** numbered badges, not layering by `order`.
 15. **Naming.** "Show Deployment Diagram" per #219, in the `Bynk` category, also reachable from the Environments view's context menu and the architecture map's title bar?
+   - **Decided (3 December 2026):** as proposed: "Show Deployment Diagram", also from the Environments view's context menu and the architecture map's title bar.
 
 ## 9. Findings outside this document's scope (for the coordinator)
 
