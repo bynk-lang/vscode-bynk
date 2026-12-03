@@ -264,6 +264,10 @@ describe("Bynk deployment diagram (#265)", () => {
     } finally {
       fs.writeFileSync(file, original);
     }
+    // Putting the file back is a source change too, and its watcher event can arrive
+    // late: let it land before the next plan starts, or it would (rightly) mark that
+    // plan stale, in this test or the next.
+    await new Promise((r) => setTimeout(r, 1500));
     need(await show());
     assert.strictEqual((await current())?.stale, undefined, "a new plan clears it");
   });
@@ -271,6 +275,7 @@ describe("Bynk deployment diagram (#265)", () => {
   it("the plan's own read-only run does not mark it stale", async function () {
     if (process.platform === "win32") this.skip();
     this.timeout(60_000);
+    await closePanel(); // a fresh panel: nothing an earlier test did can mark this plan stale
     useFixture("deploy-plan-v0884.json");
     process.env.BYNK_FAKE_DEPLOY_LOCK = "1"; // the dry run rewrites bynk.schema.lock; the host puts it back
     try {
