@@ -194,17 +194,32 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
   (`bynk migrate status`), secrets the environment still needs and what the plan
   would leave behind (the plan's `secrets` and `orphans`), a context that would
   move Worker script so its agent state starts empty (`bynk` refuses that, and
-  the check says so), and the last test run. Each check is passed, a warning or
+  the check says so), each Worker's size against Cloudflare's limit (below), and
+  the last test run. Each check is passed, a warning or
   failed, and links to the view that fixes it. **Failed** is only a refusal
-  `bynk` itself would make: it blocks the extension's Deploy. A **warning** lets
+  `bynk` itself or Cloudflare would make: it blocks the extension's Deploy. A **warning** lets
   you choose **Deploy anyway** after a confirmation that names it. **Deploy…**
-  and **Show Deploy Plan** run the check first. The Worker-size check shows
-  "not available with this bynk" until `bynk` reports Worker sizes
-  (bynk-lang/bynk#3792). Read-only: nothing is provisioned or deployed, and only
+  and **Show Deploy Plan** run the check first. Read-only: nothing is provisioned or deployed, and only
   secret *names* are read, never a value. Answers are kept per environment and
   source state, and the open panel refreshes on save. (`bynk deploy --dry-run`
   records its schema in `bynk.schema.lock` even when it only plans; the editor
   puts an existing file back byte for byte.)
+- **Worker size** — each Worker's uncompressed bundle size against Cloudflare's
+  Worker-size limit, 64 MiB on every plan (since 4 September 2026 Cloudflare
+  checks only the uncompressed bundle; the old 3 MB and 10 MB compressed limits
+  are gone, so `bynk.platform.plan` plays no part). A status bar item shows the
+  largest Worker (amber past 80% of the limit, red past it), the Environments
+  view shows each Worker's size and, in its tooltip, its five largest modules
+  and the change since the last build ("+120 KiB since last build"), and
+  **Check Deploy Readiness** fails when a Worker is over the limit. The sizes are
+  `bynk`'s, from Wrangler's own dry-run bundle (`bynk` v0.884.8 or later): the
+  extension never measures a bundle itself, and never runs anything when a
+  folder opens. They come from the deploy plan the extension already runs (Show
+  Deploy Plan, Check Deploy Readiness, Deploy), or from **Bynk: Measure Worker
+  Sizes**, which runs `bynk build --target workers --format json`. With a
+  toolchain that reports no sizes, or a Worker `wrangler` could not bundle, no
+  size is shown and the readiness check says it was **not checked**, never
+  passed.
 - **Environments** — the sidebar's **Environments** view has one node per
   environment in `bynk.deploy.lock`: each context's deployed service contract
   hashes, which contexts differ from the working tree (compatible or breaking),
@@ -726,6 +741,7 @@ Available from the Command Palette under **Bynk**:
 | **Bynk: Clear Worker Logs** | Empty the log buffer and the channel. |
 | **Bynk: Deploy…** | Pick an environment and a scope (the whole project, a Worker group or one context), review the dry-run plan, then deploy from the plan in a terminal. `bynk` asks you to confirm before it changes anything. |
 | **Bynk: Show Deploy Plan** | The same plan for review only. It never deploys. |
+| **Bynk: Measure Worker Sizes** | Run `bynk build --target workers --format json` and show each Worker's uncompressed size against Cloudflare's limit in the status bar and the Environments view. Needs `bynk` v0.884.8 or later and an installed `wrangler`. |
 | **Bynk: Check Deploy Readiness…** | Pick an environment and a scope and see every check that could stop or spoil a deploy: contract and schema changes, pending migrations, secrets, orphans, a context moving Worker script, tests. Read-only. **Deploy…** and **Show Deploy Plan** run it first. |
 | **Bynk: Tail Deployed Logs…** | Pick an environment (and a context or Worker group, when there are several) and stream the deployed Worker's logs with `bynk tail`, in a terminal, with stack frames at their `.bynk` lines. Needs a `bynk` with the command (v0.436.0 or newer). |
 | **Bynk: Copy Playground Link** / **Bynk: Open in Playground** | Share the selection (or a single-file program, whole) as a [playground](https://playground.bynk-lang.dev) link. The code is compressed into the URL fragment, so it never reaches a server; a snippet too large for a link is refused, not truncated. The link opens your code as it is; the playground's Run calls only the `on call` handler of a `service playground`, so code without one opens and shows diagnostics but Run has nothing to call (the command says so). Also in the editor context menu, and on the web. |

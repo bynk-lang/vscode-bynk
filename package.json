@@ -799,6 +799,11 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.measureWorkerSizes",
+        "title": "Measure Worker Sizes",
+        "category": "Bynk"
+      },
+      {
         "command": "bynk.tailLogs",
         "title": "Tail Deployed Logs…",
         "category": "Bynk"
@@ -1256,6 +1261,10 @@
         },
         {
           "command": "bynk.checkDeployReadiness",
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+        },
+        {
+          "command": "bynk.measureWorkerSizes",
           "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
         },
         {

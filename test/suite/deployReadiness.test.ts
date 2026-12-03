@@ -67,7 +67,7 @@ describe("Bynk deploy readiness (#221)", () => {
     assert.strictEqual(status(r, "workerMove"), "pass");
     assert.strictEqual(status(r, "migrations"), "warn", "the pinned status has shop.Cart deployed to staging");
     assert.strictEqual(status(r, "tests"), "warn", "no test run in this session");
-    assert.strictEqual(status(r, "workerSize"), "unavailable", "never passed while bynk#3792 has not landed");
+    assert.strictEqual(status(r, "workerSize"), "unavailable", "no size without an installed wrangler: not checked, never passed");
     assert.strictEqual(r.verdict, "warnings");
     // Names only: the plan's secret names, never a value.
     const secrets = r.checks.find((c) => c.id === "secrets");

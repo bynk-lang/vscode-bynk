@@ -63,13 +63,13 @@ const check = (report: { checks: ReadinessCheck[] }, id: string): ReadinessCheck
 };
 
 describe("deploy readiness core (#221)", () => {
-  it("is ready when every available check passes, and says the size check is unavailable", () => {
+  it("is ready when every available check passes, and says the size check needs a newer bynk", () => {
     const r = evaluateReadiness(input());
     assert.strictEqual(r.verdict, "ready");
     assert.deepStrictEqual(r.checks.map((c) => c.status), ["pass", "pass", "pass", "pass", "pass", "pass", "pass", "pass", "unavailable"]);
     const size = check(r, "workerSize");
     assert.strictEqual(size.status, "unavailable");
-    assert.match(size.summary, /not available with this bynk/);
+    assert.match(size.summary, /need a newer bynk/);
     assert.strictEqual(verdictLine(r), "Ready to deploy to staging");
     assert.deepStrictEqual(gateFor(r), { kind: "allow" });
   });
@@ -276,6 +276,77 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(verdictLine(warned), "Deploy to staging: 1 warning");
       const both = evaluateReadiness(input({ tests: { kind: "none" }, plan: { kind: "failed", detail: "bynk: no" } }));
       assert.strictEqual(gateFor(both).kind, "block");
+    });
+  });
+
+  describe("Worker size against the limit (#226)", () => {
+    const MIB = 1024 * 1024;
+    const withSizes = (sizes: Array<number | undefined>, over: Partial<ReadinessInput> = {}): ReadinessInput => {
+      const base = input();
+      const plan = base.plan;
+      assert.strictEqual(plan.kind, "plan");
+      if (plan.kind !== "plan") throw new Error("a plan");
+      return {
+        ...base,
+        plan: {
+          ...plan,
+          plan: {
+            ...plan.plan,
+            contexts: sizes.map((gzip, i) => ({
+              ...plan.plan.contexts[0],
+              worker: `w${i}-staging`,
+              ...(gzip === undefined ? {} : { size: { rawBytes: gzip, gzipBytes: Math.floor(gzip / 3), largestModules: [] } }),
+            })),
+          },
+        },
+        ...over,
+      };
+    };
+
+    it("fails over the limit, which blocks Deploy", () => {
+      const r = evaluateReadiness(withSizes([70 * MIB, MIB]));
+      const c = check(r, "workerSize");
+      assert.strictEqual(c.status, "fail");
+      assert.match(c.summary, /over the size limit: w0-staging/);
+      assert.strictEqual(gateFor(r).kind, "block");
+      assert.strictEqual(r.verdict, "blocked");
+    });
+
+    it("counts the uncompressed size, not the compressed one", () => {
+      const plan = parseDeployPlan(JSON.stringify({ contexts: [{ worker: "a-staging", size: { raw_bytes: 70 * MIB, gzip_bytes: MIB } }] }));
+      assert.strictEqual(check(evaluateReadiness(input({ plan: { kind: "plan", plan, warnings: "" } })), "workerSize").status, "fail");
+    });
+
+    it("passes only when every Worker is measured and within the limit", () => {
+      assert.strictEqual(check(evaluateReadiness(withSizes([MIB, 2 * MIB])), "workerSize").status, "pass");
+    });
+
+    it("is unavailable, not passed, when a Worker has no size", () => {
+      const c = check(evaluateReadiness(withSizes([MIB, undefined])), "workerSize");
+      assert.strictEqual(c.status, "unavailable");
+      assert.match(c.summary, /no size for w1-staging/);
+    });
+
+    it("is unavailable, not passed, when the plan has no sizes (an older bynk)", () => {
+      const c = check(evaluateReadiness(input()), "workerSize");
+      assert.strictEqual(c.status, "unavailable");
+      assert.match(c.summary, /need a newer bynk/);
+    });
+
+    it("is unavailable, not passed, when there is no plan", () => {
+      for (const plan of [
+        { kind: "unavailable", reason: "bynk is not installed" } as const,
+        { kind: "failed", detail: "boom" } as const,
+        { kind: "cancelled" } as const,
+      ]) {
+        const c = check(evaluateReadiness(input({ plan })), "workerSize");
+        assert.strictEqual(c.status, "unavailable", plan.kind);
+      }
+    });
+
+    it("ignores a malformed size, so the Worker is unmeasured", () => {
+      const plan = parseDeployPlan(JSON.stringify({ contexts: [{ worker: "a-staging", size: { raw_bytes: 9, gzip_bytes: -4 } }] }));
+      assert.strictEqual(check(evaluateReadiness(input({ plan: { kind: "plan", plan, warnings: "" } })), "workerSize").status, "unavailable");
     });
   });
 

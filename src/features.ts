@@ -43,6 +43,7 @@ import { registerModelDiff } from "./modelDiff";
 import { registerNotebook } from "./notebook";
 import { registerOpenapi } from "./openapi";
 import { registerPlatformLimits } from "./platformLimits";
+import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerRevert } from "./revert";
@@ -128,6 +129,8 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context, output }) => registerToolchain(context, output),
   // DECISION D: the opt-in `Wire contract` handler lens.
   ({ context, viewRefresh }) => registerViewsCodeLens(context, viewRefresh),
+  // #226: each Worker's bundle size against Cloudflare's limit (status bar, readiness, Environments view).
+  ({ context }) => registerWorkerSizes(context),
 ];
 
 /** Register every feature in the table. */
