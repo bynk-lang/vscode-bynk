@@ -180,6 +180,10 @@ body.vscode-high-contrast .bynk-diagram .bynk-frag-box { stroke: var(--vscode-co
 .bynk-diagram .bynk-dtrigger-box { fill: none; stroke: var(--vscode-charts-purple, var(--vscode-editor-foreground)); }
 .bynk-diagram .bynk-dchip--secret > .bynk-dchip-box { stroke-dasharray: 3 2; }
 .bynk-diagram .bynk-dchip--other > .bynk-dchip-box { stroke-dasharray: 1 2; }
+.bynk-diagram .bynk-dchip--r2 > .bynk-dchip-box { stroke: var(--vscode-charts-orange, var(--vscode-editor-foreground)); stroke-width: 1.5; }
+.bynk-diagram .bynk-dchip--d1 > .bynk-dchip-box { stroke: var(--vscode-charts-blue, var(--vscode-editor-foreground)); stroke-width: 1.5; stroke-dasharray: 5 2; }
+.bynk-diagram .bynk-dghost--r2 > .bynk-dghost-box { stroke: var(--vscode-charts-orange, var(--vscode-editor-foreground)); }
+.bynk-diagram .bynk-dghost--d1 > .bynk-dghost-box { stroke: var(--vscode-charts-blue, var(--vscode-editor-foreground)); }
 .bynk-diagram .bynk-dcontext-text,
 .bynk-diagram .bynk-dchip-text { font-size: 11px; }
 .bynk-diagram .bynk-dsection { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; fill: var(--vscode-descriptionForeground); }

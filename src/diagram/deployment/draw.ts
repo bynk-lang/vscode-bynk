@@ -161,7 +161,7 @@ function drawEdge(e: PlacedEdge, names: ReadonlyMap<string, string>, parent: Ele
 function drawGhost(p: PlacedGhost, parent: Element): void {
   const { x, y, w, h } = p.box;
   const what = `${p.ghost.text}, ${GHOST_CAPTION}`;
-  const g = svg("g", { class: "bynk-dghost", "data-bynk-ref": p.ghost.id, role: "img", "aria-label": what }, parent);
+  const g = svg("g", { class: `bynk-dghost bynk-dghost--${p.ghost.kind === "r2" || p.ghost.kind === "d1" ? p.ghost.kind : "other"}`, "data-bynk-ref": p.ghost.id, role: "img", "aria-label": what }, parent);
   svg("rect", { class: "bynk-dghost-box", x: px(x), y: px(y), width: px(w), height: px(h), rx: 4 }, g);
   svgText(GHOST_CAPTION, { class: "bynk-stereotype bynk-dghost-caption", x: px(x + 12), y: px(y + 18) }, g);
   svgText(p.ghost.text, { class: "bynk-name bynk-dghost-text", x: px(x + 12), y: px(y + 34) }, g);

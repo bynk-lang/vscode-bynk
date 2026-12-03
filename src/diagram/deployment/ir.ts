@@ -97,9 +97,31 @@ export function kindWord(b: Pick<Binding, "kind" | "list">): string {
       return "Service";
     case "foreign":
       return "Foreign service";
+    case "r2":
+      return "R2 bucket";
+    case "d1":
+      return "D1 database";
     case "other":
       return b.list ? b.list : "binding";
   }
+}
+
+/** A glyph for the kinds that have their own chip, so the kind is never the tint
+ *  or the outline alone: the chip says the word as well. Empty for the rest. */
+export function kindGlyph(kind: string): string {
+  switch (kind) {
+    case "r2":
+      return "▣";
+    case "d1":
+      return "▤";
+    default:
+      return "";
+  }
+}
+
+/** What a ghost calls its kind: R2 and D1 in words, any other the plan's list name. */
+export function ghostWord(kind: string): string {
+  return kind === "r2" || kind === "d1" ? kindWord({ kind }) : kind;
 }
 
 const TRIGGER_WORD: Record<Trigger["kind"], string> = {
@@ -138,7 +160,7 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
       id: `${w.id}#b${i}`,
       kind: b.kind,
       text: clip(
-        `${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${b.action}` : ""}`,
+        `${kindGlyph(b.kind) ? `${kindGlyph(b.kind)} ` : ""}${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${b.action}` : ""}`,
         LINE,
       ),
       detail: clip([b.origin ? `origin ${b.origin}` : "", b.detail].filter((x) => x !== "").join("; ")),
@@ -157,7 +179,7 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
   const ghosts = model.orphans.map((o, i): DeployGhost => ({
     id: `ghost${i}`,
     kind: o.kind,
-    text: clip(`${o.kind}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`, LINE),
+    text: clip(`${kindGlyph(o.kind) ? `${kindGlyph(o.kind)} ` : ""}${ghostWord(o.kind)}: ${o.name}${o.worker ? ` (on ${o.worker})` : ""}`, LINE),
     detail: clip(o.detail),
   }));
   return { environment: model.environment, nodes, edges, ghosts };

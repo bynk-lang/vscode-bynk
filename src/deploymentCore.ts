@@ -54,7 +54,7 @@ export function sizeUnavailableNote(caps: PlanCapabilities): string {
     : `No size: needs bynk ${SIZE_MIN_BYNK} or later, and an installed Wrangler.`;
 }
 
-export type BindingKind = "kv" | "do" | "queue" | "secret" | "service" | "foreign" | "other";
+export type BindingKind = "kv" | "do" | "queue" | "secret" | "service" | "foreign" | "r2" | "d1" | "other";
 
 /** A resource, queue, secret name or service binding on a Worker. */
 export interface Binding {
@@ -200,6 +200,12 @@ function bindingsOf(c: ContextPlan, byWorker: ReadonlySet<string>): Binding[] {
     out.push({ kind: "foreign", name: f.worker, detail: `as ${f.binding}; not created by bynk` });
   }
   for (const o of c.otherBindings ?? []) {
+    // R2 and D1 have their own chips (#269); the plan's `r2` and `d1` lists name them.
+    const own = o.kind === "r2" || o.kind === "d1" ? o.kind : undefined;
+    if (own) {
+      out.push({ kind: own, name: o.name, ...(o.action !== undefined ? { action: o.action } : {}), detail: o.detail });
+      continue;
+    }
     out.push({ kind: "other", name: o.name, ...(o.action !== undefined ? { action: o.action } : {}), list: o.kind, detail: o.detail });
   }
   return out;
