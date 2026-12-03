@@ -51,9 +51,9 @@ describe("fieldReplacesInsertion (#227, design 4.5)", () => {
   });
 
   const refused: [string, string, RegExp][] = [
-    ["a type left open", "  a: Map[String,", /multi-line/],
-    ["a refinement ending in an operator", "  a: Int where self >", /next line/],
-    ["a refinement ending in &&", "  a: Int where self > 0 &&", /next line/],
+    ["a type left open at the end of the text", "  a: Map[String,", /left open/],
+    ["a refinement ending in an operator at the end of the text", "  a: Int where self >", /continues/],
+    ["a refinement ending in && at the end of the text", "  a: Int where self > 0 &&", /continues/],
     ["an existing clause", "  a: Int replaces b,", /already/],
     ["a where refinement together with an initialiser", "  a: Int where self >= 0 = 5,", /not certain/],
     ["a block comment", "  a: Int /* x */,", /block comment/],
@@ -74,11 +74,59 @@ describe("fieldReplacesInsertion (#227, design 4.5)", () => {
     }
   });
 
-  it("starts from the line of the name, not the next line's content", () => {
+  it("starts from the name, so one field's clause never lands in the next", () => {
     const text = "  a: Int,\n  b: Map[String,\n    Int],\n";
     const r = fieldReplacesInsertion(text, text.indexOf("a:"), "old");
     assert.ok(r.ok && text.slice(0, r.offset) === "  a: Int");
     const b = fieldReplacesInsertion(text, text.indexOf("b:"), "old");
-    assert.ok(!b.ok, "the second field is multi-line");
+    assert.ok(b.ok && text.slice(0, b.offset) === "  a: Int,\n  b: Map[String,\n    Int]", "the second field is placed after its closing bracket");
   });
+});
+
+describe("fieldReplacesInsertion across lines (#227, slice 3)", () => {
+  /** Insert at the first `name:` of `text`. */
+  const place = (text: string, old = "old"): string | { refused: string } => {
+    const at = text.search(/[A-Za-z_][A-Za-z0-9_]*\s*:/);
+    const r = fieldReplacesInsertion(text, at, old);
+    return r.ok ? text.slice(0, r.offset) + r.text + text.slice(r.offset) : { refused: r.reason };
+  };
+
+  const accepted: [string, string, string][] = [
+    ["a type that closes on a later line", "  a: Map[String,\n    Int],\n  b: Int,\n", "  a: Map[String,\n    Int] replaces old,\n  b: Int,\n"],
+    ["a nested type over three lines", "  a: Map[\n    String,\n    List[Int]\n  ],\n}\n", "  a: Map[\n    String,\n    List[Int]\n  ] replaces old,\n}\n"],
+    ["a refinement continued by a trailing operator", "  a: String where self != \"\" &&\n    self != \"x\",\n  b: Int,\n", "  a: String where self != \"\" &&\n    self != \"x\" replaces old,\n  b: Int,\n"],
+    ["a where on the next line", "  a: String\n    where self != \"\",\n  b: Int,\n", "  a: String\n    where self != \"\" replaces old,\n  b: Int,\n"],
+    ["no comma, the next line is another field", "  a: Int\n  b: Int\n", "  a: Int replaces old\n  b: Int\n"],
+    ["no comma, the next line is the closing brace", "  a: Int\n}\n", "  a: Int replaces old\n}\n"],
+    ["no comma, the next line is an annotated field", "  a: Int\n  @name(\"x\") b: Int\n", "  a: Int replaces old\n  @name(\"x\") b: Int\n"],
+    ["no comma, the next line is a store field", "  store a: Cell[Int]\n  store b: Cell[Int]\n", "  store a: Cell[Int] replaces old\n  store b: Cell[Int]\n"],
+    ["a comment between the field and the next one", "  a: Int // note\n  // about b\n  b: Int\n", "  a: Int replaces old // note\n  // about b\n  b: Int\n"],
+    ["a blank line before the next field", "  a: Int\n\n  b: Int\n", "  a: Int replaces old\n\n  b: Int\n"],
+    ["the end of the text", "  a: Int\n", "  a: Int replaces old\n"],
+    ["an initialiser on a later line's type", "  a: Map[String,\n    Int] = {},\n", "  a: Map[String,\n    Int] replaces old = {},\n"],
+    ["a line comment that mentions replaces inside the type", "  a: Map[String, // replaces the old map\n    Int],\n  b: Int,\n", "  a: Map[String, // replaces the old map\n    Int] replaces old,\n  b: Int,\n"],
+    ["a line comment that mentions where beside an initialiser", "  a: Map[String, // where it came from\n    Int] = {},\n", "  a: Map[String, // where it came from\n    Int] replaces old = {},\n"],
+    ["a line comment with a bracket and a comma", "  a: Map[String, // (a, b]\n    Int],\n  b: Int,\n", "  a: Map[String, // (a, b]\n    Int] replaces old,\n  b: Int,\n"],
+    ["CRLF line ends", "  a: Map[String,\r\n    Int],\r\n  b: Int,\r\n", "  a: Map[String,\r\n    Int] replaces old,\r\n  b: Int,\r\n"],
+  ];
+  for (const [label, text, want] of accepted) {
+    it(`places the clause for ${label}`, () => assert.strictEqual(place(text), want));
+  }
+
+  const refused: [string, string, RegExp][] = [
+    ["a next line that starts with an operator", "  a: Int\n    && b,\n  c: Int,\n", /not certain/],
+    ["a next line that starts with an initialiser", "  a: Int\n    = 5,\n  c: Int,\n", /not certain/],
+    ["a next line of a shape it does not know", "  a: Int\n  something odd here\n", /not certain/],
+    ["a block comment on a later line", "  a: Map[String,\n    /* x */ Int],\n", /block comment/],
+    ["a string left open on a later line", "  a: String where self != \"x\n  b: Int,\n", /string/],
+    ["a type that never closes", "  a: Map[String,\n    Int,\n  b: Int,\n", /left open/],
+    ["an existing clause on a later line", "  a: Map[String,\n    Int] replaces b,\n", /already/],
+    ["a where together with an initialiser across lines", "  a: Int\n    where self >= 0\n    = 5,\n", /not certain/],
+  ];
+  for (const [label, text, why] of refused) {
+    it(`refuses ${label}`, () => {
+      const out = place(text);
+      assert.ok(typeof out === "object" && why.test(out.refused), JSON.stringify(out));
+    });
+  }
 });

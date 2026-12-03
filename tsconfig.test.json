@@ -36,6 +36,7 @@
     "src/renameContractCore.ts",
     "src/renameContractPromptCore.ts",
     "src/fieldReplacesInsertCore.ts",
+    "src/replacesSettledCore.ts",
     "src/deploymentDiagramCore.ts",
     "src/deployReadinessCore.ts",
     "src/dependenciesCore.ts",

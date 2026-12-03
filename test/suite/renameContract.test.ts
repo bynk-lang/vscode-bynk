@@ -367,15 +367,34 @@ describe("contract-aware rename (#227)", () => {
     assert.ok(before.equals(fs.readFileSync(path.join(dir, "bynk.schema.lock"))));
   });
 
-  it("a declaration shape the insertion does not recognise is warn-only (a multi-line event field)", async function () {
+  it("a multi-line event field gets the clause after its type, before the comma (slice 3)", async function () {
     this.timeout(120_000);
     const src = SRC.replace("  orderId: String,\n", "  orderId: Map[String,\n    Int],\n");
     const { uri, doc } = await project({ src });
-    const stub = stubModal((titles) => titles.find((t) => t === "Cancel"));
-    await rename(uri, at(doc, "orderId"), "orderRef");
-    assert.strictEqual(stub.modals.length, 1);
-    assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"]);
-    assert.match(stub.modals[0].options.detail ?? "", /multi-line/);
+    const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
+    const edit = await rename(uri, at(doc, "orderId"), "orderRef");
+    assert.deepStrictEqual(stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+    assert.ok(edit && (await vscode.workspace.applyEdit(edit)));
+    assert.match(doc.getText(), /^ {2}orderRef: Map\[String,\n {4}Int\] replaces orderId,$/m);
+  });
+
+  it("an existing clause is refused with the reason, for an event field and for a class (Q7)", async function () {
+    this.timeout(180_000);
+    const withField = SRC.replace("  orderId: String,\n", "  orderId: String replaces legacyId,\n");
+    const a = await project({ src: withField });
+    const stubA = stubModal((titles) => titles.find((t) => t === "Cancel"));
+    await rename(a.uri, at(a.doc, "orderId"), "orderRef");
+    assert.deepStrictEqual(stubA.modals[0].titles, ["Cancel", "Rename anyway"]);
+    assert.match(stubA.modals[0].options.detail ?? "", /already has a replaces clause, and a clause names one old name/);
+    restoreModal();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    const withClass = SRC.replace("agent Cart {", "agent Cart replaces Old {");
+    const b = await project({ src: withClass });
+    const stubB = stubModal((titles) => titles.find((t) => t === "Cancel"));
+    await rename(b.uri, at(b.doc, "Cart replaces"), "Basket");
+    assert.deepStrictEqual(stubB.modals[0].titles, ["Cancel", "Rename anyway"]);
+    assert.match(stubB.modals[0].options.detail ?? "", /class already has a replaces clause/);
   });
 
   // bynk-lang/bynk#4980: `bynk-lsp` refuses `prepareRename` on a `store` field (v0.884.8). This

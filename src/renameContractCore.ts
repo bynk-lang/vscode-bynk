@@ -611,14 +611,14 @@ export type ReplacesOffer = { ok: true } | { ok: false; reason: string };
 export function replacesOffer(ctx: RenameContext, serverVersion: string | undefined, fieldReplacesFlag?: boolean): ReplacesOffer {
   if (ctx.kind === "agentClass") {
     return ctx.hasReplaces
-      ? { ok: false, reason: "The class already has a replaces clause." }
+      ? { ok: false, reason: "The class already has a replaces clause, and a clause names one old name, so a second rename would drop the first." }
       : { ok: true };
   }
   if (ctx.kind !== "field") return { ok: false, reason: "Not a contract rename." };
   if (!fieldReplacesAvailable(fieldReplacesFlag, serverVersion)) {
     return { ok: false, reason: `Field replaces needs bynk ${FIELD_REPLACES_MIN_VERSION} or later.` };
   }
-  if (ctx.hasReplaces) return { ok: false, reason: "The field already has a replaces clause." };
+  if (ctx.hasReplaces) return { ok: false, reason: "The field already has a replaces clause, and a clause names one old name, so a second rename would drop the first." };
   if (!ctx.lockRecordsField) return { ok: false, reason: "bynk.schema.lock does not record this field." };
   return { ok: true };
 }
