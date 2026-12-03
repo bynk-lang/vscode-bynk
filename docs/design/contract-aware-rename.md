@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (3 December 2026). Design only: no feature code in this change. The maintainer answers section 8 before any slice is opened. |
+| **Status** | Settled (3 December 2026). Design only: no feature code in this change. The maintainer answered the questions in section 8; the answers are recorded under "Decisions" there. |
 | **Issue** | #227. Builds on the Contract Diff view (#2467 in `bynk-lang/bynk`, the extension's `src/contractDiff.ts`) and the agent state, wire contract and type model requests. |
 | **Pinned toolchain** | bynk v0.884.8 (`package.json` `bynkServerVersion`); minimum server v0.434.0 (`bynkServerMinVersion`). |
 | **Verified against** | The compiler source at tag `v0.884.8` (`bynk-lang/bynk`, commit `f49a27d`, read-only), and this repository at `786bc80`. |
@@ -256,6 +256,19 @@ Refining #227's two slices: the research does not change their split, but change
 11. **Timing budget.** 1.5 s for the classifier before falling to a plain rename: right, or should the rename wait?
 12. **Undo after a multi-file rename.** I believe VS Code applies a rename as one undoable workspace edit, so Undo in any affected editor reverts every file, but I have not confirmed this. (a) Offer no Undo button, and do not mention Undo. (b) Confirm in the test host and, if one undo group holds, say "Undo reverts the rename" in the message. **Recommend (a)** until (b) is shown; slice 1 adds the check.
 13. **How does Cancel end?** (a) Throw `vscode.CancellationError`. (b) Return `null`. (c) Throw an ordinary error. The review of this note says (b) shows "No result." and (c) an error notification; neither is verified here. **Recommend (a)**, with a slice 1 test that observes what the user sees and changes the choice if (a) is not quiet.
+
+### Decisions (3 December 2026)
+
+The maintainer accepted every recommendation above, with these answers recorded:
+
+- **Q2:** a modal, with **Show Contract Diff** offered after the edit.
+- **Q3:** **Rename with `replaces`** is the default where it is offered; otherwise the safe choice is Cancel.
+- **Q5:** a never-locked symbol gets a plain rename with no prompt.
+- **Q7:** a field that already has a `replaces` clause falls back to **Rename anyway** in slice 2.
+- **Q9:** the clause is offered for every store kind.
+- **Q10:** the lock plus `typeModel` gate the modal, wire positions included.
+- **Q1, Q4, Q11, Q12, Q13** (the technical questions) go as recommended: middleware; `needsConfirmation` on the clause; the 1.5 s classifier budget; no Undo button; Cancel by `vscode.CancellationError`. Each is settled by the **slice 1 test-host check** this note describes (the provider ordering in 4.1, whether `needsConfirmation` opens the preview, what the user sees on Cancel, whether one undo group covers a multi-file rename). If a check shows the recommendation does not hold, the slice changes the choice and records it here.
+- **Q6 and Q8:** (a) now, that is, gate field `replaces` on `serverInfo.version` and read `bynk.schema.lock` from the extension. The compiler requests that would replace them (an `experimental.fieldReplaces` flag and a per-symbol "locked" request) are with the maintainer and not yet decided.
 
 ## 9. Findings outside this document's scope (for the coordinator)
 
