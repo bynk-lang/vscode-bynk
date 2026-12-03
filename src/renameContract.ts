@@ -18,6 +18,7 @@ import { projectRootFor } from "./projectRoots";
 import {
   classifyRename,
   editSetAvoidsLocks,
+  fieldOffer,
   emptyLock,
   isCandidate,
   keepsPlainRename,
@@ -25,7 +26,6 @@ import {
   needsTypeModel,
   raisesModal,
   readRenameLock,
-  replacesOffer,
   scanDeclaration,
   type DeclSyntax,
   type LockedSymbolResult,
@@ -242,27 +242,6 @@ function announceWhenApplied(
   const timer = setTimeout(() => sub.dispose(), 60_000);
 }
 
-/** Whether **Rename with replaces** can be offered. An agent class needs only the
- *  lock entry. A field needs a server that parses the clause (gated on its
- *  `experimental.fieldReplaces` flag, bynk-lang/bynk#4975, else its reported version), a lock that
- *  records the old name, and a declaration whose single-line shape is recognised.
- *  A `store` field is not offered: the server does not rename one at v0.884.8
- *  (bynk-lang/bynk#4980), so it is not reached here. */
-function offerFor(
-  ctx: RenameContext,
-  serverVersion: string | undefined,
-  fieldReplacesFlag: boolean,
-  insertion: FieldInsertion | undefined,
-): ReplacesOffer {
-  if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
-  if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
-  if (ctx.where.includes("store")) return { ok: false, reason: "a replaces clause on a stored field is not offered yet (bynk-lang/bynk#4980)." };
-  const base = replacesOffer(ctx, serverVersion, fieldReplacesFlag);
-  if (!base.ok) return base;
-  if (!insertion || !insertion.ok) return { ok: false, reason: insertion ? insertion.reason : "the declaration was not read." };
-  return { ok: true };
-}
-
 /** `middleware.provideRenameEdits`: the server's edit, classified, and where it
  *  is a contract rename, put to the user. */
 export async function provideContractAwareRename(
@@ -304,7 +283,7 @@ export async function provideContractAwareRename(
   const oldName0 = found.syntax.name;
   const fieldInsertion =
     ctx.kind === "field" ? fieldReplacesInsertion(found.doc.getText(), found.doc.offsetAt(found.edit.range.start), oldName0) : undefined;
-  const offer: ReplacesOffer = offerFor(ctx, serverVersion, advertised(deps).fieldReplaces, fieldInsertion);
+  const offer: ReplacesOffer = fieldOffer(ctx, serverVersion, advertised(deps).fieldReplaces, fieldInsertion);
   const spec = modalSpec(ctx, offer, newName);
   if (!spec) return edit;
   const oldName = found.syntax.name;

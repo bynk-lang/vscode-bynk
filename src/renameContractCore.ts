@@ -15,6 +15,8 @@
 // compiler's and `bynk deploy`'s to write; `touchesContractLock` lets a caller
 // (and a test) prove an edit set never names either.
 
+import type { FieldInsertion } from "./fieldReplacesInsertCore";
+
 // --- Positions -------------------------------------------------------------
 
 /** A half-open range of UTF-16 offsets in the document text the scan was given. */
@@ -618,6 +620,33 @@ export function replacesOffer(ctx: RenameContext, serverVersion: string | undefi
   }
   if (ctx.hasReplaces) return { ok: false, reason: "The field already has a replaces clause." };
   if (!ctx.lockRecordsField) return { ok: false, reason: "bynk.schema.lock does not record this field." };
+  return { ok: true };
+}
+
+/** Whether **Rename with replaces** can be offered for a class or a field, with
+ *  the field's insertion (`fieldReplacesInsertion`) in hand. An agent class needs
+ *  only the lock entry. A field needs a server that parses the clause
+ *  (`experimental.fieldReplaces`, bynk-lang/bynk#4975, else its reported
+ *  version), a lock that records the old name, and a declaration whose
+ *  single-line shape the insertion recognises; `insertion` is `undefined` when
+ *  the declaration could not be read. A field stored by an agent is not offered:
+ *  the server does not rename a `store` field at v0.884.8 (bynk-lang/bynk#4980),
+ *  so one is not reached through F2, and the rule keeps it so if it ever is. */
+export function fieldOffer(
+  ctx: RenameContext,
+  serverVersion: string | undefined,
+  fieldReplacesFlag: boolean,
+  insertion: FieldInsertion | undefined,
+): ReplacesOffer {
+  if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
+  if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
+  if (ctx.where.includes("store")) {
+    return { ok: false, reason: "a replaces clause on a stored field is not offered yet (bynk-lang/bynk#4980)." };
+  }
+  const base = replacesOffer(ctx, serverVersion, fieldReplacesFlag);
+  if (!base.ok) return base;
+  if (!insertion) return { ok: false, reason: "the declaration was not read." };
+  if (!insertion.ok) return { ok: false, reason: insertion.reason };
   return { ok: true };
 }
 

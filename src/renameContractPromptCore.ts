@@ -172,9 +172,12 @@ export function renameShowsApplied(
     const hadOld = new RegExp(`(?:^|[\\s;}])agent\\s+${esc(oldName)}\\b`, "m").test(text);
     return has && !hadOld;
   }
-  const decl = (n: string) => new RegExp(`^[ \\t]*(?:store[ \\t]+)?${esc(n)}[ \\t]*:`, "m").test(text);
+  // A field starts a line, or follows `{` or `,` in a one-line record, as the
+  // insertion accepts (`{ road: String replaces street }`).
+  const start = "(?:^|[{,])[ \\t]*(?:store[ \\t]+)?";
+  const decl = (n: string) => new RegExp(`${start}${esc(n)}[ \\t]*:`, "m").test(text);
   // A field whose clause was chosen must carry it on the same line as the new name.
-  const withClause = new RegExp(`^[ \\t]*(?:store[ \\t]+)?${esc(newName)}[ \\t]*:[^\\n]*\\breplaces[ \\t]+${esc(oldName)}\\b`, "m");
+  const withClause = new RegExp(`${start}${esc(newName)}[ \\t]*:[^\\n]*\\breplaces[ \\t]+${esc(oldName)}\\b`, "m");
   if (choice === "replaces" && !withClause.test(text)) return false;
   return decl(newName) && !decl(oldName);
 }

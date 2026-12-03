@@ -145,6 +145,15 @@ describe("renameContractPromptCore: is the rename applied (#227)", () => {
     assert.strictEqual(renameShowsApplied(before.replace("orderId", "orderRef"), "field", "anyway", "orderId", "orderRef"), true);
     assert.strictEqual(renameShowsApplied("agent A {\n  store owner: Cell[String]\n}\n".replace("owner", "who"), "field", "anyway", "owner", "who"), true);
   });
+  it("a one-line record: the field after `{` or `,` counts, as the insertion accepts it", () => {
+    const one = "type R = { street: String, b: Int }\n";
+    assert.strictEqual(renameShowsApplied(one, "field", "anyway", "street", "road"), false);
+    assert.strictEqual(renameShowsApplied(one.replace("street", "road"), "field", "anyway", "street", "road"), true);
+    assert.strictEqual(renameShowsApplied("type R = { road: String replaces street, b: Int }\n", "field", "replaces", "street", "road"), true);
+    assert.strictEqual(renameShowsApplied("type R = { road: String, b: Int }\n", "field", "replaces", "street", "road"), false, "the clause was chosen but is not there");
+    assert.strictEqual(renameShowsApplied("type R = { a: Int, road: String replaces street }\n", "field", "replaces", "street", "road"), true, "after a comma");
+  });
+
   it("a name with a regex metacharacter cannot break the match", () => {
     assert.strictEqual(renameShowsApplied(before, "field", "anyway", "a.b", "c+d"), false);
   });

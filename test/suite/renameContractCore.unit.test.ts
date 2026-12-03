@@ -4,9 +4,11 @@
 // unreadable, a missing `typeModel`, a failed request and an old server.
 
 import * as assert from "assert";
+import { fieldReplacesInsertion } from "../../src/fieldReplacesInsertCore";
 import {
   classifyRename,
   editSetAvoidsLocks,
+  fieldOffer,
   fieldReplacesAvailable,
   readLockedSymbol,
   fieldReplacesSupported,
@@ -575,8 +577,14 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
   });
 
   it("not advertised: the lock reader decides, as before", () => {
-    const c = classifyRename({ syntax: agent, lock: readRenameLock(LOCK.replace("shop.Cart", "shop.Cart")), typeModel: noTm, wire: noWire, lockedSymbol: { status: "missing" } });
-    assert.ok(c.kind === "plain" || c.kind === "agentClass");
+    const missing = { status: "missing" } as const;
+    const recording = classifyRename({ syntax: agent, lock: readRenameLock(LOCK), typeModel: noTm, wire: noWire, lockedSymbol: missing });
+    assert.strictEqual(recording.kind, "agentClass", "a lock that records shop.Cart");
+    const other = readRenameLock(LOCK.replace("shop.Cart", "shop.Other"));
+    const unrecorded = classifyRename({ syntax: agent, lock: other, typeModel: noTm, wire: noWire, lockedSymbol: missing });
+    assert.strictEqual(unrecorded.kind, "plain", "a lock that does not");
+    // And with no lockedSymbol field at all, the same.
+    assert.strictEqual(classifyRename({ syntax: agent, lock: readRenameLock(LOCK), typeModel: noTm, wire: noWire }).kind, "agentClass");
   });
 });
 
@@ -599,5 +607,63 @@ describe("renameContractCore: field replaces flag, then version (#227, Q6)", () 
     assert.ok(c.kind === "field");
     assert.ok(!replacesOffer(c, "0.790.0").ok);
     assert.deepStrictEqual(replacesOffer(c, "0.790.0", true), { ok: true });
+  });
+});
+
+describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
+  const field = (over: Partial<Extract<RenameContext, { kind: "field" }>> = {}): RenameContext => ({
+    kind: "field",
+    owner: "Sent",
+    name: "orderId",
+    where: ["event", "locked"],
+    hasReplaces: false,
+    lockRecordsField: true,
+    declRange: { start: 0, end: 1 },
+    ...over,
+  });
+  const ok = fieldReplacesInsertion("  orderId: String,", 2, "orderId");
+  const multi = fieldReplacesInsertion("  a: Map[String,\n    Int],", 2, "a");
+  assert.ok(ok.ok && !multi.ok);
+
+  it("an agent class is offered on any supported server, with no insertion", () => {
+    const text = "context shop\n\nagent Cart {\n  key id: String\n}\n";
+    const cls = classifyRename({ syntax: scanDeclaration(text, text.indexOf("Cart {")), lock: readRenameLock(LOCK), typeModel: noTm, wire: noWire });
+    assert.strictEqual(cls.kind, "agentClass");
+    assert.deepStrictEqual(fieldOffer(cls, "0.434.0", false, undefined), { ok: true });
+  });
+
+  it("a recorded event field with a recognised insertion is offered; the flag wins over an old version", () => {
+    assert.deepStrictEqual(fieldOffer(field(), "0.884.8", false, ok), { ok: true });
+    assert.deepStrictEqual(fieldOffer(field(), "0.100.0", true, ok), { ok: true });
+  });
+
+  it("a stored field is refused with the #4980 reason, whatever else holds", () => {
+    const offer = fieldOffer(field({ owner: "Cart", name: "total", where: ["store", "locked"] }), "0.884.8", true, ok);
+    assert.ok(!offer.ok && /stored field/.test(offer.reason) && /#4980/.test(offer.reason));
+  });
+
+  it("a refused insertion carries its own reason", () => {
+    const offer = fieldOffer(field(), "0.884.8", false, multi);
+    assert.ok(!offer.ok && /multi-line/.test(offer.reason));
+  });
+
+  it("a missing insertion (the declaration could not be read) is refused", () => {
+    const offer = fieldOffer(field(), "0.884.8", false, undefined);
+    assert.ok(!offer.ok && /not read/.test(offer.reason));
+  });
+
+  it("the lock, the clause and the version gate a field before the insertion does", () => {
+    const notRecorded = fieldOffer(field({ lockRecordsField: false }), "0.884.8", false, ok);
+    assert.ok(!notRecorded.ok && /does not record/.test(notRecorded.reason));
+    const hasClause = fieldOffer(field({ hasReplaces: true }), "0.884.8", false, ok);
+    assert.ok(!hasClause.ok && /already has/.test(hasClause.reason));
+    const old = fieldOffer(field(), "0.790.0", false, ok);
+    assert.ok(!old.ok && /0\.791\.0/.test(old.reason));
+  });
+
+  it("plain and unknown are not contract renames", () => {
+    for (const ctx of [{ kind: "plain" }, { kind: "unknown" }] as RenameContext[]) {
+      assert.ok(!fieldOffer(ctx, "0.884.8", true, ok).ok);
+    }
   });
 });
