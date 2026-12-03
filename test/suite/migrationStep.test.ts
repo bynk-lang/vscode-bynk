@@ -340,6 +340,34 @@ agent Cart {
     assert.deepStrictEqual(seen.warnings, ["Bynk: could not find the agent `shop.Basket` in the project's sources."]);
   });
 
+  /** Answer the code-action request by `plan(n)` (n from 1): fail it, answer nothing, or ask the server. */
+  function planActions(plan: (n: number) => "fail" | "empty" | "real"): { requests: () => number } {
+    let n = 0;
+    commands.executeCommand = (id: string, ...args: unknown[]) => {
+      if (id !== "vscode.executeCodeActionProvider") return (realExecute as (...a: unknown[]) => Thenable<unknown>)(id, ...args);
+      const how = plan(++n);
+      return how === "fail" ? Promise.reject(new Error("no answer")) : how === "empty" ? Promise.resolve([]) : (realExecute as (...a: unknown[]) => Thenable<unknown>)(id, ...args);
+    };
+    return { requests: () => n };
+  }
+
+  for (const first of ["fail", "empty"] as const) {
+    it(`a code-action request that ${first === "fail" ? "fails" : "comes back empty"} is made once more, then the step is written`, async function () {
+      this.timeout(180_000);
+      const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
+      await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+      await serverOffersStep(uri);
+      const seen = stubMessages();
+      const asked = planActions((n) => (n === 1 ? first : "real"));
+      const done = await (realExecute as (...a: unknown[]) => Thenable<boolean>)("bynk.migrate.writeStep", root, "shop.Cart");
+      restore();
+      assert.strictEqual(done, true, JSON.stringify(seen));
+      assert.strictEqual(asked.requests(), 2, "the request was made twice");
+      assert.strictEqual(doc.getText().split("migrate from 1 (old: CartV1)").length - 1, 1, "the step was written once");
+      assert.ok(seen.infos.every((m) => !m.includes("did not answer")), JSON.stringify(seen));
+    });
+  }
+
   it("a failed code-action request writes nothing and says the server did not answer", async function () {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
@@ -347,10 +375,10 @@ agent Cart {
     await serverOffersStep(uri);
     const before = doc.getText();
     const seen = stubMessages();
-    commands.executeCommand = (id: string, ...args: unknown[]) =>
-      id === "vscode.executeCodeActionProvider" ? Promise.reject(new Error("no answer")) : (realExecute as (...a: unknown[]) => Thenable<unknown>)(id, ...args);
+    const asked = planActions(() => "fail");
     assert.strictEqual(await (realExecute as (...a: unknown[]) => Thenable<boolean>)("bynk.migrate.writeStep", root, "shop.Cart"), false);
     restore();
+    assert.strictEqual(asked.requests(), 2, "asked again once before giving up");
     assert.strictEqual(doc.getText(), before, "nothing was written");
     assert.deepStrictEqual(seen.infos, ["Bynk: The language server did not answer, so nothing was written."]);
   });

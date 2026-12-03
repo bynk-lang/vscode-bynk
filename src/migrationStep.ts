@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import { requestContractDiff } from "./contractDiff";
 import {
   acceptedMessage,
+  CODE_ACTION_RETRY_MS,
   declaresAgent,
   explainNoStep,
   findAgentName,
@@ -213,6 +214,33 @@ function stepErrors(uri: vscode.Uri): string[] {
     .map((d) => d.message.split("\n")[0]);
 }
 
+/** The server's quick fixes at `range`. A request that fails, or answers with no action
+ *  at all, is made once more after a short wait: the first request after the server
+ *  starts can fail, and an early click should not be told the server did not answer.
+ *  A list that has actions but not the step is an answer, and is not retried. */
+async function requestActions(uri: vscode.Uri, range: vscode.Range): Promise<{ items: (vscode.CodeAction | vscode.Command)[] | undefined; requestFailed: boolean }> {
+  let items: (vscode.CodeAction | vscode.Command)[] | undefined;
+  let requestFailed = false;
+  for (let round = 0; round < 2; round++) {
+    try {
+      items = await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>(
+        "vscode.executeCodeActionProvider",
+        uri,
+        range,
+        vscode.CodeActionKind.QuickFix.value,
+        16,
+      );
+      requestFailed = false;
+    } catch {
+      items = undefined;
+      requestFailed = true;
+    }
+    if (!requestFailed && items && items.length > 0) break;
+    if (round === 0) await new Promise((resolve) => setTimeout(resolve, CODE_ACTION_RETRY_MS));
+  }
+  return { items, requestFailed };
+}
+
 type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: string } | { kind: "retry" };
 
 /** One round: ask the server for the code actions on the agent's name, pick its
@@ -221,19 +249,7 @@ type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: s
  *  old edit onto the new text. */
 async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, expectedFrom: number | undefined): Promise<Attempt> {
   const range = new vscode.Range(located.doc.positionAt(located.nameStart), located.doc.positionAt(located.nameEnd));
-  let items: (vscode.CodeAction | vscode.Command)[] | undefined;
-  let requestFailed = false;
-  try {
-    items = await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>(
-      "vscode.executeCodeActionProvider",
-      located.uri,
-      range,
-      vscode.CodeActionKind.QuickFix.value,
-      16,
-    );
-  } catch {
-    requestFailed = true;
-  }
+  const { items, requestFailed } = await requestActions(located.uri, range);
   const list = items ?? [];
   const pick = pickStepAction(list.map(actionInfo), located.uri.toString(), expectedFrom, sameDocument);
   if (!pick.ok) {

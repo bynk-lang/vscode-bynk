@@ -347,6 +347,11 @@ export function findAgentName(text: string, name: string): { start: number; end:
 
 // --- Messages (4.2, 4.6) ------------------------------------------------------
 
+/** The wait before a code-action request that failed, or came back with nothing at
+ *  all, is made once more. The first request after the server starts can fail; a user
+ *  who clicks the row early would otherwise be told it "did not answer". */
+export const CODE_ACTION_RETRY_MS = 500;
+
 /** The version at which the server learned to write the step (bynk-lang/bynk#3794). */
 export const STEP_ACTION_MIN_VERSION = "0.872.0";
 
