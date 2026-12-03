@@ -12,10 +12,10 @@ version).
 
 ## [Unreleased]
 
-
-
+### Added
 
 - **Worker bundle size against Cloudflare's limit** (#226, part 1; needs `bynk` v0.884.8 or later, bynk-lang/bynk#3792). A status bar item shows the largest Worker's compressed size against the limit (amber past 80%, red past it), the Environments view shows each Worker's size with its five largest modules in the tooltip and "+120 KiB since last build" once there are two measurements, and **Check Deploy Readiness** fails when a Worker is over the limit. The limit is the Worker-size row of the platform limits table (3 MB free, 10 MB paid) chosen by `bynk.platform.plan`. Sizes are `bynk`'s: from the deploy plan the extension already runs, or from the new **Bynk: Measure Worker Sizes**, which runs `bynk build --target workers --format json`; opening a folder runs nothing. The extension never measures a bundle itself. With a `bynk` that reports no sizes, or a Worker `wrangler` could not bundle, nothing is shown and the readiness check says it was not checked, never passed. The deployment diagram's sizes wait on #219.
+
 - The test explorer shows the value a failed `expect … is` tested, in full, from the case's `actual`: in the failure message and as its actual output (#243). A toolchain that predates the field behaves as before.
 
 ## [0.884.8] - 2026-12-03
