@@ -9,13 +9,22 @@
 // reverts and deploys and puts a committed lock back byte for byte. A workspace
 // that is not trusted gets a message and nothing runs. The page is untrusted:
 // it can post `refresh` and `error` and nothing else (`pageAction`).
+//
+// #266 (slice 3): the first paint is the "not planned yet" skeleton of the groups
+// and the ledger, posted before the plan starts and kept (with a "Plan…" button,
+// which posts the same `refresh`) if the plan is cancelled or fails. A plan's
+// drawing carries the ledger's drift. The overlay is live: a change to
+// `bynk.deploy.lock`, or the language server catching up, recomputes it with NO
+// plan; a source edit only marks the plan stale. Nothing here plans but the
+// command and `refresh`.
 
 import * as vscode from "vscode";
 
 import { BynkNotFoundError, findProjectRoot } from "./cli";
+import { requestDriftRows } from "./contractDiff";
 import { pickEnvironment } from "./deploy";
 import { deployArgs, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
-import { runPlanReadOnly } from "./deployReadiness";
+import { isPlanLockEvent, runPlanReadOnly } from "./deployReadiness";
 import {
   failedPayload,
   pageAction,
@@ -25,7 +34,10 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
+import { isStale, isWithin, marksStale, type OverlayInputs, withOverlay } from "./deploymentOverlayCore";
+import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
+import type { LanguageClient } from "vscode-languageclient/node";
 import { getNonce, renderWebviewHtml } from "./webviewHost";
 import { readWorkerGroups } from "./workerGroupsStore";
 import type { DeploymentUpdate } from "./webview/deploymentTypes";
@@ -34,9 +46,45 @@ const VIEW_TYPE = "bynkDeploymentDiagram";
 const TRUST_MESSAGE =
   "Bynk: trust this workspace first. Show Deployment Diagram compiles and bundles your project, so it does not run in a restricted workspace.";
 
-export function registerDeploymentDiagram(context: vscode.ExtensionContext): void {
+/** How long a burst of ledger or language-server changes settles before the
+ *  overlay is recomputed (and, if it changed, drawn once). */
+const OVERLAY_DEBOUNCE_MS = 300;
+
+/** What the test seam reports of each post: the shape, never the content. */
+interface PostSummary {
+  planning: boolean;
+  planned: boolean;
+  hasModel: boolean;
+  hasSkeleton: boolean;
+  stale: boolean;
+  notice?: string;
+}
+
+async function readLedgerText(root: vscode.Uri): Promise<string | undefined> {
+  try {
+    return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.deploy.lock")));
+  } catch {
+    return undefined;
+  }
+}
+
+export function registerDeploymentDiagram(
+  context: vscode.ExtensionContext,
+  hub: ViewRefresh,
+  client: () => LanguageClient | undefined,
+): void {
   let panel: vscode.WebviewPanel | undefined;
   let shown: DeploymentPayload | undefined;
+  /** What the plan (or the lack of one) came to, without the live overlay. */
+  let base: DeploymentPayload | undefined;
+  /** What the overlay is computed from: the ledger, the contract diff, the groups. */
+  let inputs: OverlayInputs | undefined;
+  /** When the plan drawn now started, and when a source file last changed. */
+  let planStartedAt: number | undefined;
+  let lastEditAt: number | undefined;
+  let overlayTimer: ReturnType<typeof setTimeout> | undefined;
+  let watchers: vscode.Disposable[] = [];
+  const posts: PostSummary[] = [];
   /** What Refresh re-plans: held by the host, never read from the page. */
   let target: { root: vscode.Uri; environment: string } | undefined;
   let output: vscode.OutputChannel | undefined;
@@ -47,8 +95,75 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
 
   const post = (payload: DeploymentPayload, planning: boolean): void => {
     shown = payload;
+    posts.push({
+      planning,
+      planned: payload.planned === true,
+      hasModel: payload.model !== undefined,
+      hasSkeleton: payload.skeleton !== undefined,
+      stale: payload.stale === true,
+      ...(payload.notice ? { notice: payload.notice.kind } : {}),
+    });
+    if (posts.length > 200) posts.shift();
     const update: DeploymentUpdate = { type: "deployment", payload, planning };
     void panel?.webview.postMessage(update);
+  };
+
+  const gatherInputs = async (root: vscode.Uri, fresh: boolean): Promise<OverlayInputs> => {
+    const [groups, lock, drift] = await Promise.all([readWorkerGroups(root), readLedgerText(root), requestDriftRows(client(), hub, root, fresh)]);
+    return { groups, lock, drift };
+  };
+
+  /** The page's payload now: what the plan came to, with the live overlay. */
+  const compose = (): DeploymentPayload | undefined =>
+    base && inputs ? withOverlay(base, inputs, isStale(planStartedAt, lastEditAt)) : undefined;
+
+  /** Post the overlay again, only when it says something new: a re-post redraws. */
+  const present = (): void => {
+    const next = compose();
+    if (!panel || !next) return;
+    if (shown && JSON.stringify(shown) === JSON.stringify(next)) return;
+    post(next, gate.busy);
+  };
+
+  /** Recompute the overlay from the ledger and the contract diff. NEVER plans. */
+  const refreshOverlay = (fresh: boolean): void => {
+    if (overlayTimer) clearTimeout(overlayTimer);
+    overlayTimer = setTimeout(() => {
+      overlayTimer = undefined;
+      const t = target;
+      if (!t || !panel) return;
+      void gatherInputs(t.root, fresh).then((next) => {
+        if (target === t && panel) {
+          inputs = next;
+          present();
+        }
+      });
+    }, OVERLAY_DEBOUNCE_MS);
+  };
+
+  /** Watch what moves the overlay (the ledger, the language server) and what makes
+   *  the plan stale (a source file). None of them plans. */
+  const watch = (): vscode.Disposable[] => {
+    const inProject = (uri: vscode.Uri): boolean => target !== undefined && isWithin(target.root.fsPath, uri.fsPath);
+    const out: vscode.Disposable[] = [];
+    const lock = vscode.workspace.createFileSystemWatcher("**/bynk.deploy.lock");
+    const onLedger = (uri: vscode.Uri): void => {
+      if (inProject(uri)) refreshOverlay(true);
+    };
+    out.push(lock, lock.onDidChange(onLedger), lock.onDidCreate(onLedger), lock.onDidDelete(onLedger));
+    for (const glob of ["**/*.bynk", "**/bynk.toml", "**/bynk.schema.lock"]) {
+      const w = vscode.workspace.createFileSystemWatcher(glob);
+      const onSource = (uri: vscode.Uri): void => {
+        if (!inProject(uri) || !marksStale(uri.fsPath, isPlanLockEvent())) return;
+        lastEditAt = Date.now();
+        present();
+        refreshOverlay(false); // a source edit also moves drift: the overlay, not a plan
+      };
+      out.push(w, w.onDidChange(onSource), w.onDidCreate(onSource), w.onDidDelete(onSource));
+    }
+    // The language server catching up (or restarting) turns "drift unknown" into drift.
+    out.push(hub.onDidStartClient(() => refreshOverlay(true)), hub.onDidCommitRound(() => refreshOverlay(false)));
+    return out;
   };
 
   const ensurePanel = (payload: DeploymentPayload): void => {
@@ -68,9 +183,18 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
         localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, "out")],
       },
     ));
+    watchers = watch();
     created.onDidDispose(() => {
+      for (const w of watchers) w.dispose();
+      watchers = [];
+      if (overlayTimer) clearTimeout(overlayTimer);
+      overlayTimer = undefined;
       panel = undefined;
       shown = undefined;
+      base = undefined;
+      inputs = undefined;
+      planStartedAt = undefined;
+      lastEditAt = undefined;
       target = undefined;
       latest++; // a plan still running has nowhere to land,
       running?.cancel(); // and is stopped, so it does not hold the queue
@@ -107,8 +231,20 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
         // Inside the gate: a refused (busy) request must not make the running plan's answer look stale.
         const mine = ++latest;
         target = { root, environment };
-        ensurePanel(planningPayload(environment));
-        post(planningPayload(environment), true);
+        const startedAt = Date.now();
+        inputs = await gatherInputs(root, false);
+        // The first paint: the skeleton of the groups and the ledger, "not planned yet",
+        // before the plan starts. A Refresh of a drawn plan keeps that drawing, with the
+        // plan running beside it, rather than blanking it.
+        if (!(base?.model && base.environment === environment)) {
+          base = planningPayload(environment);
+          planStartedAt = undefined;
+        }
+        const first = compose();
+        if (first) {
+          ensurePanel(first);
+          post(first, true);
+        }
         let payload: DeploymentPayload;
         try {
           const cts = (running = new vscode.CancellationTokenSource());
@@ -141,14 +277,25 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
               : failedPayload(environment, `bynk could not make the plan: ${String(e)}`);
         }
         if (mine !== latest || !panel) return; // a newer plan, or the panel closed: drop this answer
-        post(payload, false);
+        base = payload;
+        planStartedAt = payload.model ? startedAt : undefined;
+        // The ledger may have moved while the plan ran: read it again, cheaply.
+        inputs = await gatherInputs(root, false);
+        if (mine !== latest || !panel) return;
+        const landed = compose();
+        if (landed) post(landed, false);
       },
     );
     if (ran === "busy") {
       void vscode.window.showInformationMessage("Bynk: a deployment plan is already running. Wait for it, or cancel it.");
     } else if (ran === "untrusted") {
       void vscode.window.showInformationMessage(TRUST_MESSAGE);
-      if (panel) post(untrustedPayload(environment), false);
+      if (panel) {
+        base = untrustedPayload(environment);
+        planStartedAt = undefined;
+        const msg = compose();
+        if (msg) post(msg, false);
+      }
     }
   };
 
@@ -157,7 +304,12 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
     // names only what the host holds.
     if (!vscode.workspace.isTrusted) {
       void vscode.window.showInformationMessage(TRUST_MESSAGE);
-      if (target) post(untrustedPayload(target.environment), false);
+      if (target) {
+        base = untrustedPayload(target.environment);
+        planStartedAt = undefined;
+        const msg = compose();
+        if (msg) post(msg, false);
+      }
       return;
     }
     if (!target || gate.busy) return;
@@ -199,6 +351,10 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
     registerLocalCommand("bynk.showDeploymentDiagram", (preset?: unknown) => show(preset)),
     // Not in package.json: what the open page was given, for the integration tests.
     vscode.commands.registerCommand("bynk._deploymentDiagram", () => shown),
+    // Test seams (not in package.json): the shape of each post, in order, and the
+    // cancel the progress notification's button makes (the test API cannot press it).
+    vscode.commands.registerCommand("bynk._deploymentPosts", () => [...posts]),
+    vscode.commands.registerCommand("bynk._cancelDeploymentPlan", () => running?.cancel()),
   );
 }
 

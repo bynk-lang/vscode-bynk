@@ -189,6 +189,28 @@ body.vscode-high-contrast .bynk-diagram .bynk-frag-box { stroke: var(--vscode-co
 .bynk-diagram .bynk-dedge-line { fill: none; stroke: var(--vscode-editor-foreground); stroke-width: 1.2; }
 .bynk-diagram .bynk-dedge--queue .bynk-dedge-line { stroke-dasharray: 6 4; }
 .bynk-diagram .bynk-dedge-label-bg { fill: var(--vscode-editor-background); }
+/* #266: drift is a tint on the Worker's box plus its glyph and words; the plan's
+   action is the border (dashed = new). A refusal outlines the Worker in the error
+   colour and says "refused". Orphans are faded dashed ghosts with no edge. */
+.bynk-diagram .bynk-ddrift--in-sync > .bynk-dnode-box { fill: color-mix(in srgb, var(--vscode-testing-iconPassed, #73c991) 12%, var(--vscode-editor-background)); }
+.bynk-diagram .bynk-ddrift--compatible > .bynk-dnode-box,
+.bynk-diagram .bynk-ddrift--added > .bynk-dnode-box { fill: color-mix(in srgb, var(--vscode-editorInfo-foreground, #3794ff) 14%, var(--vscode-editor-background)); }
+.bynk-diagram .bynk-ddrift--changed > .bynk-dnode-box,
+.bynk-diagram .bynk-ddrift--removed > .bynk-dnode-box { fill: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 16%, var(--vscode-editor-background)); }
+.bynk-diagram .bynk-ddrift--breaking > .bynk-dnode-box { fill: color-mix(in srgb, var(--vscode-editorError-foreground, #f14c4c) 16%, var(--vscode-editor-background)); }
+.bynk-diagram .bynk-ddrift--not-deployed > .bynk-dnode-box,
+.bynk-diagram .bynk-ddrift--unknown > .bynk-dnode-box { fill: var(--vscode-editor-inactiveSelectionBackground); }
+.bynk-diagram .bynk-dnode--refused > .bynk-dnode-box { stroke: var(--vscode-editorError-foreground, #f14c4c); stroke-width: 3; }
+.bynk-diagram .bynk-drefused-text { fill: var(--vscode-editorError-foreground, #f14c4c); font-weight: 600; }
+.bynk-diagram .bynk-dnode--skeleton > .bynk-dnode-box { stroke-dasharray: 2 3; }
+.bynk-diagram .bynk-dghost { opacity: 0.6; }
+.bynk-diagram .bynk-dghost-box { fill: none; stroke: var(--vscode-editor-foreground); stroke-dasharray: 6 3; }
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--in-sync > .bynk-dnode-box,
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--compatible > .bynk-dnode-box,
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--added > .bynk-dnode-box,
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--changed > .bynk-dnode-box,
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--removed > .bynk-dnode-box,
+body.vscode-high-contrast .bynk-diagram .bynk-ddrift--breaking > .bynk-dnode-box { fill: var(--vscode-editor-background); }
 
 `;
 

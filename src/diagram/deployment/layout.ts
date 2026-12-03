@@ -11,7 +11,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 
 import { FONT_SIZE, type TextMeasurer } from "../measure";
-import type { DeployChip, DeployDiagram, DeployEdgeIR, DeployNode, DeployTriggerItem } from "./ir";
+import type { DeployChip, DeployDiagram, DeployEdgeIR, DeployGhost, DeployNode, DeployTriggerItem } from "./ir";
 import { triggerWord } from "./ir";
 
 export interface Box {
@@ -51,11 +51,19 @@ export interface PlacedEdge {
   label: (Box & { text: string }) | null;
 }
 
+/** A ledger entry the manifest no longer declares, in a column beside the
+ *  drawing. It has no edge and is never placed among the Workers. */
+export interface PlacedGhost {
+  ghost: DeployGhost;
+  box: Box;
+}
+
 export interface DeployScene {
   width: number;
   height: number;
   workers: PlacedWorker[];
   edges: PlacedEdge[];
+  ghosts: PlacedGhost[];
 }
 
 const M = { margin: 16, padX: 12, padY: 10, line: 16, rowH: 20, rowGap: 4, minW: 180, badge: 10, section: 14, labelPad: 6 };
@@ -66,9 +74,19 @@ export function stereotypeOf(n: DeployNode): string {
   return n.group ? `«worker group» ${n.group}` : "«worker»";
 }
 
+/** What each ghost says it is. */
+export const GHOST_CAPTION = "in the ledger, not in the manifest";
+
 export function actionTextOf(n: DeployNode): string {
+  if (n.skeleton) return "not planned yet";
   return n.action === "deploy" ? "+ deploy (first time)" : n.action === "redeploy" ? "redeploy" : n.action;
 }
+
+/** The text Worker boxes outlined for a refusal carry, so the outline is not colour alone. */
+export const REFUSED_TEXT = "✗ refused";
+
+/** Lines above the rows: stereotype, name, action, then the drift, then a refusal. */
+const headerLines = (n: DeployNode): number => 3 + (n.drift ? 1 : 0) + (n.refused ? 1 : 0);
 
 interface Sized {
   w: number;
@@ -86,12 +104,14 @@ export function workerSize(n: DeployNode, measure: TextMeasurer): Sized {
     measure.width(stereotypeOf(n), "small"),
     measure.width(n.id, "name") + (n.order !== undefined ? 2 * M.badge + 8 : 0),
     measure.width(actionTextOf(n), "small"),
+    ...(n.drift ? [measure.width(n.drift.text, "small")] : []),
+    ...(n.refused ? [measure.width(REFUSED_TEXT, "small")] : []),
     ...n.contexts.map((c) => measure.width(c.name, "label") + 16),
     ...n.chips.map((c) => measure.width(rowText(c), "small") + 16),
     ...n.triggers.map((t) => measure.width(triggerText(t), "small") + 16),
     ...(n.secretsIncomplete ? [measure.width(SECRETS_NOTE, "small")] : []),
   ];
-  let h = M.padY + 3 * M.line;
+  let h = M.padY + headerLines(n) * M.line;
   const section = (count: number): void => {
     if (count > 0) h += M.section + count * (M.rowH + M.rowGap);
   };
@@ -106,7 +126,7 @@ export function workerSize(n: DeployNode, measure: TextMeasurer): Sized {
 function arrange(n: DeployNode, box: Box): PlacedWorker {
   const x = box.x + M.padX;
   const w = box.w - 2 * M.padX;
-  let y = box.y + M.padY + 3 * M.line;
+  let y = box.y + M.padY + headerLines(n) * M.line;
   const headings: PlacedWorker["headings"] = [];
   const rows = <T extends { id: string }>(items: T[], title: string, text: (i: T) => string): PlacedRow<T>[] => {
     if (items.length === 0) return [];
@@ -134,6 +154,23 @@ function arrange(n: DeployNode, box: Box): PlacedWorker {
   if (n.order !== undefined) placed.badge = { x: box.x + box.w - M.padX - M.badge, y: box.y + M.padY + M.line + 4 };
   if (n.secretsIncomplete) placed.note = { text: SECRETS_NOTE, x, y: y + 10 };
   return placed;
+}
+
+const GHOST_GAP = 48;
+
+/** Stack the ghosts in a column to the right of the drawing, outside ELK: they
+ *  have no edges, so nothing places them among the Workers. `left` is the
+ *  drawing's width (0 when there is no Worker, so the column starts at the margin). */
+export function placeGhosts(ghosts: readonly DeployGhost[], left: number, measure: TextMeasurer): PlacedGhost[] {
+  if (ghosts.length === 0) return [];
+  const x = left > 0 ? left + GHOST_GAP : M.margin;
+  const w = Math.ceil(Math.max(measure.width(GHOST_CAPTION, "small"), ...ghosts.map((g) => measure.width(g.text, "label")))) + 2 * M.padX;
+  let y = M.margin;
+  return ghosts.map((ghost) => {
+    const box = { x, y, w, h: 2 * M.line + M.padY };
+    y += box.h + M.rowGap * 3;
+    return { ghost, box };
+  });
 }
 
 const ROOT_OPTIONS: Record<string, string> = {
@@ -205,5 +242,8 @@ export async function layoutDeployment(diagram: DeployDiagram, measure: TextMeas
   const eorder = new Map(diagram.edges.map((e, i) => [e.id, i] as const));
   placed.sort((a, b) => (eorder.get(a.edge.id) ?? 0) - (eorder.get(b.edge.id) ?? 0));
 
-  return { width: Math.ceil(out.width ?? 0), height: Math.ceil(out.height ?? 0), workers, edges: placed };
+  const ghosts = placeGhosts(diagram.ghosts, Math.ceil(out.width ?? 0), measure);
+  const right = Math.max(Math.ceil(out.width ?? 0), ...ghosts.map((g) => g.box.x + g.box.w + M.margin));
+  const bottom = Math.max(Math.ceil(out.height ?? 0), ...ghosts.map((g) => g.box.y + g.box.h + M.margin));
+  return { width: right, height: bottom, workers, edges: placed, ghosts };
 }

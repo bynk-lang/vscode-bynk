@@ -9,7 +9,7 @@
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
 import { kindWord } from "./ir";
-import type { DeployScene, PlacedEdge, PlacedWorker } from "./layout";
+import { GHOST_CAPTION, REFUSED_TEXT, type DeployScene, type PlacedEdge, type PlacedGhost, type PlacedWorker } from "./layout";
 
 export interface DeployDrawOptions {
   title: string;
@@ -41,6 +41,7 @@ export function drawDeployment(scene: DeployScene, opts: DeployDrawOptions): Dra
   const nodesG = svg("g", { class: "bynk-dnodes" }, body);
   const names = new Map(scene.workers.map((w) => [w.node.id, w.node.id] as const));
   for (const w of scene.workers) drawWorker(w, nodesG);
+  for (const g of scene.ghosts) drawGhost(g, nodesG);
   for (const e of scene.edges) drawEdge(e, names, edgesG);
   return { head, body, width: scene.width, headHeight: 0, bodyHeight: scene.height };
 }
@@ -48,8 +49,10 @@ export function drawDeployment(scene: DeployScene, opts: DeployDrawOptions): Dra
 export function describeWorker(w: PlacedWorker): string {
   const n = w.node;
   const order = n.order !== undefined ? `, uploaded ${ordinal(n.order)}` : "";
+  const drift = n.drift ? `, ${n.drift.text}` : "";
+  const refused = n.refused ? ", refused by the plan" : "";
   const group = n.group ? `, Worker group ${n.group}` : "";
-  return `Worker ${n.id}${group}, ${w.actionText}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
+  return `Worker ${n.id}${group}, ${w.actionText}${drift}${refused}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
 }
 
 const ordinal = (n: number): string => `no. ${n}`;
@@ -60,7 +63,13 @@ function drawWorker(w: PlacedWorker, parent: Element): void {
   const g = svg(
     "g",
     {
-      class: `bynk-dnode bynk-dnode--${n.action === "deploy" ? "new" : "existing"}`,
+      class: [
+        "bynk-dnode",
+        `bynk-dnode--${n.action === "deploy" || n.skeleton ? "new" : "existing"}`,
+        ...(n.drift ? [`bynk-ddrift--${n.drift.state}`] : []),
+        ...(n.refused ? ["bynk-dnode--refused"] : []),
+        ...(n.skeleton ? ["bynk-dnode--skeleton"] : []),
+      ].join(" "),
       "data-bynk-ref": n.id,
       role: "group",
       "aria-label": describeWorker(w),
@@ -72,6 +81,13 @@ function drawWorker(w: PlacedWorker, parent: Element): void {
   svgText(w.stereotype, { class: "bynk-stereotype", x: px(tx), y: px(y + 22) }, g);
   svgText(n.id, { class: "bynk-name", x: px(tx), y: px(y + 38) }, g);
   svgText(w.actionText, { class: "bynk-stereotype bynk-daction", x: px(tx), y: px(y + 54) }, g);
+  // The drift and a refusal are text beside the tint and outline: never colour alone.
+  let line = y + 70;
+  if (n.drift) {
+    svgText(n.drift.text, { class: `bynk-stereotype bynk-ddrift-text bynk-ddrift-text--${n.drift.state}`, x: px(tx), y: px(line) }, g);
+    line += 16;
+  }
+  if (n.refused) svgText(REFUSED_TEXT, { class: "bynk-stereotype bynk-drefused-text", x: px(tx), y: px(line) }, g);
   if (w.badge) {
     const b = svg("g", { class: "bynk-dbadge", "aria-label": `upload order ${n.order}` }, g);
     svg("circle", { class: "bynk-dbadge-dot", cx: px(w.badge.x), cy: px(w.badge.y), r: 10 }, b);
@@ -116,4 +132,14 @@ function drawEdge(e: PlacedEdge, names: ReadonlyMap<string, string>, parent: Ele
     svgText(e.label.text, { class: "bynk-detail", x: px(e.label.x + e.label.w / 2), y: px(e.label.y + e.label.h - 6), "text-anchor": "middle" }, g);
   }
   svgTitle(what, g);
+}
+
+function drawGhost(p: PlacedGhost, parent: Element): void {
+  const { x, y, w, h } = p.box;
+  const what = `${p.ghost.text}, ${GHOST_CAPTION}`;
+  const g = svg("g", { class: "bynk-dghost", "data-bynk-ref": p.ghost.id, role: "img", "aria-label": what }, parent);
+  svg("rect", { class: "bynk-dghost-box", x: px(x), y: px(y), width: px(w), height: px(h), rx: 4 }, g);
+  svgText(GHOST_CAPTION, { class: "bynk-stereotype bynk-dghost-caption", x: px(x + 12), y: px(y + 18) }, g);
+  svgText(p.ghost.text, { class: "bynk-name bynk-dghost-text", x: px(x + 12), y: px(y + 34) }, g);
+  svgTitle(p.ghost.detail ? `${what}: ${p.ghost.detail}` : what, g);
 }

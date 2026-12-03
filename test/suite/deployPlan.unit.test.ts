@@ -375,6 +375,7 @@ describe("plan entries' subject (#276)", () => {
     const [e] = parsePlanEntries(JSON.parse('[{"code":"c","message":"m","__proto__":"x"}]'));
     assert.strictEqual(({} as Record<string, unknown>).x, undefined);
     assert.strictEqual(Object.getPrototypeOf(e.subject), Object.prototype);
+    assert.strictEqual(Object.getOwnPropertyDescriptor(e.subject, "__proto__")?.value, "x", "kept as an own property, not dropped");
   });
 
   it("leaves entryLine, and so every message shown, unchanged", () => {
