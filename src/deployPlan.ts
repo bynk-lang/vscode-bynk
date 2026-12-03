@@ -10,6 +10,7 @@
 // argument list is built, so those three rules are enforced, and tested, here.
 
 import { escapeHtml } from "./cliCore";
+import { type BundleSize, parseBundleSize, type WorkerSize } from "./workerSizeCore";
 
 export interface PlanKv {
   binding: string;
@@ -49,6 +50,12 @@ export interface ContextPlan {
   secretsComplete: boolean;
   bindsTo: string[];
   foreignServices: PlanForeignService[];
+  /** The contexts the Worker holds (bynk v0.884.8 and later). */
+  contexts?: string[];
+  /** The bundle `bynk` measured for the Worker (bynk v0.884.8 and later, #226);
+   *  absent when the toolchain does not report it, `wrangler` could not bundle
+   *  the Worker, or what it sent was malformed. */
+  size?: BundleSize;
 }
 export interface PlanOrphans {
   kv: { worker: string; binding?: string }[];
@@ -91,7 +98,10 @@ export function parseDeployPlan(text: string): DeployPlan {
     },
     contexts: o.contexts.map((c): ContextPlan => {
       const r = rec(c);
+      const size = parseBundleSize(r.size);
       return {
+        ...(Array.isArray(r.contexts) ? { contexts: r.contexts.filter((x): x is string => typeof x === "string") } : {}),
+        ...(size ? { size } : {}),
         worker: str(r.worker),
         action: str(r.action, "deploy"),
         kv: arr(r.kv).map((k) => {
@@ -119,6 +129,17 @@ export function parseDeployPlan(text: string): DeployPlan {
       };
     }),
   };
+}
+
+/** The Workers of a plan that came with a size, and the names of those that did not. */
+export function planSizes(plan: DeployPlan): { measured: WorkerSize[]; unmeasured: string[] } {
+  const measured: WorkerSize[] = [];
+  const unmeasured: string[] = [];
+  for (const c of plan.contexts) {
+    if (c.size) measured.push({ worker: c.worker, contexts: c.contexts ?? [], ...c.size });
+    else unmeasured.push(c.worker);
+  }
+  return { measured, unmeasured };
 }
 
 /** What a deploy targets. */

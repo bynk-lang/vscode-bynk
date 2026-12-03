@@ -799,6 +799,11 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.measureWorkerSizes",
+        "title": "Measure Worker Sizes",
+        "category": "Bynk"
+      },
+      {
         "command": "bynk.tailLogs",
         "title": "Tail Deployed Logs…",
         "category": "Bynk"
@@ -1256,6 +1261,10 @@
         },
         {
           "command": "bynk.checkDeployReadiness",
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+        },
+        {
+          "command": "bynk.measureWorkerSizes",
           "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
         },
         {
@@ -2015,7 +2024,7 @@
             "Cloudflare Workers Paid: the higher limits."
           ],
           "default": "free",
-          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram and the payload-size hints. The default is the free plan's lower limits."
+          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram, the payload-size hints and each Worker's bundle size against the Worker-size limit (the status bar, the Environments view and deploy readiness). The default is the free plan's lower limits."
         },
         "bynk.platform.limitHints": {
           "type": "boolean",

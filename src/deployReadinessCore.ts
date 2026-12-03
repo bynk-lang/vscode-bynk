@@ -11,14 +11,17 @@
 //   - secrets, orphans and a context moving Worker script: the plan, `bynk deploy
 //     --dry-run --format json` (`--plan` is its alias), and its refusal;
 //   - tests: the Test Explorer's last run of the project;
-//   - Worker size: not available with this `bynk` (bynk-lang/bynk#3792).
+//   - Worker size against Cloudflare's limit: the sizes in that same plan (`bynk`
+//     v0.884.8 and later, bynk-lang/bynk#3792); without them the check is
+//     *unavailable*, never passed (#226).
 //
 // A secret's *value* is never read here or anywhere in the readiness path: only
 // the plan's names and its `secrets_complete` flag.
 //
 // What a failure means: `fail` is only ever a refusal `bynk` itself would make
 // (the plan cannot be had, the schema lock refuses a change, a context would
-// move Worker script). The extension's own Deploy is blocked on those. A `warn`
+// move Worker script, a Worker over Cloudflare's size limit, which the upload
+// refuses). The extension's own Deploy is blocked on those. A `warn`
 // is a risk the user may accept with an explicit "Deploy anyway".
 //
 // v0.639.1 reports the "context moving Worker script" refusal
@@ -29,7 +32,9 @@
 
 import { groupHolding, sameContext, type WorkerGroup } from "./contextNames";
 import { migrationWarnings, migrationWarningText, parseDeployLock } from "./environmentsCore";
-import { type DeployPlan, type DeployTarget, type PlanOutcome } from "./deployPlan";
+import { type DeployPlan, type DeployTarget, type PlanOutcome, planSizes } from "./deployPlan";
+import { DEFAULT_PLAN, type Plan } from "./platformLimitsCore";
+import { sizeVerdict } from "./workerSizeCore";
 import { escapeHtml } from "./cliCore";
 import { type ClassStatus, contextOf } from "./migrationsCore";
 import type { CdModel } from "./webview/contractDiffTypes";
@@ -95,6 +100,8 @@ export interface ReadinessInput {
   lock: string | undefined;
   groups: readonly WorkerGroup[];
   tests: TestsInput;
+  /** The account's Workers plan (`bynk.platform.plan`), which chooses the size limit. */
+  platform?: Plan;
 }
 
 const worst = (checks: ReadinessCheck[]): Verdict =>
@@ -452,24 +459,26 @@ function testsCheck(t: TestsInput): ReadinessCheck {
   return { id: "tests", title, status: "pass", summary: `the last run passed: ${counts}`, details: [] };
 }
 
-/** Worker size against the platform limit needs what bynk-lang/bynk#3792 adds
- *  (the build reporting each Worker's size). Until `bynk` has it, the row says
- *  so: it is never shown as passed. */
-function workerSizeCheck(): ReadinessCheck {
-  return {
-    id: "workerSize",
-    title: "Worker size against the limit",
-    status: "unavailable",
-    summary: "not available with this bynk (needs bynk-lang/bynk#3792)",
-    details: [],
-  };
+/** Worker size against the platform limit (#226), from the sizes in the plan.
+ *  Fail closed: over the limit fails, and no size (an older `bynk`, no `wrangler`,
+ *  no plan at all) is "not checked", never passed. */
+function workerSizeCheck(input: ReadinessInput): ReadinessCheck {
+  const title = "Worker size against the limit";
+  const plan = input.plan;
+  if (plan.kind !== "plan") {
+    const why = plan.kind === "unavailable" ? plan.reason : plan.kind === "cancelled" ? "the dry run was cancelled" : "the dry run failed";
+    return { id: "workerSize", title, status: "unavailable", summary: `not checked: ${why}`, details: [] };
+  }
+  const { measured, unmeasured } = planSizes(plan.plan);
+  const v = sizeVerdict(measured, unmeasured, input.platform ?? DEFAULT_PLAN);
+  return { id: "workerSize", title, ...v, ...(v.status === "fail" ? { fix: { target: "environments" as const, label: "Show Environments" } } : {}) };
 }
 
 /** Evaluate every check for one environment. Pure: the same input, the same report. */
 export function evaluateReadiness(input: ReadinessInput): ReadinessReport {
   const [contracts, schema] = contractChecks(input);
   const [plan, secrets, orphans, workerMove] = planChecks(input);
-  const checks = [contracts, schema, migrationsCheck(input), secrets, orphans, workerMove, plan, testsCheck(input.tests), workerSizeCheck()];
+  const checks = [contracts, schema, migrationsCheck(input), secrets, orphans, workerMove, plan, testsCheck(input.tests), workerSizeCheck(input)];
   return {
     environment: input.environment,
     scope: {

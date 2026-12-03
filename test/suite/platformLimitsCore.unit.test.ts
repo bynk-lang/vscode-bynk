@@ -19,7 +19,7 @@ import {
 import type { WcBody, WcEnvelope, WcInst, WcModel, WcRef, WcType } from "../../src/webview/wireContractTypes";
 
 describe("platform limits table (#225)", () => {
-  const ids: LimitId[] = ["subrequests", "cpuTime", "kvValue", "queueMessage", "durableObjectValue", "requestBody", "responseBody"];
+  const ids: LimitId[] = ["subrequests", "cpuTime", "kvValue", "queueMessage", "durableObjectValue", "requestBody", "responseBody", "workerSize"];
 
   it("has every limit the issue names, once, each with a Cloudflare documentation URL", () => {
     assert.deepStrictEqual(PLATFORM_LIMITS.map((l) => l.id).sort(), [...ids].sort());

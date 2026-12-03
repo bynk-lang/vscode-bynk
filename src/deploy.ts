@@ -37,6 +37,7 @@ import {
   validEnvironmentName,
 } from "./deployPlan";
 import { DeployReadiness, runPlanReadOnly } from "./deployReadiness";
+import { recordPlanSizes } from "./workerSizes";
 import { reportBynkNotFound } from "./doctor";
 import { bynkPath } from "./tasks";
 import { type ReadinessReport, verdictLine } from "./deployReadinessCore";
@@ -200,6 +201,7 @@ class DeployView implements vscode.Disposable {
       return;
     }
     const outcome = prefetched ?? planOutcome(result as BynkResult, cancelled);
+    if (!prefetched) recordPlanSizes(next.root, next.target.environment, outcome); // #226
     this.state = settledState(this.state, next, outcome);
     if (outcome.kind === "cancelled") return; // the user pressed Cancel
     if (outcome.kind === "failed") {

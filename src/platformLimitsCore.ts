@@ -27,7 +27,8 @@ export type LimitId =
   | "queueMessage"
   | "durableObjectValue"
   | "requestBody"
-  | "responseBody";
+  | "responseBody"
+  | "workerSize";
 
 export interface PlatformLimit {
   id: LimitId;
@@ -108,6 +109,15 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
     paid: null,
     source: "https://developers.cloudflare.com/workers/platform/limits/#response-limits",
     note: "No fixed limit is documented for a response; a body that is buffered is held in the Worker's memory.",
+  },
+  {
+    id: "workerSize",
+    label: "Worker size (compressed)",
+    unit: "bytes",
+    free: 3 * MB,
+    paid: 10 * MB,
+    source: "https://developers.cloudflare.com/workers/platform/limits/#worker-size",
+    note: "The size of the Worker after compression (gzip), including its Wasm and data modules. Free is 3 MB, Paid 10 MB.",
   },
 ];
 
