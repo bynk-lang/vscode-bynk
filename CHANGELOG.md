@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- The test explorer shows the value a failed `expect … is` tested, in full, from the case's `actual`: in the failure message and as its actual output (#243). A toolchain that predates the field behaves as before.
+
 ## [0.884.8] - 2026-12-03
 
 Built against `bynk` v0.884.8. Typed HTML highlighting, platform-limit hints, Revert for a deployment, and notebooks that follow the toolchain's newer `bynk eval`.
