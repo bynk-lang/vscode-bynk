@@ -35,7 +35,7 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
-import { chooseEnvironment, environmentChoices, revealTable } from "./deploymentRevealCore";
+import { chooseEnvironment, environmentChoices, pageMayAct, revealTable } from "./deploymentRevealCore";
 import { requestArchitectureModel } from "./architectureMap";
 import { diagramMessages } from "./diagramHost";
 import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
@@ -269,6 +269,8 @@ export function registerDeploymentDiagram(
       }
       case "selectEnvironment":
         return selectEnvironment(action.name);
+      case "pickEnvironment":
+        return pickAnother();
       case "refresh":
         return refresh();
     }
@@ -417,13 +419,27 @@ export function registerDeploymentDiagram(
 
   /** The page picked another environment: a name it was offered (`pageAction` checked
    *  it against the list the host sent), planned on the same terms as Refresh. */
-  const selectEnvironment = async (name: string): Promise<void> => {
+  const mayAct = (): boolean => {
     if (!vscode.workspace.isTrusted) {
       void vscode.window.showInformationMessage(TRUST_MESSAGE);
-      return;
+      return false;
     }
-    if (!target || gate.busy || !validEnvironmentName(name) || !allowLocalWork(target.root)) return;
+    return pageMayAct({ trusted: true, hasTarget: target !== undefined, local: target !== undefined && allowLocalWork(target.root) });
+  };
+
+  const selectEnvironment = async (name: string): Promise<void> => {
+    if (!mayAct() || !target || gate.busy || !validEnvironmentName(name)) return;
     await plan(target.root, name);
+  };
+
+  /** "Other…": the host's own picker (so `validEnvironmentName` applies), for an
+   *  environment the ledger does not record yet. The page names nothing. */
+  const pickAnother = async (): Promise<void> => {
+    if (!mayAct() || !target || gate.busy) return;
+    const root = target.root;
+    const name = await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
+    if (name === undefined || !validEnvironmentName(name) || !panel || !vscode.workspace.isTrusted || gate.busy) return;
+    await plan(root, name);
   };
 
   const refresh = async (): Promise<void> => {

@@ -9,7 +9,7 @@ import * as path from "path";
 import { parseDeployPlan } from "../../src/deployPlan";
 import { buildDeploymentModel, type DeploymentModel } from "../../src/deploymentCore";
 import { knownFrom, pageAction, type DeploymentPayload, type KnownToPage } from "../../src/deploymentDiagramCore";
-import { bindingId, chooseEnvironment, contextId, environmentChoices, revealTable, triggerId } from "../../src/deploymentRevealCore";
+import { bindingId, chooseEnvironment, contextId, environmentChoices, pageMayAct, revealTable, triggerId } from "../../src/deploymentRevealCore";
 import { deploymentMermaid, mermaidText } from "../../src/diagram/deployment/mermaid";
 import { toDiagram } from "../../src/diagram/deployment/ir";
 import { drawDeployment } from "../../src/diagram/deployment/draw";
@@ -83,6 +83,19 @@ describe("pageAction: the messages slice 4 adds (#267)", () => {
     ]) {
       assert.strictEqual(pageAction(m), undefined, JSON.stringify(m));
     }
+  });
+
+  it("pickEnvironment takes no payload: any field on it is ignored, and the host does the asking", () => {
+    assert.deepStrictEqual(pageAction({ type: "pickEnvironment" }), { kind: "pickEnvironment" });
+    assert.deepStrictEqual(pageAction({ type: "pickEnvironment", name: "--yes", environment: "prod", uri: "file:///etc/passwd" }), { kind: "pickEnvironment" });
+    assert.strictEqual(pageAction({ type: "PickEnvironment" }), undefined);
+  });
+
+  it("the host acts on a request that runs something only when trusted, with a target, on a local folder", () => {
+    assert.strictEqual(pageMayAct({ trusted: true, hasTarget: true, local: true }), true);
+    assert.strictEqual(pageMayAct({ trusted: false, hasTarget: true, local: true }), false, "untrusted");
+    assert.strictEqual(pageMayAct({ trusted: true, hasTarget: false, local: true }), false, "no target");
+    assert.strictEqual(pageMayAct({ trusted: true, hasTarget: true, local: false }), false, "a virtual folder");
   });
 
   it("still drops what is not for this page: highlight, openComponent, action", () => {
@@ -187,9 +200,10 @@ describe("the remembered environment (#267)", () => {
     assert.deepStrictEqual(chooseEnvironment(undefined, listed), { kind: "pick" });
   });
 
-  it("a stored name no longer listed, or not a name at all, falls back to default", () => {
+  it("a valid stored name that is no longer listed asks; only a stored non-name falls back to default", () => {
     const listed = environmentChoices(["staging"]);
-    for (const stored of ["gone", "--yes", "", " x", 5, null, {}, ["staging"]]) {
+    for (const stored of ["gone", "qa"]) assert.deepStrictEqual(chooseEnvironment(stored, listed), { kind: "pick" }, stored);
+    for (const stored of ["--yes", "", " x", 5, null, {}, ["staging"]]) {
       assert.deepStrictEqual(chooseEnvironment(stored, listed), { kind: "use", name: "default" }, JSON.stringify(stored));
     }
   });
@@ -369,6 +383,22 @@ describe("the page: click, keyboard, secrets, environment (#267)", () => {
       page.root.querySelector(".bynk-dchip")!.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true }));
       assert.strictEqual(reveals().length, before, "an inert chip posts nothing");
       for (const m of reveals()) assert.deepStrictEqual(Object.keys(m as object).sort(), ["id", "type"]);
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("Other… posts a payload-free pickEnvironment and keeps the shown environment selected", async () => {
+    const page = await open(payload());
+    try {
+      const select = page.root.querySelector<HTMLSelectElement>("#bynk-deploy-environment")!;
+      const other = Array.from(select.options).find((o) => o.text === "Other…")!;
+      assert.ok(other, "an Other… entry");
+      select.value = other.value;
+      select.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+      assert.deepStrictEqual(page.posted.filter((m) => (m as { type: string }).type === "pickEnvironment"), [{ type: "pickEnvironment" }]);
+      assert.strictEqual(page.posted.filter((m) => (m as { type: string }).type === "selectEnvironment").length, 0);
+      assert.strictEqual(select.value, "staging");
     } finally {
       page.dispose();
     }

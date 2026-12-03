@@ -51,11 +51,19 @@ export function environmentChoices(recorded: readonly string[], current?: string
   return names.filter(validEnvironmentName);
 }
 
-/** Which environment the command opens on when none is given. A stored name that
- *  is still listed is used; none stored means ask; a stored name that is no
- *  longer valid or listed falls back to `default`, which plans only that. */
+/** Which environment the command opens on when none is given. Nothing stored means
+ *  ask. A stored name that is valid and still listed is used. A stored name that is
+ *  valid but no longer listed (a new environment, or one since removed) asks, so a
+ *  user can still reach an environment the ledger does not record yet. Only a stored
+ *  value that is not a valid name at all falls back to `default`. */
 export function chooseEnvironment(stored: unknown, listed: readonly string[]): { kind: "use"; name: string } | { kind: "pick" } {
   if (stored === undefined) return { kind: "pick" };
-  if (typeof stored === "string" && validEnvironmentName(stored) && listed.includes(stored)) return { kind: "use", name: stored };
-  return { kind: "use", name: "default" };
+  if (typeof stored !== "string" || !validEnvironmentName(stored)) return { kind: "use", name: "default" };
+  return listed.includes(stored) ? { kind: "use", name: stored } : { kind: "pick" };
+}
+
+/** Whether the host may act on a page's request that runs something: only in a
+ *  trusted workspace, for a project the host holds, that is a local folder. */
+export function pageMayAct(state: { trusted: boolean; hasTarget: boolean; local: boolean }): boolean {
+  return state.trusted && state.hasTarget && state.local;
 }

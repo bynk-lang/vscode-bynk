@@ -82,6 +82,10 @@ function refreshButton(label: string, id: string): HTMLButtonElement {
   return b;
 }
 
+/** The dropdown's "Other…" entry. Not an environment name: `validEnvironmentName` refuses a
+ *  leading `\u0000`, and the page never posts it as one. */
+const OTHER = "\u0000other";
+
 /** The environment dropdown, when the host listed environments; else the name alone.
  *  A pick posts the name only: the host checks it against its own list. */
 function environmentControl(payload: DeploymentPayload, planning: boolean): HTMLElement {
@@ -101,8 +105,17 @@ function environmentControl(payload: DeploymentPayload, planning: boolean): HTML
     o.selected = n === payload.environment;
     select.append(o);
   }
+  // "Other…" asks the host to open its own picker; the page names no environment.
+  const other = el("option", "Other…");
+  other.value = OTHER;
+  select.append(other);
   select.addEventListener("change", () => {
-    if (select.value !== payload.environment) vscodeApi.postMessage({ type: "selectEnvironment", name: select.value });
+    if (select.value === OTHER) {
+      select.value = payload.environment;
+      vscodeApi.postMessage({ type: "pickEnvironment" });
+    } else if (select.value !== payload.environment) {
+      vscodeApi.postMessage({ type: "selectEnvironment", name: select.value });
+    }
   });
   wrap.append(select);
   return wrap;

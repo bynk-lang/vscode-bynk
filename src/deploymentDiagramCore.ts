@@ -211,6 +211,8 @@ export type PageAction =
   | { kind: "pageError"; text: string }
   | { kind: "selectEnvironment"; name: string }
   | { kind: "reveal"; id: string }
+  /** "Other…": the host asks with its own picker; the page names nothing. */
+  | { kind: "pickEnvironment" }
   /** `copyText` or `saveFile`, already checked by the shared guards; the host
    *  hands it to the shared handlers (the clipboard, the Save dialog). */
   | { kind: "shared" };
@@ -232,7 +234,8 @@ const MAX_ID = 256;
 /** The one place that says what the page may ask for: `refresh` (no payload; any
  *  field is ignored), `error` (logged, truncated, never acted on), `copyText` and
  *  `saveFile` (the shared guards; a save goes through the Save dialog, so the page
- *  names no path), `selectEnvironment` (a valid name the host listed) and `reveal`
+ *  names no path), `selectEnvironment` (a valid name the host listed), `pickEnvironment` (no payload; any
+ *  field is ignored) and `reveal`
  *  (an element id the host can open; a `uri` or `range` on it is ignored). Anything
  *  else, and either of the last two without `known`, is dropped. */
 export function pageAction(message: unknown, known?: KnownToPage): PageAction | undefined {
@@ -244,6 +247,7 @@ export function pageAction(message: unknown, known?: KnownToPage): PageAction | 
   }
   if (m.type === "copyText") return isCopyText(message) ? { kind: "shared" } : undefined;
   if (m.type === "saveFile") return isSaveFile(message) ? { kind: "shared" } : undefined;
+  if (m.type === "pickEnvironment") return { kind: "pickEnvironment" };
   if (m.type === "selectEnvironment") {
     if (!known || typeof m.name !== "string" || m.name.length > MAX_ID) return undefined;
     if (!validEnvironmentName(m.name) || !known.environments.includes(m.name)) return undefined;
