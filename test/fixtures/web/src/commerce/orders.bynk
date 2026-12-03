@@ -3,7 +3,7 @@ context commerce.orders
 consumes commerce.payment
 
 service placeOrder {
-  on call(total: Int) -> Effect[Result[Int, Int]] {
+  on call(total: Int) -> Effect[Result[Int, Int]] by Caller {
     let _ <- commerce.payment.authorise(total)
     Ok(total)
   }
@@ -12,7 +12,7 @@ service placeOrder {
 // A deliberate type error, so the web smoke test can wait for this file's
 // analysis to land before it checks which diagnostics were reported.
 service broken {
-  on call() -> Effect[Int] {
+  on call() -> Effect[Int] by Caller {
     "not an int"
   }
 }

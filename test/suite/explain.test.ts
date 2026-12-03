@@ -69,7 +69,7 @@ describe("Bynk explain (#2098)", () => {
     assert.ok(shown, "the curated code is explained");
     assert.strictEqual(shown.title, CODE);
     assert.ok(shown.markdown.includes("```bynk"), shown.markdown);
-    assert.strictEqual(shown.href, "https://bynk-lang.org/book/reference/types/");
+    assert.strictEqual(shown.href, "https://bynk-lang.org/d/bynk.resolve.unknown_type");
   });
 
   it("reports an uncurated code gracefully, without a panel", async () => {

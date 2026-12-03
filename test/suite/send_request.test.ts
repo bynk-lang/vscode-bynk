@@ -131,7 +131,16 @@ describe("Bynk: Send Request (#67)", () => {
     this.timeout(60_000);
     process.env.BYNK_FAKE_DEV = "http";
     process.env.BYNK_FAKE_DEV_CONTEXT = "shop";
-    const before = await vscode.commands.executeCommand<{ refreshes: number }>("bynk._liveViewState", "bynkSendRequest");
+    // The language server pushes a refresh when an earlier test's analysis lands (later, the heavier the
+    // server): take the baseline once the count has stopped moving, so only the dev server's effect is counted.
+    const state = () => vscode.commands.executeCommand<{ refreshes: number }>("bynk._liveViewState", "bynkSendRequest");
+    let before = await state();
+    for (let quiet = 0, i = 0; quiet < 8 && i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const now = await state();
+      quiet = now.refreshes === before.refreshes ? quiet + 1 : 0;
+      before = now;
+    }
     await vscode.commands.executeCommand("bynk.startDevServer");
     // The panel follows the dev server: its target turns ready.
     const p = (await waitFor(payload, (q) => q?.target.kind === "ready", "the panel to see the dev server", 30_000))!;

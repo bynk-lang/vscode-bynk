@@ -220,6 +220,9 @@ describe("bynk eval arguments and results (#151)", () => {
     assert.strictEqual(err.kind, "value");
     const d = decodeEval('{"value":null,"type":null,"diagnostics":[{"line":2,"col":14,"severity":"error","code":"bynk.types.x","message":"no"},{"file":"src/a.bynk","line":1,"col":1,"severity":"warning","code":"w","message":"hm"}]}', "", 1);
     assert.deepStrictEqual(d.kind === "diagnostics" && d.diagnostics.map((x) => [x.line, x.col, x.severity, x.file]), [[2, 14, "error", undefined], [1, 1, "warning", "src/a.bynk"]]);
+    // A `hint` (a newer compiler's) is information, never an error: it must not fail a cell or set a candidate aside.
+    const hint = decodeEval('{"value":null,"type":null,"diagnostics":[{"line":1,"col":1,"severity":"hint","code":"h","message":"fyi"}]}', "", 1);
+    assert.deepStrictEqual(hint.kind === "diagnostics" && hint.diagnostics.map((x) => x.severity), ["info"]);
     for (const kind of ["runtime", "timeout", "setup"] as const) {
       const e = decodeEval(`{"diagnostics":[],"error":{"kind":"${kind}","message":"why"}}`, "", 1);
       assert.deepStrictEqual(e, { kind: "error", errorKind: kind, message: "why", diagnostics: [] });

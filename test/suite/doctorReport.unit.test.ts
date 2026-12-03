@@ -103,7 +103,7 @@ describe("remedyActions", () => {
   });
 
   it("collects every offered command, which is all the host will run", () => {
-    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4"]);
+    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4.169.1"]);
   });
 });
 
@@ -122,7 +122,7 @@ describe("renderDoctorHtml", () => {
   });
 
   it("puts remedy buttons on rows that are not ok, and only there", () => {
-    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4"'));
+    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4.169.1"'));
     assert.ok(html.includes('data-action="setting" data-setting="bynk.executablePath"'));
     assert.strictEqual((html.match(/data-action="copy"/g) ?? []).length, 2);
     assert.ok(html.includes('data-action="rerun"'));

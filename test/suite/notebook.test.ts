@@ -155,7 +155,7 @@ describe("Bynk notebooks (#151)", () => {
     assert.ok(text(cells[2])[0].startsWith("1500\n: Int"), JSON.stringify(text(cells[2])));
     assert.ok(text(cells[2]).some((t) => /Used the `let`s of cell 2/.test(t)), JSON.stringify(text(cells[2])));
     // A refused construction is a value, shown as Bynk writes it.
-    assert.ok(text(cells[3])[0].startsWith('Err({ field: "Percent"'), JSON.stringify(text(cells[3])));
+    assert.ok(/^Err\(\{\s*field: "Percent"/.test(text(cells[3])[0]), JSON.stringify(text(cells[3])));
     // A cell that does not check gets a diagnostic on its own line, and no value.
     const ds = await waitFor(
       () => vscode.languages.getDiagnostics(cells[4].document.uri),
@@ -169,7 +169,7 @@ describe("Bynk notebooks (#151)", () => {
     // A refined-type cell: one table, every candidate through the real constructor;
     // the candidate that doesn't check is set aside with a diagnostic on its line.
     const table = text(cells[5])[0];
-    assert.ok(table.startsWith("Percent: 2 of 5 accepted"), table);
+    assert.ok(table.startsWith("Percent: 2 of 5 accepted"), `${JSON.stringify(text(cells[5]))}\n${JSON.stringify(vscode.languages.getDiagnostics(cells[5].document.uri).map((d) => [d.range.start.line, d.severity, d.message]))}`);
     assert.match(table, /^50\s+accepted$/m);
     assert.match(table, /^150\s+refused\s+must be in range \[0, 100\]$/m);
     assert.match(table, /^-1\s+refused\s+must be in range \[0, 100\]$/m);

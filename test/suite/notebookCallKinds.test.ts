@@ -27,13 +27,13 @@ service sweeper from cron {
   on schedule("*/5 * * * *") () -> Effect[Result[(), String]] {
     Ok(())
   }
-  on schedule("0 * * * *") (at: Int) -> Effect[Result[(), String]] {
+  on schedule("0 * * * *") () -> Effect[Result[(), String]] {
     Err("bad hour")
   }
 }
 
 service outbox from queue("outbound-email") {
-  on message(message: EmailJob) -> Effect[QueueResult] {
+  on message(message: EmailJob) -> Effect[QueueResult] by Producer {
     Ack
   }
 }
@@ -152,9 +152,9 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     await insert(doc, 2, 'sweeper.schedule("0 * * * *")');
     await insert(doc, 4, "outbox.message");
 
-    // Every kind is listed, grouped; the schedule is the exact expression, and the handler's `at` is given a sample.
+    // Every kind is listed, grouped; the schedule is the exact expression.
     assert.ok(offered[0].includes('sweeper.schedule("*/5 * * * *")') && offered[0].includes('sweeper.schedule("0 * * * *")') && offered[0].includes("outbox.message(…)"), JSON.stringify(offered[0]));
-    assert.strictEqual(doc.cellAt(2).document.getText().includes('let response <- sweeper.schedule("0 * * * *", 1)'), true, doc.cellAt(2).document.getText());
+    assert.strictEqual(doc.cellAt(2).document.getText().includes('let response <- sweeper.schedule("0 * * * *")'), true, doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(2).document.getText().startsWith("// @handler"), doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(4).document.getText().includes('let response <- outbox.message(EmailJob { to: "sample", subject: "sample" })'), doc.cellAt(4).document.getText());
 
@@ -163,11 +163,11 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     const cells = doc.getCells();
     await waitFor(() => [2, 4].every((i) => cells[i].outputs.length > 0), (v): v is true => v === true, "the cells' outputs", 150_000);
 
-    // A schedule's `Result[(), String]` is shown as a value; a `QueueResult` says there is none.
+    // A schedule's `Result[(), String]` is shown as a value; a `QueueResult` is shown as its variant (older servers had no wire shape for it).
     assert.strictEqual(cells[2].executionSummary?.success, true, textOf(cells[2]));
     assert.match(textOf(cells[2]), /Err\("bad hour"\)\s*: Result\[\(\), String\]/);
     assert.strictEqual(cells[4].executionSummary?.success, true, textOf(cells[4]));
-    assert.match(textOf(cells[4]), /The call ran\. Its value, of type `QueueResult`, has no wire shape.*no value to show/);
+    assert.match(textOf(cells[4]), /\{ variant: "Ack" \}\s*: QueueResult/);
 
     const target = await waitFor(
       () => vscode.commands.executeCommand<vscode.Uri | undefined>("bynk.notebook.promoteNotebook", { notebook: doc }),
@@ -179,7 +179,7 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     const text = fs.readFileSync(target.fsPath, "utf8");
     assert.ok(text.includes('case "The hourly sweep" {') && text.includes('case "Sending an email job" {'), text);
     // The offered checks follow each result's type; the queue's Ack was the one ticked.
-    assert.ok(text.includes('let response <- sweeper.schedule("0 * * * *", 1)\n    expect response is Err(_)') || text.includes('let response <- sweeper.schedule("0 * * * *", 1)\n\t\texpect response is Err(_)'), text);
+    assert.ok(text.includes('let response <- sweeper.schedule("0 * * * *")\n    expect response is Err(_)') || text.includes('let response <- sweeper.schedule("0 * * * *")\n\t\texpect response is Err(_)'), text);
     assert.ok(/expect response is Ack/.test(text) && !/Retry/.test(text), text);
 
     const check = spawnSync(bynk, ["check", dir], { encoding: "utf8" });
