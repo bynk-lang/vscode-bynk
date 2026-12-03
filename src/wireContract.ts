@@ -11,6 +11,7 @@
 // the project tree.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
@@ -67,7 +68,7 @@ export function registerWireContract(
   }, hub);
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       "bynk.showWireContract",
       (uriArg?: unknown, positionArg?: unknown) => {
         const target = commandTarget(uriArg, positionArg, true);

@@ -10,6 +10,7 @@
 // `bynk revert --yes` as a child (`revertCore.ts` DECISION C).
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestContractDiff } from "./contractDiff";
@@ -165,9 +166,9 @@ export function registerEnvironments(
     sharedMigrationsStore().onDidChange(() => provider.invalidate()),
     // #226: a new size measurement (a deploy plan's, or Measure Worker Sizes).
     onDidChangeWorkerSizes(() => provider.invalidate()),
-    vscode.commands.registerCommand("bynk.environments.refresh", () => provider.refresh(true)),
+    registerLocalCommand("bynk.environments.refresh", () => provider.refresh(true)),
     // Test seam (not contributed): the tree as the view would show it.
-    vscode.commands.registerCommand("bynk._environmentsSnapshot", async () => {
+    registerLocalCommand("bynk._environmentsSnapshot", async () => {
       provider.refresh(true);
       const plain = (n: EnvTreeNode): unknown => ({
         id: n.id,
@@ -181,20 +182,20 @@ export function registerEnvironments(
     }),
     // Each action hands the existing command a preset; their pickers, plans and
     // confirmations are unchanged.
-    vscode.commands.registerCommand("bynk.environments.showPlan", (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.showPlan", (n?: EnvTreeNode) =>
       vscode.commands.executeCommand("bynk.showDeployPlan", { environment: env(n), context: "" }),
     ),
-    vscode.commands.registerCommand("bynk.environments.checkReadiness", (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.checkReadiness", (n?: EnvTreeNode) =>
       vscode.commands.executeCommand("bynk.checkDeployReadiness", { environment: env(n), context: "" }),
     ),
-    vscode.commands.registerCommand("bynk.environments.deploy", (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.deploy", (n?: EnvTreeNode) =>
       vscode.commands.executeCommand("bynk.deploy", { environment: env(n), context: "" }),
     ),
-    vscode.commands.registerCommand("bynk.environments.tail", (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.tail", (n?: EnvTreeNode) =>
       vscode.commands.executeCommand("bynk.tailLogs", { environment: env(n) }),
     ),
     // #222: an environment reverts every recorded Worker, a Worker its group, a context its own Worker.
-    vscode.commands.registerCommand("bynk.environments.revert", (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.revert", (n?: EnvTreeNode) =>
       vscode.commands.executeCommand(
         "bynk.revert",
         n?.data.kind === "workerGroup"
@@ -204,14 +205,14 @@ export function registerEnvironments(
             : { environment: env(n), context: "" },
       ),
     ),
-    vscode.commands.registerCommand("bynk.environments.sweep", async (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.sweep", async (n?: EnvTreeNode) =>
       vscode.commands.executeCommand("bynk.migrate.sweep", {
         root: provider.root ?? (await findProjectRoot()),
         environment: env(n),
         context: "",
       }),
     ),
-    vscode.commands.registerCommand("bynk.environments.showContractDiff", async (n?: EnvTreeNode) =>
+    registerLocalCommand("bynk.environments.showContractDiff", async (n?: EnvTreeNode) =>
       vscode.commands.executeCommand(
         "bynk.showContractDiff",
         (await provider.projectFile())?.toString(),

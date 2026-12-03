@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, type BynkResult, findProjectRoot, runBynk } from "./cli";
 import {
@@ -209,15 +210,15 @@ export function registerDependencies(context: vscode.ExtensionContext): SearchCa
     lenses,
     { dispose: () => output?.dispose() },
     vscode.languages.registerCodeLensProvider({ pattern: "**/bynk.toml" }, lenses),
-    vscode.commands.registerCommand("bynk.addDependency", (preset?: { package?: string }) =>
+    registerLocalCommand("bynk.addDependency", (preset?: { package?: string }) =>
       addDependency(lenses, preset),
     ),
-    vscode.commands.registerCommand("bynk.fetchDependencies", () => fetchDependencies(lenses)),
-    vscode.commands.registerCommand("bynk.publish", () => publish(lenses)),
-    vscode.commands.registerCommand("bynk.dependencies.upgrade", (uri: string, dep: ManifestDependency, target: string) =>
+    registerLocalCommand("bynk.fetchDependencies", () => fetchDependencies(lenses)),
+    registerLocalCommand("bynk.publish", () => publish(lenses)),
+    registerLocalCommand("bynk.dependencies.upgrade", (uri: string, dep: ManifestDependency, target: string) =>
       upgrade(lenses, uri, dep, target),
     ),
-    vscode.commands.registerCommand("bynk.dependencies.openManifest", async (root: vscode.Uri) => {
+    registerLocalCommand("bynk.dependencies.openManifest", async (root: vscode.Uri) => {
       await vscode.commands.executeCommand("vscode.open", vscode.Uri.joinPath(root, "bynk.toml"));
     }),
   );

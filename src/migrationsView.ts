@@ -12,6 +12,7 @@
 // prints them in the terminal before it asks.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
@@ -139,11 +140,11 @@ export function registerMigrations(context: vscode.ExtensionContext, store: Migr
   context.subscriptions.push(
     store,
     view,
-    vscode.commands.registerCommand("bynk.migrate.refresh", async () => {
+    registerLocalCommand("bynk.migrate.refresh", async () => {
       const roots = await migrationRoots();
       await Promise.all(roots.map((r) => store.refresh(r)));
     }),
-    vscode.commands.registerCommand("bynk.migrate.sweep", (arg?: unknown) => view.startSweep(arg)),
+    registerLocalCommand("bynk.migrate.sweep", (arg?: unknown) => view.startSweep(arg)),
   );
 }
 

@@ -9,6 +9,7 @@
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { NOTEBOOK_TYPE, isUnitName } from "./notebookCore";
 import {
@@ -296,7 +297,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.notebook.promoteCell", async (arg?: unknown) => {
+    registerLocalCommand("bynk.notebook.promoteCell", async (arg?: unknown) => {
       const t = targetCell(arg);
       const cell = t?.nb.cellAt(t.index);
       if (!t || !cell || t.nb.notebookType !== NOTEBOOK_TYPE || cell.kind !== vscode.NotebookCellKind.Code) {
@@ -305,7 +306,7 @@ export function registerNotebookPromote(context: vscode.ExtensionContext, deps: 
       }
       return promote(t.nb, t.index);
     }),
-    vscode.commands.registerCommand("bynk.notebook.promoteNotebook", async (arg?: unknown) => {
+    registerLocalCommand("bynk.notebook.promoteNotebook", async (arg?: unknown) => {
       const nb = (arg as { notebook?: vscode.NotebookDocument } | undefined)?.notebook ?? vscode.window.activeNotebookEditor?.notebook;
       if (!nb || nb.notebookType !== NOTEBOOK_TYPE) {
         void vscode.window.showErrorMessage("Bynk Notebook: open a Bynk notebook to promote.");

@@ -7,6 +7,7 @@
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { applyFixesArgs, applyFixesOutcome, describeOutcome, parseCodes } from "./applyFixesCore";
 import { findProjectRoot, runBynk } from "./cli";
@@ -16,7 +17,7 @@ export const APPLY_FIXES_COMMAND = "bynk.applyFixesAcrossProject";
 
 export function registerApplyFixes(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand(APPLY_FIXES_COMMAND, (codes?: unknown) =>
+    registerLocalCommand(APPLY_FIXES_COMMAND, (codes?: unknown) =>
       applyFixes(Array.isArray(codes) ? codes.filter((c): c is string => typeof c === "string") : undefined),
     ),
   );

@@ -25,6 +25,7 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
+import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 import { getNonce, renderWebviewHtml } from "./webviewHost";
 import { readWorkerGroups } from "./workerGroupsStore";
 import type { DeploymentUpdate } from "./webview/deploymentTypes";
@@ -148,6 +149,8 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
       return;
     }
     if (!target || gate.busy) return;
+    // A mixed workspace: the root must still be a local folder, as at the command.
+    if (!allowLocalWork(target.root)) return;
     await plan(target.root, target.environment);
   };
 
@@ -181,7 +184,7 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
   context.subscriptions.push(
     { dispose: () => panel?.dispose() },
     { dispose: () => output?.dispose() },
-    vscode.commands.registerCommand("bynk.showDeploymentDiagram", (preset?: unknown) => show(preset)),
+    registerLocalCommand("bynk.showDeploymentDiagram", (preset?: unknown) => show(preset)),
     // Not in package.json: what the open page was given, for the integration tests.
     vscode.commands.registerCommand("bynk._deploymentDiagram", () => shown),
   );

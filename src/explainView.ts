@@ -14,6 +14,7 @@
 // output).
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient, StaticFeature } from "vscode-languageclient/node";
 
 import { getNonce, openExternalHref, renderWebviewHtml, type WebviewMessage } from "./webviewHost";
@@ -55,7 +56,7 @@ export function registerExplainView(
   const view = new ExplainView(context);
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand(EXPLAIN_COMMAND, (code?: unknown) =>
+    registerLocalCommand(EXPLAIN_COMMAND, (code?: unknown) =>
       explain(view, getClient, typeof code === "string" ? code : undefined),
     ),
   );

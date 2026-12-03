@@ -13,6 +13,7 @@
 // the model.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { groupHolding, workerKey, type WorkerGroup } from "./contextNames";
@@ -152,15 +153,15 @@ export function registerSendRequest(context: vscode.ExtensionContext, hub: ViewR
     onDidChangeDevServer(() => view.repost((p) => ({ ...p, target: devTarget(p.unit, devServerState(), shownGroups) }))),
     // Test seam (not contributed): send `input` for the shown route as the
     // page's Send would, resolving to what the page would be posted.
-    vscode.commands.registerCommand("bynk._sendRequestSend", (input: SendInput) => {
+    registerLocalCommand("bynk._sendRequestSend", (input: SendInput) => {
       return new Promise<SrResult>((resolve) => {
         void start(shown?.key ?? "", 0, input, (m) => {
           if (m.type === "result") resolve(m.result);
         });
       });
     }),
-    vscode.commands.registerCommand("bynk._sendRequestPayload", () => shown),
-    vscode.commands.registerCommand("bynk.sendRequest", (uriArg?: unknown, positionArg?: unknown) => {
+    registerLocalCommand("bynk._sendRequestPayload", () => shown),
+    registerLocalCommand("bynk.sendRequest", (uriArg?: unknown, positionArg?: unknown) => {
       const target = commandTarget(uriArg, positionArg, true);
       if (!target) {
         void vscode.window.showErrorMessage("Bynk: Send Request needs a .bynk file open.");

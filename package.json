@@ -19,6 +19,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "On vscode.dev and github.dev, syntax highlighting, diagnostics, hover, completion and the playground work. In desktop VS Code on a virtual folder (such as GitHub Repositories), only syntax highlighting, snippets and the playground work. Features that run the `bynk` command-line tool or a local language server (tests, debugging, the dev server, deploy, dependencies and the project views) need a local folder."
     }
   },
   "categories": [
@@ -276,7 +280,7 @@
             "code"
           ]
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       },
       {
         "name": "bynk_get_diagnostics",
@@ -357,7 +361,7 @@
             "file"
           ]
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       },
       {
         "name": "bynk_get_architecture",
@@ -379,7 +383,7 @@
             }
           }
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       },
       {
         "name": "bynk_get_wire_contract",
@@ -415,7 +419,7 @@
             "line"
           ]
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       },
       {
         "name": "bynk_check",
@@ -437,7 +441,7 @@
             }
           }
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       },
       {
         "name": "bynk_search_book",
@@ -462,7 +466,7 @@
             "query"
           ]
         },
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       }
     ],
     "chatParticipants": [
@@ -472,7 +476,7 @@
         "fullName": "Bynk",
         "description": "Learn Bynk and work in it, grounded in the installed toolchain and the Book",
         "isSticky": false,
-        "when": "!isWeb",
+        "when": "!isWeb && !virtualWorkspace",
         "commands": [
           {
             "name": "explain",
@@ -1007,44 +1011,44 @@
       "scm/title": [
         {
           "command": "bynk.compareModel",
-          "when": "scmProvider == git && !isWeb",
+          "when": "scmProvider == git && !isWeb && !virtualWorkspace",
           "group": "navigation@90"
         }
       ],
       "notebook/cell/title": [
         {
           "command": "bynk.notebook.promoteCell",
-          "when": "!isWeb && notebookType == 'bynk-notebook' && notebookCellType == 'code'",
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook' && notebookCellType == 'code'",
           "group": "inline@90"
         }
       ],
       "notebook/toolbar": [
         {
           "command": "bynk.notebook.promoteNotebook",
-          "when": "!isWeb && notebookType == 'bynk-notebook'",
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook'",
           "group": "navigation@90"
         }
       ],
       "commandPalette": [
         {
           "command": "bynk.notebook.new",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.notebook.chooseUnit",
-          "when": "!isWeb && notebookType == 'bynk-notebook'"
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook'"
         },
         {
           "command": "bynk.notebook.insertHandlerCall",
-          "when": "!isWeb && notebookType == 'bynk-notebook'"
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook'"
         },
         {
           "command": "bynk.notebook.promoteCell",
-          "when": "!isWeb && notebookType == 'bynk-notebook'"
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook'"
         },
         {
           "command": "bynk.notebook.promoteNotebook",
-          "when": "!isWeb && notebookType == 'bynk-notebook'"
+          "when": "!isWeb && !virtualWorkspace && notebookType == 'bynk-notebook'"
         },
         {
           "command": "bynk.copyPlaygroundLink",
@@ -1056,55 +1060,55 @@
         },
         {
           "command": "bynk.newProject",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.checkClient",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.doctor",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.exportOpenapi",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.applyFixesAcrossProject",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.generateClient",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.approveRequirements",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.newContext",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.openProjectConfig",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.runTests",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.debugTests",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.runTestsInFile",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.runTestsAgainst",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.rerunWithSeed",
@@ -1120,83 +1124,83 @@
         },
         {
           "command": "bynk.restartServer",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.downloadServer",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.installToolchain",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showServerOutput",
-          "when": "editorLangId == bynk || bynk.hasProject"
+          "when": "(editorLangId == bynk || bynk.hasProject) && (isWeb || !virtualWorkspace)"
         },
         {
           "command": "bynk.showSequenceDiagram",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showRequestTrace",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showRequestTiming",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showDeploymentDiagram",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showDocumentation",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showArchitectureMap",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showWireContract",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.sendRequest",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.generateEdgeCases",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.scenario.run",
-          "when": "editorLangId == bynk-http && !isWeb"
+          "when": "editorLangId == bynk-http && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.scenario.promote",
-          "when": "editorLangId == bynk-http && !isWeb"
+          "when": "editorLangId == bynk-http && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.scenario.runAgainst",
-          "when": "editorLangId == bynk-http && !isWeb"
+          "when": "editorLangId == bynk-http && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.scenario.showOutput",
-          "when": "editorLangId == bynk-http && !isWeb"
+          "when": "editorLangId == bynk-http && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showContractDiff",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.compareModel",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.compareModelBetween",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.compareModelPullRequest",
@@ -1204,19 +1208,19 @@
         },
         {
           "command": "bynk.showAgentState",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.clearModelCoverage",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showQuery",
-          "when": "bynk.hasProject && !isWeb"
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showImpact",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.query.refresh",
@@ -1224,7 +1228,7 @@
         },
         {
           "command": "bynk.query.pickCapability",
-          "when": "bynk.hasProject && !isWeb"
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.query.open",
@@ -1232,23 +1236,23 @@
         },
         {
           "command": "bynk.showComponentView",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showCompiledOutput",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.startDevServer",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.stopDevServer",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.restartDevServer",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.devServerMenu",
@@ -1256,51 +1260,51 @@
         },
         {
           "command": "bynk.showLogs",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.filterLogs",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.clearLogs",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.deploy",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showDeployPlan",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.checkDeployReadiness",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.measureWorkerSizes",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.tailLogs",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.revert",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.addDependency",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.fetchDependencies",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.publish",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.dependencies.upgrade",
@@ -1312,7 +1316,7 @@
         },
         {
           "command": "bynk.explainDiagnostic",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb"
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.showCapabilityPath",
@@ -1320,7 +1324,7 @@
         },
         {
           "command": "bynk.exploreRefinedType",
-          "when": "editorLangId == bynk && !isWeb"
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.project.refresh",
@@ -1328,11 +1332,11 @@
         },
         {
           "command": "bynk.migrate.refresh",
-          "when": "bynk.hasProject && !isWeb"
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.migrate.sweep",
-          "when": "bynk.hasProject && !isWeb"
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.migrate.showAgentState",
@@ -1392,42 +1396,42 @@
         },
         {
           "command": "bynk.environments.refresh",
-          "when": "!isWeb"
+          "when": "!isWeb && !virtualWorkspace"
         }
       ],
       "testing/item/context": [
         {
           "command": "bynk.rerunWithSeed",
-          "when": "controllerId == bynk && testId =~ /::/ && !isWeb",
+          "when": "controllerId == bynk && testId =~ /::/ && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.pinSeed",
-          "when": "controllerId == bynk && testId =~ /::/ && !isWeb",
+          "when": "controllerId == bynk && testId =~ /::/ && !isWeb && !virtualWorkspace",
           "group": "bynk@2"
         },
         {
           "command": "bynk.unpinSeed",
-          "when": "controllerId == bynk && testId =~ /::/ && !isWeb",
+          "when": "controllerId == bynk && testId =~ /::/ && !isWeb && !virtualWorkspace",
           "group": "bynk@3"
         }
       ],
       "editor/title/run": [
         {
           "command": "bynk.runTests",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.debugTests",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@2"
         }
       ],
       "editor/context": [
         {
           "command": "bynk.showImpact",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
@@ -1442,210 +1446,210 @@
         },
         {
           "command": "bynk.runTests",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.debugTests",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@2"
         },
         {
           "command": "bynk.runTestsInFile",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "bynk@3"
         }
       ],
       "explorer/context": [
         {
           "command": "bynk.newContext",
-          "when": "explorerResourceIsFolder && bynk.hasProject && !isWeb",
+          "when": "explorerResourceIsFolder && bynk.hasProject && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.openProjectConfig",
-          "when": "explorerResourceIsFolder && bynk.hasProject && !isWeb",
+          "when": "explorerResourceIsFolder && bynk.hasProject && !isWeb && !virtualWorkspace",
           "group": "bynk@2"
         }
       ],
       "editor/title": [
         {
           "command": "bynk.showSequenceDiagram",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@91"
         },
         {
           "command": "bynk.showDocumentation",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@92"
         },
         {
           "command": "bynk.showArchitectureMap",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@93"
         },
         {
           "command": "bynk.showComponentView",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@93"
         },
         {
           "command": "bynk.showWireContract",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@94"
         },
         {
           "command": "bynk.showAgentState",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@95"
         },
         {
           "command": "bynk.showCompiledOutput",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@96"
         },
         {
           "command": "bynk.showContractDiff",
-          "when": "editorLangId == bynk && !isWeb",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
           "group": "navigation@97"
         }
       ],
       "view/title": [
         {
           "command": "bynk.query.pickCapability",
-          "when": "view == bynk.query && !isWeb",
+          "when": "view == bynk.query && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
         },
         {
           "command": "bynk.query.refresh",
-          "when": "view == bynk.query && !isWeb",
+          "when": "view == bynk.query && !isWeb && !virtualWorkspace",
           "group": "navigation@2"
         },
         {
           "command": "bynk.project.refresh",
-          "when": "view == bynk.project && !isWeb",
+          "when": "view == bynk.project && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
         },
         {
           "command": "bynk.project.showArchitectureMap",
-          "when": "view == bynk.project && !isWeb",
+          "when": "view == bynk.project && !isWeb && !virtualWorkspace",
           "group": "navigation@2"
         },
         {
           "command": "bynk.addDependency",
-          "when": "view == bynk.project && !isWeb",
+          "when": "view == bynk.project && !isWeb && !virtualWorkspace",
           "group": "navigation@3"
         },
         {
           "command": "bynk.environments.refresh",
-          "when": "view == bynk.environments && !isWeb",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
         }
       ],
       "view/item/context": [
         {
           "command": "bynk.compareModelPullRequest",
-          "when": "view == pr:github && viewItem =~ /^pullrequest/ && !isWeb",
+          "when": "view == pr:github && viewItem =~ /^pullrequest/ && !isWeb && !virtualWorkspace",
           "group": "9_bynk@1"
         },
         {
           "command": "bynk.addDependency",
-          "when": "view == bynk.project && viewItem == bynkDependencies && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkDependencies && !isWeb && !virtualWorkspace",
           "group": "inline@1"
         },
         {
           "command": "bynk.fetchDependencies",
-          "when": "view == bynk.project && viewItem == bynkDependencies && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkDependencies && !isWeb && !virtualWorkspace",
           "group": "inline@2"
         },
         {
           "command": "bynk.project.showDocumentation",
-          "when": "view == bynk.project && viewItem == bynkUnit && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkUnit && !isWeb && !virtualWorkspace",
           "group": "inline"
         },
         {
           "command": "bynk.project.showDocumentation",
-          "when": "view == bynk.project && viewItem == bynkUnit && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkUnit && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.project.showArchitectureMap",
-          "when": "view == bynk.project && viewItem == bynkProject && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkProject && !isWeb && !virtualWorkspace",
           "group": "inline"
         },
         {
           "command": "bynk.migrate.refresh",
-          "when": "view == bynk.project && viewItem == bynkMigrations && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkMigrations && !isWeb && !virtualWorkspace",
           "group": "inline@1"
         },
         {
           "command": "bynk.migrate.sweep",
-          "when": "view == bynk.project && viewItem == bynkMigrations && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkMigrations && !isWeb && !virtualWorkspace",
           "group": "inline@2"
         },
         {
           "command": "bynk.migrate.sweep",
-          "when": "view == bynk.project && viewItem == bynkMigrationClass && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkMigrationClass && !isWeb && !virtualWorkspace",
           "group": "inline"
         },
         {
           "command": "bynk.project.sequenceDiagram",
-          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb",
+          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb && !virtualWorkspace",
           "group": "inline@1"
         },
         {
           "command": "bynk.project.wireContract",
-          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb",
+          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb && !virtualWorkspace",
           "group": "inline@2"
         },
         {
           "command": "bynk.project.sequenceDiagram",
-          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb",
+          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb && !virtualWorkspace",
           "group": "bynk@1"
         },
         {
           "command": "bynk.project.wireContract",
-          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb",
+          "when": "view == bynk.project && (viewItem == bynkHandler || viewItem == bynkHttpHandler) && !isWeb && !virtualWorkspace",
           "group": "bynk@2"
         },
         {
           "command": "bynk.project.sendRequest",
-          "when": "view == bynk.project && viewItem == bynkHttpHandler && !isWeb",
+          "when": "view == bynk.project && viewItem == bynkHttpHandler && !isWeb && !virtualWorkspace",
           "group": "bynk@3"
         },
         {
           "command": "bynk.environments.checkReadiness",
-          "when": "view == bynk.environments && !isWeb && viewItem == bynkEnvironment",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem == bynkEnvironment",
           "group": "inline@0"
         },
         {
           "command": "bynk.environments.showPlan",
-          "when": "view == bynk.environments && !isWeb && viewItem == bynkEnvironment",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem == bynkEnvironment",
           "group": "inline@1"
         },
         {
           "command": "bynk.environments.deploy",
-          "when": "view == bynk.environments && !isWeb && viewItem == bynkEnvironment",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem == bynkEnvironment",
           "group": "inline@2"
         },
         {
           "command": "bynk.environments.tail",
-          "when": "view == bynk.environments && !isWeb && viewItem == bynkEnvironment",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem == bynkEnvironment",
           "group": "inline@3"
         },
         {
           "command": "bynk.environments.sweep",
-          "when": "view == bynk.environments && !isWeb && viewItem == bynkEnvironment",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem == bynkEnvironment",
           "group": "inline@4"
         },
         {
           "command": "bynk.environments.showContractDiff",
-          "when": "view == bynk.environments && !isWeb && viewItem =~ /^bynkEnv(Context|Worker)$/",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem =~ /^bynkEnv(Context|Worker)$/",
           "group": "inline"
         },
         {
           "command": "bynk.environments.revert",
-          "when": "view == bynk.environments && !isWeb && viewItem =~ /^bynkEnv(ironment|Context|Worker)$/",
+          "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem =~ /^bynkEnv(ironment|Context|Worker)$/",
           "group": "9_revert"
         }
       ]
@@ -1664,25 +1668,25 @@
         {
           "id": "bynk.project",
           "name": "Project",
-          "when": "bynk.hasProject && !isWeb",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         },
         {
           "id": "bynk.query",
           "name": "Query",
-          "when": "bynk.hasProject && !isWeb",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         },
         {
           "id": "bynk.impact",
           "name": "Impact",
-          "when": "bynk.hasProject && !isWeb",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         },
         {
           "id": "bynk.environments",
           "name": "Environments",
-          "when": "bynk.hasProject && !isWeb",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         }
       ]
@@ -1691,7 +1695,7 @@
       {
         "view": "bynk.project",
         "contents": "No Bynk units found in this workspace yet.\n[New Context](command:bynk.newContext)",
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       }
     ],
     "keybindings": [
@@ -1699,13 +1703,13 @@
         "command": "bynk.runTests",
         "key": "ctrl+; t",
         "mac": "cmd+; t",
-        "when": "editorLangId == bynk && !isWeb"
+        "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
       },
       {
         "command": "bynk.debugTests",
         "key": "ctrl+; d",
         "mac": "cmd+; d",
-        "when": "editorLangId == bynk && !isWeb"
+        "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
       }
     ],
     "snippets": [
@@ -2155,7 +2159,7 @@
             }
           }
         ],
-        "when": "!isWeb"
+        "when": "!isWeb && !virtualWorkspace"
       }
     ]
   },
@@ -2167,7 +2171,7 @@
     "build:web": "node scripts/build-web.mjs",
     "check": "tsc -p . --noEmit",
     "check:contract": "node scripts/check-contract.mjs",
-    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
+    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/virtual-workspaces.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "npm run build && npx @vscode/vsce package",
     "compile-tests": "tsc -p tsconfig.test.json",

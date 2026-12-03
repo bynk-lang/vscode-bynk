@@ -12,6 +12,7 @@
 // installs later takes precedence.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import {
   cachedToolchain,
@@ -93,7 +94,7 @@ export function registerToolchain(
 ): void {
   applyManaged(context);
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.installToolchain", async () => {
+    registerLocalCommand("bynk.installToolchain", async () => {
       if (userSuppliedBynk()) {
         void vscode.window.showInformationMessage(
           "Bynk: a `bynk` is already available (the `bynk.bynkPath` setting or your PATH), so there is nothing to install.",

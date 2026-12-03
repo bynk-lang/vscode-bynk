@@ -23,6 +23,7 @@
 import * as os from "node:os";
 
 import * as vscode from "vscode";
+import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -196,10 +197,12 @@ class CheckTool implements vscode.LanguageModelTool<{ file?: string }> {
     options: vscode.LanguageModelToolInvocationOptions<{ file?: string }>,
     token: vscode.CancellationToken,
   ) {
+    if (options.input.file) assertLocalArg(options.input.file);
     const root = options.input.file
       ? await workspaceRootFor(await resolveFile(options.input.file))
       : await activeProjectRoot(true);
     if (!root) throw new Error("No bynk.toml found: `bynk check` runs in a Bynk project.");
+    assertLocalWork(root);
     let output: string;
     let code: number | null;
     try {
@@ -289,7 +292,8 @@ class SearchBookTool implements vscode.LanguageModelTool<{ query: string }> {
   ) {
     const query = options.input.query?.trim();
     if (!query) throw new Error("Give a `query`: the words to look for in the Bynk Book.");
-    const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.tmpdir();
+    // A virtual folder is no place to run `bynk` (#270): the book needs no project.
+    const cwd = vscode.workspace.workspaceFolders?.find((f) => f.uri.scheme === "file")?.uri.fsPath ?? os.tmpdir();
     // The installed toolchain ranks its own embedded Book (`bynk book --search`).
     try {
       const run = await runBynk(["book", `--search=${query}`], cwd, token);

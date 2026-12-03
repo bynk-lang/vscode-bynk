@@ -13,6 +13,7 @@
 // "unknown" (`classifyCheck`), and what was last known stays on show. `bynk.client.check` turns the whole thing off.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, runBynk } from "./cli";
 import { clientOutput } from "./client";
@@ -54,7 +55,7 @@ export function registerClientCheck(context: vscode.ExtensionContext, viewRefres
   const check = new ClientCheck();
   context.subscriptions.push(
     check,
-    vscode.commands.registerCommand(ACTIONS_COMMAND, () => check.showActions()),
+    registerLocalCommand(ACTIONS_COMMAND, () => check.showActions()),
     viewRefresh.onDidRefresh((keys) => void check.refresh(keys)),
     viewRefresh.onDidStartClient(() => void check.checkActive()),
     vscode.window.onDidChangeActiveTextEditor((e) => {

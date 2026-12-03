@@ -14,6 +14,7 @@
 // not locked scrolling); the lookups are in `emittedMap.ts`.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { dirtyBuffers } from "./dirtyBuffers";
 import { buildModules, buildProjectModules } from "./emittedBuild";
@@ -255,7 +256,7 @@ export function registerEmittedOutput(
     highlight,
     changed,
     vscode.workspace.registerTextDocumentContentProvider(EMITTED_SCHEME, provider),
-    vscode.commands.registerCommand(SHOW_COMPILED_OUTPUT, show),
+    registerLocalCommand(SHOW_COMPILED_OUTPUT, show),
     vscode.window.onDidChangeTextEditorSelection((e) => syncFrom(e.textEditor)),
     // An edit to a source file moves the lines its view maps from, so the
     // view stops highlighting until the debounced rebuild lands.

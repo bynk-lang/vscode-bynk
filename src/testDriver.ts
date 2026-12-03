@@ -3,6 +3,7 @@
 
 import type * as vscode from "vscode";
 
+import { UNAVAILABLE_MESSAGE } from "./virtualWorkspaceCore";
 import { killTree, spawnTree } from "./proc";
 import { bynkPath } from "./tasks";
 import { BynkNotFoundError, bynkEnv } from "./cli";
@@ -25,6 +26,7 @@ export function runBynkcTest(
   opts?: TestRunOptions,
 ): Promise<TestRun> {
   const args = testArgs(root.fsPath, opts, "json");
+  if (root.scheme !== "file") return Promise.reject(new Error(UNAVAILABLE_MESSAGE));
   return new Promise((resolve, reject) => {
     const child = spawnTree(bynkPath(), args, { cwd: root.fsPath, env: bynkEnv() });
     let stdout = "";
@@ -79,6 +81,7 @@ export function runBynkcTestStream(
   onSuite: (suite: JsonSuite, soFar: TestRun) => void,
   driverSupport: DriverSupport,
 ): Promise<{ doc: TestRun; streamed: boolean }> {
+  if (root.scheme !== "file") return Promise.reject(new Error(UNAVAILABLE_MESSAGE));
   return new Promise((resolve, reject) => {
     const child = spawnTree(bynkPath(), testArgs(root.fsPath, opts, "ndjson"), {
       cwd: root.fsPath,

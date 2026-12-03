@@ -12,6 +12,7 @@
 // approving runs someone else's code on the next `npm install`.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
@@ -49,7 +50,7 @@ export function registerApproveRequirements(context: vscode.ExtensionContext): A
   const approvals = new ApproveRequirements(context.workspaceState);
   context.subscriptions.push(
     approvals,
-    vscode.commands.registerCommand("bynk.approveRequirements", () => approvals.openReview()),
+    registerLocalCommand("bynk.approveRequirements", () => approvals.openReview()),
     // A check run as a task prints to a terminal this cannot read; its failure
     // is the cue to ask the driver (the listing is a local read of the lock).
     vscode.tasks.onDidEndTaskProcess((e) => {
@@ -63,7 +64,7 @@ export function registerApproveRequirements(context: vscode.ExtensionContext): A
   // answering the approve-all confirmation with `confirm`.
   if (context.extensionMode === vscode.ExtensionMode.Test) {
     context.subscriptions.push(
-      vscode.commands.registerCommand(
+      registerLocalCommand(
         "bynk._approveAction",
         (action: string, args: Record<string, string>, confirm: boolean) =>
           approvals.onAction(action, args ?? {}, async () => confirm === true),

@@ -55,6 +55,7 @@
     "src/modelDiffCore.ts",
     "src/modelDiffHtml.ts",
     "src/escapeHtml.ts",
+    "src/virtualWorkspaceCore.ts",
     "src/web/positions.ts",
     "src/web/convert.ts",
     "src/web/project.ts",

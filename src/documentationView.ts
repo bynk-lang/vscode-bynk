@@ -13,6 +13,7 @@
 // whole unit, so it does not follow the cursor.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
@@ -55,7 +56,7 @@ export function registerDocumentationView(
   }, hub);
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand("bynk.showDocumentation", (uriArg?: unknown) => {
+    registerLocalCommand("bynk.showDocumentation", (uriArg?: unknown) => {
       const target = commandTarget(uriArg, undefined, false);
       if (!target) {
         void vscode.window.showErrorMessage("Bynk: Show Documentation needs a .bynk file open.");
