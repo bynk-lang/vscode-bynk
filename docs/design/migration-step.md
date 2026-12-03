@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft (3 December 2026). Design only: no feature code in this change. The questions in section 8 are for the maintainer; nothing is settled until they are answered. |
+| **Status** | Settled (3 December 2026). Design only: no feature code in this change. The maintainer answered the ten questions in section 8 as recommended; the answers are recorded under "Decisions (3 December 2026)" there. |
 | **Issue** | #228. Builds on the State Migrations view (#2468, `src/migrationsView.ts`, `src/migrationsCore.ts`, the `migrations` and `migrationClass` nodes of `src/projectTree.ts`), the Contract Diff view (`src/contractDiff.ts`), and the server's **Add migration from version N** (bynk-lang/bynk#3794). Related: the contract-aware rename (#227, `docs/design/contract-aware-rename.md`). |
 | **Pinned toolchain** | bynk v0.884.8 (`package.json` `bynkServerVersion`); minimum server v0.434.0 (`bynkServerMinVersion`). |
 | **Verified against** | The compiler source at tag `v0.884.8` (`bynk-lang/bynk`, commit `f49a27d`) and on bynk main at `449db57e` (read-only), and this repository at `2b1c0a9`. |
@@ -195,7 +195,7 @@ The web build: nothing under `src/web` imports these modules, and `check-bundle.
 - **Slice 1 (M): Write Migration Step… and the pending rows.** The command (4.2), the pending rows from `bynk/contractDiff` and the "needs a step" and "incomplete" states, the accessibility items of 4.7 for them, the host tests 1, 2, 5 and 6. Needs nothing newer than v0.429.0 for the rows and v0.872.0 for the action.
 - **Slice 2 (S): accepted and recorded.** The states of 4.4 (the contractDiff flip, the lock watcher), the messages that announce them, host tests 3 and 4.
 - **Slice 3 (S): the compatibility path.** The locked-shape document of 4.8 for servers older than v0.872.0, and its tests.
-- **Slice 4 (M, conditional on the compiler): the declared shape and the rename hint.** If the compiler adds `data` to the diagnostic and a request for the declared shape (question 4), the side-by-side diff of 4.8 and **Rename with replaces** on the diagnostic. Not started without them.
+- **Slice 4 (M, conditional on the compiler): the declared shape and the rename hint.** If the compiler adds `data` to the diagnostic (bynk-lang/bynk#4983) and a request for the declared shape (bynk-lang/bynk#4984), the side-by-side diff of 4.8 and **Rename with replaces** on the diagnostic (Q4, Q7). Not started without them.
 
 ## 8. Open questions for the maintainer
 
@@ -210,15 +210,34 @@ The web build: nothing under `src/web` imports these modules, and `check-bundle.
 9. **Several pending classes.** The command takes a class; from the Command Palette with several pending it asks. (a) A quick pick. (b) Write the step for every pending class in turn. **Recommend (a)**: a step is a decision per class, and a hole in each needs the author.
 10. **The accessibility bar.** 4.7 relies on the tree's own semantics, an `accessibilityInformation` sentence, message announcements and the built-in diff editor, and adds no webview. (a) That is enough. (b) Also add a documented keyboard walkthrough to the README. **Recommend (a)**, with (b) if a reviewer asks.
 
+### Decisions (3 December 2026)
+
+The maintainer answered all ten questions as recommended. The compiler asks that follow from the answers are filed.
+
+| Q | Decision | Consequence |
+|---|---|---|
+| 1 | **(a)** Degrade on servers older than v0.872.0: a message and the locked shape (4.6, 4.8). `bynkServerMinVersion` is not raised. | Slice 3 builds the compatibility path. |
+| 2 | **(a)** Pending classes show as rows from `bynk/contractDiff` in the State Migrations node. (c) is a compiler request: bynk-lang/bynk#4985, `migrate status` reporting pending classes. | Slices 0 and 1. The rows become one source if #4985 ships. |
+| 3 | **(a)** No client-side declared-shape scan. Show the locked shape and the compiler's own list of changes. | The declared shape waits on bynk-lang/bynk#4984. |
+| 4 | **(a)** Ask the compiler: `data` on `bynk.agent.non_additive_state_change` (bynk-lang/bynk#4983) and a request for the declared store shape (bynk-lang/bynk#4984). No parsing of the message and notes. | Slice 4 depends on both. |
+| 5 | **(a)** The extension does not run the compile that records version N+1. The view says what is left and which command to run. | Nothing here causes a lock write. |
+| 6 | **(a)** The command is **Write Migration Step…**. | README and `package.json` use that title. |
+| 7 | **(a)** Once the compiler provides the names as data (Q4), the command offers **Rename with replaces** first and the step second; until then **(b)**, the step always, with a note that `replaces` exists. | Slice 4, behind bynk-lang/bynk#4983. |
+| 8 | **(a)** The cursor lands on the first `_` hole, with the count in the message. | Slice 1. |
+| 9 | **(a)** Several pending classes: a quick pick, one class at a time. | Slice 1. |
+| 10 | **(a)** The accessibility bar of 4.7 is enough. A README keyboard walkthrough is added only if a reviewer asks. | Slice 1. |
+
+Compiler asks filed from this note: bynk-lang/bynk#4983 (`data` on `non_additive_state_change`, Q4 and Q7), #4984 (the declared store shape, Q3 and Q4), #4985 (`migrate status` reporting pending classes, Q2c) and #4987 (F7, below).
+
 ## 9. Findings outside this document's scope (for the coordinator)
 
 - **F1.** #228 says "Before #3794 lands, … this half needs nothing new from Bynk". #3794 shipped in v0.872.0 and the pin has it, so that half is a compatibility path; and its declared-shape side is not available from the agent state model (fact 6), so it does need something from Bynk.
-- **F2.** `bynk migrate status` refuses a project with errors (`migrate.rs:219`), which is exactly the state of a class awaiting a step; #228's "a class with a pending non-additive change shows **Write migration…**" cannot come from it.
-- **F3.** `bynk.agent.non_additive_state_change` has `data: None` and its notes are folded into the message (`lib.rs:7135-7200`). The rename hint and the removed, retyped and re-kinded lists exist only as prose.
+- **F2.** `bynk migrate status` refuses a project with errors (`migrate.rs:219`), which is exactly the state of a class awaiting a step; #228's "a class with a pending non-additive change shows **Write migration…**" cannot come from it. Filed as bynk-lang/bynk#4985.
+- **F3.** `bynk.agent.non_additive_state_change` has `data: None` and its notes are folded into the message (`lib.rs:7135-7200`). The rename hint and the removed, retyped and re-kinded lists exist only as prose. Filed as bynk-lang/bynk#4983, with the declared-shape request as #4984.
 - **F4.** The lock's version moves only on a successful `bynk compile`, never on `check`, so "after the build accepts it, the view shows the new version" is two events (4.4).
 - **F5.** `bynk/contractDiff` already reports "carried by a `migrate` step" as `compatible` before the lock is written: the compiler's own oracle for "a build would accept this".
 - **F6.** The action is not offered once any `migrate from N` exists, even an incomplete one (`plan` returns `None`), so a half-written step has no editor help from the server.
-- **F7.** While a step has an unfilled `_` hole, `bynk/contractDiff` reports the class as `breaking` with the detail "recorded in the lock but no longer declared" and no location, and the `non_additive_state_change` diagnostic disappears (measured at v0.884.8, 4.3): the unit that fails to parse is treated as not declaring its agents. A row that says a class is removed when it only does not parse is a compiler-side wart worth reporting; the extension works around it (the rule in 4.3) and does not depend on it being fixed.
+- **F7.** While a step has an unfilled `_` hole, `bynk/contractDiff` reports the class as `breaking` with the detail "recorded in the lock but no longer declared" and no location, and the `non_additive_state_change` diagnostic disappears (measured at v0.884.8, 4.3): the unit that fails to parse is treated as not declaring its agents. A row that says a class is removed when it only does not parse is a compiler-side wart worth reporting; the extension works around it (the rule in 4.3) and does not depend on it being fixed. Filed as bynk-lang/bynk#4987.
 
 ## Appendix: sources read
 
