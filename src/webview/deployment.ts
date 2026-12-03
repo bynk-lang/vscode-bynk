@@ -323,7 +323,7 @@ function legend(p: DeploymentPayload): HTMLElement {
     ["Numbered badge", "upload order: dependencies first"],
     ["Solid arrow", "a service binding: the Worker calls the other"],
     ["Dashed arrow", "a queue: the producer sends to the queue the consumer reads"],
-    ["▣ R2 bucket", "a bucket the Worker binds, with what the next deploy does (create, reuse, or recreate: a changed jurisdiction makes a new bucket and leaves the old one and its objects where they are)"],
+    ["▣ R2 bucket", "a bucket the Worker binds, with what the next deploy does (create, reuse, or ⚠ recreate, tinted amber: a changed jurisdiction makes a new bucket and leaves the old one and its objects where they are)"],
     ["▤ D1 database", "a database the Worker binds, with create or reuse; its migrations are in the tooltip (the plan cannot say which are unapplied)"],
     ["Rounded rows", "triggers: crons, routes, custom domains. Routes and domains are reported only for a Worker group"],
     ["Dashed, faded box", "in the ledger, not in the manifest: reported only, never connected, never removed here (no --prune)"],

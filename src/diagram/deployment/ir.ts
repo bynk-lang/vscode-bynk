@@ -18,6 +18,9 @@ export interface DeployChip {
   text: string;
   /** The tooltip: the plan's remaining text. */
   detail: string;
+  /** `warn` for an action that leaves something behind (R2 `recreate`): a tint,
+   *  and the words and a glyph in `text`, never the tint alone. */
+  tone?: "warn";
 }
 
 export interface DeployTriggerItem {
@@ -120,6 +123,12 @@ export function kindGlyph(kind: string): string {
 }
 
 /** What a ghost calls its kind: R2 and D1 in words, any other the plan's list name. */
+/** What an R2 `recreate` says in words: the old bucket and its objects stay. Any
+ *  other action, known or not, is the plan's own text, never mapped. */
+export const RECREATE_NOTE = "recreate (jurisdiction changed; old bucket kept)";
+
+const recreates = (b: Pick<Binding, "kind" | "action">): boolean => b.kind === "r2" && b.action === "recreate";
+
 export function ghostWord(kind: string): string {
   return kind === "r2" || kind === "d1" ? kindWord({ kind }) : kind;
 }
@@ -159,8 +168,9 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
     chips: w.bindings.flatMap((b, i): DeployChip[] => (b.kind === "secret" && !showSecrets ? [] : [{
       id: `${w.id}#b${i}`,
       kind: b.kind,
+      ...(recreates(b) ? { tone: "warn" as const } : {}),
       text: clip(
-        `${kindGlyph(b.kind) ? `${kindGlyph(b.kind)} ` : ""}${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${b.action}` : ""}`,
+        `${recreates(b) ? "⚠ " : ""}${kindGlyph(b.kind) ? `${kindGlyph(b.kind)} ` : ""}${kindWord(b)}: ${b.name}${b.role ? ` (${b.role})` : ""}${b.action ? ` · ${recreates(b) ? RECREATE_NOTE : b.action}` : ""}`,
         LINE,
       ),
       detail: clip([b.origin ? `origin ${b.origin}` : "", b.detail].filter((x) => x !== "").join("; ")),

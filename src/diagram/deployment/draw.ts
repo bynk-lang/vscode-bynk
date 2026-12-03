@@ -127,7 +127,7 @@ function drawWorker(w: PlacedWorker, parent: Element, revealable: ReadonlySet<st
   for (const r of w.chips) {
     const c = svg(
       "g",
-      { class: `bynk-dchip bynk-dchip--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `${kindWord({ kind: r.item.kind })} binding: ${r.text}`, ...openable(r.item.id, revealable, `${kindWord({ kind: r.item.kind })} binding: ${r.text}`) },
+      { class: `bynk-dchip bynk-dchip--${r.item.kind}${r.item.tone ? ` bynk-dchip--${r.item.tone}` : ""}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `${kindWord({ kind: r.item.kind })} binding: ${r.text}`, ...openable(r.item.id, revealable, `${kindWord({ kind: r.item.kind })} binding: ${r.text}`) },
       g,
     );
     svg("rect", { class: "bynk-dchip-box", x: px(r.box.x), y: px(r.box.y), width: px(r.box.w), height: r.box.h, rx: 3 }, c);

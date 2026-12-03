@@ -265,7 +265,10 @@ function detailOf(r: Record<string, unknown>, skip: readonly string[]): string {
   for (const [k, v] of Object.entries(r)) {
     if (skip.includes(k) || SECRETISH.test(k)) continue;
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") parts.push(`${k} ${String(v)}`);
-    else if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length > 0) parts.push(`${k} ${v.join(", ")}`);
+    else if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length > 0) {
+      // A count and the names, so a long list reads as long (D1 `migrations`).
+      parts.push(k === "migrations" ? `${k} ${v.length}: ${v.join(", ")}` : `${k} ${v.join(", ")}`);
+    }
   }
   return parts.join(", ");
 }
