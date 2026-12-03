@@ -63,7 +63,10 @@ const DESKTOP_BUDGETS = {
   // 1074 KiB (was 1072): the accepted and recorded states of the migration step (#228, slice 2)
   // add ~1.5 KiB of host logic (the per-class tracker and its two messages, and the loop
   // that reads each class's state on a refresh); main was 1072 KiB.
-  "extension.js": 1074 * 1024,
+  // 1076 KiB (was 1074): the locked-shape document for a server without the step action
+  // (#228, slice 3), the code-action retry and the read-order guard add ~1.5 KiB of host
+  // logic; main was 1074 KiB.
+  "extension.js": 1076 * 1024,
   total: 3584 * 1024,
 };
 

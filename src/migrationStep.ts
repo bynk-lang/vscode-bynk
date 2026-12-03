@@ -22,6 +22,7 @@ import {
   noStepMessage,
   pickRefusalMessage,
   pickStepAction,
+  lockedShapeDocument,
   readLockedShape,
   StepTracker,
   stepFromOf,
@@ -54,17 +55,28 @@ export interface PendingClass {
   unit: string;
   name: string;
   state: Extract<StepState, { state: "needs" | "incomplete" | "accepted" }>;
+  /** The contract diff's own account of what changed ("field(s) retyped: owner"). */
+  detail: string;
 }
 
 /** What each class was last seen as, per project, so "accepted" and "recorded" are
  *  announced once (4.4). Module state: one set of messages, however many views ask. */
 const tracker = new StepTracker();
 
-async function textDocument(uri: vscode.Uri): Promise<vscode.TextDocument | undefined> {
+/** The newest read per project. Two reads can overlap (the tree's and the refresh's); a
+ *  read that is no longer the newest by the time it has its answer shows its rows but
+ *  does not touch the tracker, so an older answer can never move a class backwards and
+ *  announce a state twice. */
+const newestRead = new Map<string, number>();
+
+/** The text of a file: the editor's if it is open (unsaved edits included), else the
+ *  file's own. A file that is not open is read with `workspace.fs`, never opened: opening
+ *  a document sends it to the language server, and this runs on every refresh. */
+async function textOf(uri: vscode.Uri): Promise<string | undefined> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
-  if (open) return open;
+  if (open) return open.getText();
   try {
-    return await vscode.workspace.openTextDocument(uri);
+    return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
   } catch {
     return undefined;
   }
@@ -72,7 +84,7 @@ async function textDocument(uri: vscode.Uri): Promise<vscode.TextDocument | unde
 
 interface LocatedAgent {
   uri: vscode.Uri;
-  doc: vscode.TextDocument;
+  text: string;
   nameStart: number;
   nameEnd: number;
 }
@@ -82,10 +94,10 @@ interface LocatedAgent {
 async function locate(host: StepHost, root: vscode.Uri, unit: string, name: string): Promise<LocatedAgent | undefined> {
   for (const file of host.unitFiles(root, unit)) {
     const uri = vscode.Uri.parse(file);
-    const doc = await textDocument(uri);
-    if (!doc) continue;
-    const at = findAgentName(doc.getText(), name);
-    if (at) return { uri, doc, nameStart: at.start, nameEnd: at.end };
+    const text = await textOf(uri);
+    if (text === undefined) continue;
+    const at = findAgentName(text, name);
+    if (at) return { uri, text, nameStart: at.start, nameEnd: at.end };
   }
   return undefined;
 }
@@ -119,6 +131,10 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
   const client = host.hub.getClient();
   const file = host.projectFile(root);
   if (!client || !file) return [];
+  // Numbered when the read starts, so "newest" means newest asked, not newest answered.
+  const rootKey = root.toString();
+  const seq = (newestRead.get(rootKey) ?? 0) + 1;
+  newestRead.set(rootKey, seq);
   let changes: CdChange[];
   try {
     const model = await requestContractDiff(client, host.hub, file, fresh);
@@ -128,14 +144,14 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
     return [];
   }
   const lockText = await readLock(root);
-  const prefix = `${root.toString()}|`;
+  const prefix = `${rootKey}|`;
   const out: PendingClass[] = [];
-  const evaluated: { key: string; cls: string; unit: string; name: string; state: StepState }[] = [];
+  const evaluated: { key: string; cls: string; unit: string; name: string; state: StepState; detail: string }[] = [];
 
   const read = async (unit: string, name: string, row: CdChange | undefined, stepFrom: number | undefined): Promise<StepState> => {
     const cls = `${unit}.${name}`;
     const located = await locate(host, root, unit, name);
-    const text = located?.doc.getText();
+    const text = located?.text;
     const lock = readLockedShape(lockText, cls);
     const lockVersion = lock.state === "ok" ? lock.version : undefined;
     const from = row?.lockedVersion ?? stepFrom;
@@ -151,7 +167,7 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
 
   for (const c of changes) {
     const key = `${prefix}${c.unit}.${c.name}`;
-    evaluated.push({ key, cls: `${c.unit}.${c.name}`, unit: c.unit, name: c.name, state: await read(c.unit, c.name, c, stepFromOf(tracker.last(key))) });
+    evaluated.push({ key, cls: `${c.unit}.${c.name}`, unit: c.unit, name: c.name, state: await read(c.unit, c.name, c, stepFromOf(tracker.last(key))), detail: c.detail });
   }
   // A class that was waiting and has no row now: the lock may have moved past its step.
   for (const key of tracker.keys().filter((k) => k.startsWith(prefix))) {
@@ -162,13 +178,14 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
     if (stepFrom === undefined || dot < 1) continue;
     const unit = cls.slice(0, dot);
     const name = cls.slice(dot + 1);
-    evaluated.push({ key, cls, unit, name, state: await read(unit, name, undefined, stepFrom) });
+    evaluated.push({ key, cls, unit, name, state: await read(unit, name, undefined, stepFrom), detail: "" });
   }
+  const current = newestRead.get(rootKey) === seq;
   for (const e of evaluated) {
-    const message = tracker.update(e.key, e.cls, e.state);
+    const message = current ? tracker.update(e.key, e.cls, e.state) : undefined;
     if (message) void vscode.window.showInformationMessage(`Bynk: ${message}`);
     if (e.state.state === "needs" || e.state.state === "incomplete" || e.state.state === "accepted") {
-      out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: e.state });
+      out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: e.state, detail: e.detail });
     }
   }
   return out;
@@ -241,21 +258,23 @@ async function requestActions(uri: vscode.Uri, range: vscode.Range): Promise<{ i
   return { items, requestFailed };
 }
 
-type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: string } | { kind: "retry" };
+type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: string } | { kind: "oldServer" } | { kind: "retry" };
 
 /** One round: ask the server for the code actions on the agent's name, pick its
  *  step, apply the one edit. A refused apply (`false`: the edit is versioned and the
  *  file moved) is `retry`; the caller asks again from the top, never re-basing the
  *  old edit onto the new text. */
 async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, expectedFrom: number | undefined): Promise<Attempt> {
-  const range = new vscode.Range(located.doc.positionAt(located.nameStart), located.doc.positionAt(located.nameEnd));
+  // The command is about to ask the server about this file, so opening it here is fine.
+  const doc = await vscode.workspace.openTextDocument(located.uri);
+  const range = new vscode.Range(doc.positionAt(located.nameStart), doc.positionAt(located.nameEnd));
   const { items, requestFailed } = await requestActions(located.uri, range);
   const list = items ?? [];
   const pick = pickStepAction(list.map(actionInfo), located.uri.toString(), expectedFrom, sameDocument);
   if (!pick.ok) {
     if (pick.reason !== "no-action") return { kind: "stopped", message: pickRefusalMessage(pick.reason) };
     const lock = readLockedShape(await readLock(root), cls);
-    const text = located.doc.getText();
+    const text = located.text;
     const lockVersion = lock.state === "ok" ? lock.version : undefined;
     const reason: NoStepReason = explainNoStep({
       serverVersion: host.hub.getClient()?.initializeResult?.serverInfo?.version,
@@ -266,11 +285,44 @@ async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, 
       stepErrors: stepErrors(located.uri),
       requestFailed,
     });
+    // A server older than the action cannot write the step: the author is shown the
+    // locked shape instead (4.8), never a step the extension made up (4.6).
+    if (reason.why === "old-server") return { kind: "oldServer" };
     return { kind: "stopped", message: noStepMessage(reason) };
   }
   const chosen = list[pick.index] as vscode.CodeAction;
   const applied = await vscode.workspace.applyEdit(chosen.edit!);
   return applied ? { kind: "applied", from: pick.from } : { kind: "retry" };
+}
+
+/** The scheme of the read-only document that lists what the lock recorded for a class.
+ *  The document's text travels in the URI's query, so the provider holds no state and any
+ *  copy of this module can open a document the registered provider serves. */
+export const LOCKED_SHAPE_SCHEME = "bynk-locked-shape";
+
+/** Serve the locked-shape documents (4.8). Registered once with the project tree. */
+export function registerLockedShapeProvider(): vscode.Disposable {
+  return vscode.workspace.registerTextDocumentContentProvider(LOCKED_SHAPE_SCHEME, {
+    provideTextDocumentContent: (uri) => uri.query,
+  });
+}
+
+/** For a server without the step action (older than v0.872.0): say so, and open one
+ *  read-only document, `<Agent> as version N stored it`, with the compiler's own list of
+ *  what changed above the shape the lock recorded. It does not diff against the source:
+ *  the lock records a record or sum with its names erased, so a textual comparison
+ *  would report differences that are not there. Reads the lock; edits nothing. */
+async function showLockedShape(root: vscode.Uri, cls: string, changed: string): Promise<void> {
+  const shape = readLockedShape(await readLock(root), cls);
+  if (shape.state !== "ok") {
+    // Nothing recorded to show: the message says why, and that the server is too old.
+    const why = shape.state === "unrecorded" ? noStepMessage({ why: "unrecorded", cls }) : noStepMessage({ why: "old-server" });
+    void vscode.window.showInformationMessage(`Bynk: ${why}`);
+    return;
+  }
+  const uri = vscode.Uri.from({ scheme: LOCKED_SHAPE_SCHEME, path: `/${cls} as version ${shape.version} stored it.txt`, query: lockedShapeDocument(cls, shape, changed) });
+  void vscode.window.showInformationMessage(`Bynk: ${noStepMessage({ why: "old-server" })} The shape the lock recorded is shown instead.`);
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
 /** **Write Migration Step…** for one class (4.2). Returns whether a step was written. */
@@ -303,6 +355,10 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
   }
   if (result.kind === "stopped") {
     void vscode.window.showInformationMessage(`Bynk: ${result.message}`);
+    return false;
+  }
+  if (result.kind === "oldServer") {
+    await showLockedShape(root, cls, pending?.detail ?? "");
     return false;
   }
   const doc = await vscode.workspace.openTextDocument(located.uri);
