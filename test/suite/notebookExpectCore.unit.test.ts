@@ -283,6 +283,14 @@ describe("expect lines: a newer bynk eval reports every expect itself", () => {
     assert.match(out[3].detail ?? "", /actual:   y/);
     assert.strictEqual(expectDiagnostics(out, 0).length, 2);
   });
+  it("does not turn a genuine runtime error into unreported-expect failures", async () => {
+    const boom = { kind: "error", errorKind: "runtime", message: "division by zero", diagnostics: [] } as EvalResult;
+    const run = await runWithExpectations(es, async () => ({ result: boom, snippet }), 0);
+    assert.ok(run !== "cancelled");
+    assert.strictEqual(run.last.result.kind, "error");
+    assert.deepStrictEqual(run.outcomes.map((o) => o.status), ["not-run", "not-run", "not-run"]);
+    assert.ok(run.outcomes.every((o) => o.detail === undefined));
+  });
   it("still accepts a complete, all-passing report", () => {
     const ok = native.map((n) => ({ ...n, passed: true }));
     assert.deepStrictEqual(nativeOutcomes(es, ok, snippet.origins, 0).map((o) => o.status), ["passed", "passed", "passed"]);
