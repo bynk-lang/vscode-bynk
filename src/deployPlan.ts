@@ -92,7 +92,7 @@ export interface ContextPlan {
   secretsComplete: boolean;
   bindsTo: string[];
   foreignServices: PlanForeignService[];
-  /** The contexts the Worker holds (bynk v0.884.8 and later). */
+  /** The contexts the Worker holds (bynk v0.874.0 and later, #3786). */
   contexts?: string[];
   /** What makes the Worker run (bynk v0.874.0 and later); absent from an older plan. */
   triggers?: PlanTriggers;
@@ -100,7 +100,7 @@ export interface ContextPlan {
   eventQueues?: PlanEventQueue[];
   /** Bindings of kinds not modelled above, when there are any. */
   otherBindings?: PlanOtherBinding[];
-  /** The bundle `bynk` measured for the Worker (bynk v0.884.8 and later, #226);
+  /** The bundle `bynk` measured for the Worker (bynk v0.870.0 and later, #3792);
    *  absent when the toolchain does not report it, `wrangler` could not bundle
    *  the Worker, or what it sent was malformed. */
   size?: BundleSize;
@@ -236,8 +236,14 @@ function otherBindingsOf(r: Record<string, unknown>): PlanOtherBinding[] {
   for (const kind of keys) {
     const list = r[kind];
     if (!Array.isArray(list)) continue;
+    const known = OTHER_BINDING_LISTS.includes(kind);
     for (const item of list) {
       if (!isObj(item)) continue;
+      // An unknown list is a binding only if its entries name one (`binding` or
+      // `class`): an advisory list of another shape (`{from, to, …}`) would be a
+      // nameless chip. It stays out of the bindings; the golden test is how a new
+      // kind is noticed.
+      if (!known && typeof item.binding !== "string" && typeof item.class !== "string") continue;
       const action = typeof item.action === "string" ? item.action : undefined;
       out.push({ kind, name: nameOf(item), ...(action !== undefined ? { action } : {}), detail: detailOf(item, ["binding", "class", "action"]) });
     }

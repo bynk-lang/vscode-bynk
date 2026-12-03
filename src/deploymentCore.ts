@@ -50,7 +50,7 @@ export function diagramUnavailableMessage(caps: PlanCapabilities, found?: string
  *  bundle, so this is a note, never an error. */
 export function sizeUnavailableNote(caps: PlanCapabilities): string {
   return caps.size
-    ? "No size: bynk could not bundle this Worker (it needs an installed Wrangler)."
+    ? "No size: bynk could not bundle this Worker (see the plan's warnings)."
     : `No size: needs bynk ${SIZE_MIN_BYNK} or later, and an installed Wrangler.`;
 }
 

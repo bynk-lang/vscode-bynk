@@ -115,7 +115,7 @@ describe("parseDeployPlan: an older plan (#264)", () => {
 
   it("names the release for sizes, which Wrangler's absence also explains", () => {
     assert.match(sizeUnavailableNote({ members: true, triggers: true, queueRoles: true, size: false }), new RegExp(SIZE_MIN_BYNK.replace(/\./g, "\\.")));
-    assert.match(sizeUnavailableNote({ members: true, triggers: true, queueRoles: true, size: true }), /Wrangler/);
+    assert.match(sizeUnavailableNote({ members: true, triggers: true, queueRoles: true, size: true }), /warnings/);
   });
 
   it("records the releases from the compiler's release notes", () => {
@@ -175,6 +175,14 @@ describe("parseDeployPlan: odd documents (#264)", () => {
     assert.deepStrictEqual(plan.contexts[0].otherBindings, [{ kind: "frobnicators", name: "FROB", action: "create", detail: "colour red, sizes a, b" }]);
     const w = worker(plan, "w");
     assert.deepStrictEqual(w.bindings.filter((b) => b.kind === "other").map((b) => [b.name, b.list]), [["FROB", "frobnicators"]]);
+  });
+
+  it("leaves an unknown advisory list, whose entries name no binding, out of the bindings", () => {
+    const plan = odd({ renames: [{ from: "A", to: "B", already_applied: true }], frobnicators: [{ binding: "F" }, { colour: "red" }], classes: [{ class: "C" }] });
+    assert.deepStrictEqual(plan.contexts[0].otherBindings?.map((b) => [b.kind, b.name]), [["frobnicators", "F"], ["classes", "C"]]);
+    assert.ok(odd({ renames: [{ from: "A", to: "B" }] }).contexts[0].otherBindings === undefined);
+    // A known list is kept whatever its entries hold.
+    assert.strictEqual(odd({ r2: [{ bucket: "b" }] }).contexts[0].otherBindings?.length, 1);
   });
 
   it("never copies a field that could hold a secret value into a detail", () => {
@@ -253,7 +261,8 @@ describe("buildDeploymentModel (#264)", () => {
     assert.strictEqual(model.traceSample, 0.1);
     assert.deepStrictEqual(model.capabilities, { members: true, triggers: true, queueRoles: true, size: true });
     assert.deepStrictEqual(model.workers.map((w) => w.id), ["core-staging", "shop-payment-staging"]);
-    assert.deepStrictEqual(model.workers.map((w) => w.uploadOrder), [1, 2].map((_, i) => model.order.indexOf(model.workers[i].id) + 1));
+    assert.deepStrictEqual(model.order, ["core-staging", "shop-payment-staging"]);
+    assert.deepStrictEqual(model.workers.map((w) => w.uploadOrder), [1, 2]);
     const pay = model.workers[1];
     assert.deepStrictEqual(pay.contexts, ["shop.payment"]);
     assert.deepStrictEqual(pay.triggers, [{ kind: "cron", text: "0 2 * * *" }]);

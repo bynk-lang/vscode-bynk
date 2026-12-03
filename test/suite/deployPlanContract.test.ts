@@ -48,14 +48,14 @@ function shape(v: unknown): unknown {
 }
 
 /** The plan with what depends on the machine taken out: sizes (they need an
- *  installed Wrangler) and the list contents (an account note only shows with
- *  credentials). */
+ *  installed Wrangler) and the warnings (an account note only shows with
+ *  credentials, and a machine may print others). */
 function stable(doc: Record<string, unknown>): Record<string, unknown> {
   const contexts = (doc.contexts as Record<string, unknown>[]).map((c) => {
     const { size: _size, ...rest } = c;
     return rest;
   });
-  return { ...doc, contexts };
+  return { ...doc, contexts, warnings: [] };
 }
 
 describe("the deploy plan against the real toolchain (#264)", () => {
