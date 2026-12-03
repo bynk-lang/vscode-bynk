@@ -1,0 +1,294 @@
+# Design: contract-aware rename (#227)
+
+| | |
+|---|---|
+| **Status** | Proposed (3 December 2026). Design only: no feature code in this change. The maintainer answers section 8 before any slice is opened. |
+| **Issue** | #227. Builds on the Contract Diff view (#2467 in `bynk-lang/bynk`, the extension's `src/contractDiff.ts`) and the agent state, wire contract and type model requests. |
+| **Pinned toolchain** | bynk v0.884.8 (`package.json` `bynkServerVersion`); minimum server v0.434.0 (`bynkServerMinVersion`). |
+| **Verified against** | The compiler source at tag `v0.884.8` (`bynk-lang/bynk`, commit `f49a27d`, read-only), and this repository at `786bc80`. |
+
+## 1. What it is, and what the research changed
+
+In Bynk a plain rename can be the most expensive edit there is. Renaming an agent class, a `store` field, an event field or a field of a type on the wire is, to the compiler, a remove plus an add: stored state is orphaned, `bynk.schema.lock` refuses the change, or callers stop decoding. F2 does not know.
+
+Four facts from the source shape everything below.
+
+1. **The server already renames all of these, plainly.** `rename` in `bynk-lsp/src/lib.rs:5302` plans edits over the binding index for types, fns, methods, record fields, capability ops, agents and units (`bynk-ide/src/index_queries.rs:1042`, error text at 1054). It validates collisions and re-binding, and it deliberately runs with the schema lock **off** (`lib.rs:5384`, comment "#2081: `Off`": "A rename that changes an event non-additively is not refused; the next diagnostics round reports it on `bynk.toml`"). So today F2 on a locked field produces a rename the next `bynk check` refuses. The extension must add the contract awareness; the server will not.
+2. **`replaces` exists for both shapes at the pin**, with a precise grammar (section 4.3). Field `replaces` landed in v0.791.0 (the compiler release rows), not v0.884.8 as #227's "Slices" note expects; the issue's "expected in v0.884.8" is a floor, not the introduction.
+3. **`replaces` is checked against the lock.** `agent New replaces Old` with an `Old` the lock does not record is `bynk.agent.replaces_unknown`; `name: T replaces old` with an `old` the lock does not record is `bynk.field.replaces_unknown`. So writing `replaces` is right only for a symbol the lock already holds. For a never-built or never-locked symbol the plain rename is correct, and adding `replaces` would *introduce* an error. Detection must therefore answer "is this name in the lock?", not just "is this an agent or a stored field?".
+4. **The server advertises custom requests under `initializeResult.capabilities.experimental`** (`lib.rs:5979-5988`, one `true` flag per request) and reports `serverInfo.version` (`lib.rs:3448`). The extension already feature-detects this way (`src/lmTools.ts:69`). There is no flag for field `replaces`, so that one is version-gated.
+
+**Goals**
+
+- G1. F2 on an agent class offers to write `agent New replaces Old` when the lock records `Old`.
+- G2. F2 on a field in a stored, locked or wire position offers `replaces`, or (where it cannot be written) warns, says what breaks and offers **Rename anyway** or **Cancel**, with a link to Contract Diff.
+- G3. Anything else renames exactly as today, with no extra round trip the user can feel.
+- G4. After a contract-aware rename, Contract Diff reports the change as compatible. A test asserts it.
+- G5. A server older than a request or feature degrades to the plain rename, never to a broken or half-applied one.
+
+**Out of scope**: renaming a `removed agent`; `bynk migrate`; editing `bynk.schema.lock` or `bynk.deploy.lock` (section 4.5); a rename that the server itself refuses (collision, capture), which stays refused.
+
+## 2. What the server and compiler give us
+
+### 2.1 Requests, first versions, and the fallback
+
+The extension's own requests already ride `client.sendRequest` with the hub cache (`src/contractDiff.ts:41`). "First version" is the earliest compiler release whose release page names the request; where no shipped release page does, the entry says so rather than guessing.
+
+| Need | Request or source | First version | Missing: fallback |
+|---|---|---|---|
+| Is this name recorded in the lock, and would a plain rename break it? | `bynk/contractDiff` (project-scoped; `changes[]` with `class: compatible \| breaking`, `lock` state) | v0.429.0 (`v0-434-0.md:15`) | Cannot be missing on a supported server: `bynkServerMinVersion` v0.434.0 is newer. |
+| Which agent class is at the cursor, and which store fields does it write | `bynk/agentStateModel` (agent-scoped; handlers, machines, `effects` writes by path) | Earlier than v0.633.5, which only added `invariants` (`v0-639-1.md:42`); the first release is not on any shipped release page (see F3). Flag `experimental.agentStateModel`. | No flag: skip the agent-state signal and use the syntactic and lock signals below. |
+| Is a type on the wire | `bynk/wireContract` (handler-scoped, file plus position) | No later than v0.406.0, inferred from the language-model tools row (`v0-434-0.md:41`); the first release is not on a shipped page (F3). Flag `experimental.wireContract`. | No flag: treat "wire" as unknown (below). |
+| For a type: wire, locked, or stored by which agents | `bynk/typeModel` (`types[].boundary = { wire, locked: "event" \| "agent" \| absent, store: string[] }`, `fields[]`, `loc`) | v0.875.0 (`v0-884-5.md:34`; `bynk-lsp/src/type_model_request.rs:36`). Flag `experimental.typeModel`. | No flag: treat as unknown (below). |
+| Field `replaces` writable | Compiler version | v0.791.0 (`v0-884-5.md:209`); storage kinds v0.798.0, v0.803.0; nested records v0.793.0, v0.813.0 | `serverInfo.version` below v0.791.0: no field `replaces`; warn-only. |
+| Agent `replaces` writable | Compiler version | v0.380.0 (`v0-403-3.md:73`) | Always present on a supported server. |
+
+**The fallback rule.** An *unknown* answer (request or flag missing, or the request fails) means *we cannot tell*, and the rule is to fall through to the server's plain rename **unchanged** and unannotated, exactly as today. We never block or rewrite a rename on a guess. The one exception is the case we can see without any request: the symbol is an agent class or a `store` field and `bynk.schema.lock` records it (section 4.2, signal L). That needs no server request, so it works back to v0.434.0.
+
+**Version caution.** The running server's `serverInfo.version` is the `bynk-lsp` crate version, which can differ from the compiler's for a user-supplied server (`src/server.ts:84`). Section 8 asks whether to gate on that string, or probe the feature by shape (try the edit, check the server's own diagnostics).
+
+### 2.2 What the server does not give
+
+- **No field position.** `typeModel.fields[]` has a name and type text but no location; only the type has `loc`/`extent` (`type_model_request.rs:54-62`). A field's range comes from the rename request's own edits (the declaration edit is one of them) or from a small scan of the declaration.
+- **No "this symbol is locked" bit per field.** `boundary.locked` is per type (reached from a locked event, or a locked agent's store). A field of a locked type is locked; an agent's own `store` fields are locked when the agent class is in the lock.
+- **No rename-with-clause.** The server cannot write `replaces`; the extension builds that edit.
+
+## 3. Options at a glance
+
+| Decision | Choice | Why |
+|---|---|---|
+| Provider | Wrap the server's rename through `vscode-languageclient` `middleware` | One provider: no double edit, no ordering race, no pass-through to get wrong (4.1). |
+| Detection | Cursor syntax plus the lock for classes; typeModel/contractDiff/wireContract for fields; all best-effort | Needs no request on the common path (4.2). |
+| Decision UI | A modal with the choices; `needsConfirmation` labels only on the generated clause | A modal is the only built-in with buttons for a three-way choice (4.4). |
+| Safety | Never touch either lock file; never write `replaces` unless the lock records the old name | 4.5. |
+
+## 4. The design
+
+### 4.1 One provider: wrap, do not register a second
+
+VS Code takes a rename in two steps: `prepareRename` (resolves the range and placeholder, or refuses), then `rename` (returns the `WorkspaceEdit`). With two providers for one language, VS Code orders them by document-selector score and registration order, uses the first that answers `prepareRename`, and for the edit takes the first provider whose result is not empty. This is VS Code behaviour, not something the extension controls, and I have not pinned it to a source line in this repository; a test asserts whichever ordering holds (section 6). The consequences are why a second provider is the wrong shape:
+
+- If the second provider is ordered first and *passes through* (returns `undefined`), VS Code falls to the server's provider, and the server's plain edit is applied with no warning: a silent pass-through. If it is ordered second, it is never reached.
+- If it answers, it must still produce the server's edits (collision and capture validation are the server's work, `lib.rs:5302-5420`). Re-issuing `textDocument/rename` ourselves duplicates the server's work and diverges from it over time.
+- Two edits can double up if both providers' results are merged by a client or extension host.
+
+**Recommendation: middleware.** `vscode-languageclient` v12 (`package.json:2187`) exposes `middleware.prepareRename` and `middleware.provideRenameEdits`, each with `next`. They sit in the client the extension already builds (`src/extension.ts:299`, beside `provideHover` and `provideCodeLenses`). The flow:
+
+```
+prepareRename(doc, pos)   -> next()                      (server: range + placeholder, or refuses)
+provideRenameEdits(doc, pos, newName)
+   1. classify(doc, pos)                                 (pure, 4.2)           -> plain | agentClass | field
+   2. plain             -> return next()                 (today's behaviour, no detour)
+   3. contract-aware    -> edit = await next()           (the server's validated edit)
+                           choice = await ask(...)       (4.4)
+                           Cancel                        -> throw (VS Code shows "rename cancelled")
+                           Rename anyway                 -> return edit
+                           Rename with replaces          -> return addReplaces(edit, ...)   (4.5)
+```
+
+Properties this gives: the server's edit is always the base, so its refusals (collision, capture, alias) still win and the modal never offers to proceed past one; the extension only ever *adds* one insertion; a thrown error or a `next()` failure leaves the document untouched (no partial edit); and with the extension inactive nothing changes.
+
+**`prepareRename`.** Wrap it only to carry the classification forward: call `next()`, and if it refuses (returns `null`/throws), return that unchanged, so a symbol the server will not rename never gets a modal. Do **not** compute the classification in `prepareRename` for the modal; `prepareRename` fires on every F2 and must stay fast. Re-classify in `provideRenameEdits`, which already has the user's intent (a typed name). The one use of the prepare step beyond pass-through is to reject a new name early where the extension can: nothing planned.
+
+### 4.2 Detection: the pure classifier
+
+A dependency-free module `renameContractCore.ts` (no `vscode` import, like `deploymentCore.ts`) classifies the symbol at a position from three kinds of evidence. It returns:
+
+```ts
+type RenameContext =
+  | { kind: "plain" }
+  | { kind: "agentClass"; unit: string; name: string; locked: boolean; classRange: Range }
+  | { kind: "field"; owner: string; name: string; where: ("store" | "event" | "wire" | "locked")[];
+      replaces: boolean /* the declaration already has a clause */ ; declRange: Range }
+  | { kind: "unknown" };   // could not tell: treated as plain
+```
+
+Signals, cheapest first:
+
+- **S, syntax.** The token at the cursor is the name in `agent <Name>` (class), `store <name>:` inside an `agent` (store field), `<name>:` inside an `event … = { }` (event field), or `<name>:` inside a `type … = { }` (record field). A lexical scan of the open document, in the style of `in_replaces_position` (`bynk-ide/src/field_rename.rs:97`). No request.
+- **L, the lock.** `bynk.schema.lock` (read-only; the extension already reads it, e.g. `src/deployReadiness.ts:52`) keys classes as `[agents."<unit>.<Class>"]` and events as `[events."<unit>.<Event>"]` with `[[…fields]]` (`bynk-tests/tests/system/agent_state_schema_lock.rs:94`; extension fixture `test/suite/contractDiff.test.ts:34-47`). A class or event field is **locked** iff its entry is in the lock. This signal is the one that gates `replaces`, because of `replaces_unknown` (section 1, fact 3). Lock absent or unreadable (`contractDiff.lock` is `absent` or `unreadable`): nothing is locked, and the rename is plain.
+- **T, the type model** (v0.875.0). For a record field, `bynk/typeModel` gives the owning type's `boundary`: `wire`, `locked`, `store`. Any of them means the field is in a contract position. The agent's own store fields do not need it (S plus L).
+- **C, contract diff.** `bynk/contractDiff` `changes[]` and `services[]` say what is already breaking. Used after the rename (4.4 and 6), and before it to tell the user "this is already breaking" if it is.
+- **W, wire contract** (flag `wireContract`). Cursor in a handler: whether this record is a request or response type. Redundant where T answers; kept as the fallback when `typeModel` is missing but `wireContract` is present.
+
+Decision table (agent class and field, v0.884.8):
+
+| Symbol | Evidence | Result |
+|---|---|---|
+| Agent class | S; lock records `<unit>.<Class>` | `agentClass`, offer `replaces` |
+| Agent class | S; lock absent or lacks it | `plain` |
+| Store field | S; its agent's class in the lock | `field` where `store`, `locked` |
+| Event field | S; event in the lock | `field` where `event`, `locked` |
+| Record field | T: `boundary.wire` / `locked` / `store.length > 0` | `field` with those positions |
+| Record field | `typeModel` missing, `wireContract` present | `field` where `wire` if W says so, else `unknown` |
+| Any | request fails or times out | `unknown`, treated as `plain` |
+| Anything else (fn, type, method, capability, local) | S shows none of the above | `plain` |
+
+Typical F2 stays on the cheap path: S answers "not a candidate" from the open document, and only a candidate field pays one cached `typeModel` request (`hub.cache`, as `contractDiff.ts:49`).
+
+### 4.3 The `replaces` syntax, verified at v0.884.8
+
+All references are `bynk-lang/bynk` at tag `v0.884.8` (`f49a27d`).
+
+**Agent class.** `agent New replaces Old { … }`.
+- Grammar: after `agent` and the new name, if the next token is the identifier `replaces`, consume it and read one identifier, then expect `{`. `replaces` is contextual: an `Ident` whose text is `replaces`, recognised "only between the name and the body" (`bynk-syntax/src/parser/declarations.rs:3930-3941`). AST: `AgentDecl.replaces: Option<Ident>` (`bynk-syntax/src/ast.rs:2017-2019`, "State-migrations S3 (#2248)"). One old name, no list, no dotted or qualified form.
+- Checks (explain entries in `bynk-syntax/src/diagnostics.rs`):
+  - `bynk.agent.replaces_live` (:849): `Old` is still declared, so both claim the data. To rename, delete `Old`.
+  - `bynk.agent.replaces_unknown` (:854): the lock records no class `<unit>.Old`.
+  - `bynk.agent.class_conflict` (:648): each recorded class gets one fate (`replaces` or `removed agent`); a rename onto a class with its own history is refused (it would merge two histories); renaming one old class twice is refused.
+- Effect: the lock moves `Old`'s entry and history to `New` (`bynk-tests/tests/system/agent_state_schema_lock.rs:617-650`), recording `renamed_from = ["Old"]` so a mistyped later `replaces` is still `replaces_unknown` (:789-806); the build emits a Cloudflare `exports` tombstone (:747-790); `bynk deploy` plans it. Release row v0.380.0 (`v0-403-3.md:73`). Plain-rename failure mode: `bynk.agent.class_conflict` (the old class "can't just disappear from source").
+
+**Field.** `name: T replaces old` and `store name: Kind[T] replaces old` (bynk-lang/bynk#3793).
+- Grammar: `Parser::parse_field_replaces(label)` (`bynk-syntax/src/parser.rs:1348-1367`): if the next token is the identifier `replaces`, bump it and read one name; `label = true` reads it as a record field *label* (so a keyword is allowed as the old name), `false` as a plain identifier (store fields). It is optional and contextual, so a field, type or value named `replaces` elsewhere is unaffected.
+  - Record and event fields: `bynk-syntax/src/parser/types.rs:345-349`, **after the type and its `where` refinement and before the `= <init>`**.
+  - Store field: `bynk-syntax/src/parser/declarations.rs:4315-4318`, **after the annotations (`@indexed(…)`) and before `=`**.
+  - AST: `replaces: Option<Ident>` on the record field (`ast.rs:3463-3467`) and on the store field (`ast.rs:2128-2130`).
+- Checks:
+  - `bynk.field.replaces_conflict` (`diagnostics.rs:2284`): refused when the clause names the field itself, when `old` is still another field of the same record or agent, when two fields replace the same name, and when the lock records both names as separate fields.
+  - `bynk.field.replaces_unknown` (:2302): `old` must be a field the lock already records for that event or agent.
+  - `bynk.field.replaces_needed` (:2289) and `bynk.field.replaces_settled` (:2290): a store field's clause must stay while any stored version in the lock holds the old name; `settled` says when it can go.
+  - Not valid on a `Map`, `Set`, `Cache` or `Log` in the base release, but the release rows widen this: Map/Set v0.798.0, Cache/Log/indexed Map v0.803.0 (`v0-884-5.md:200,193`). The hover text still says "Not for a `Map`, `Set`, `Cache` or `Log`" (`bynk-ide/src/field_rename.rs:12`), which disagrees with the release rows: F4.
+- Effect: a stored `Cell` keeps its state, a locked event field stays additive, a wire field still decodes the old key (v0.791.0, `v0-884-5.md:209`); the lock records `renamed_from = ["old"]` (`bynk-tests/tests/system/field_rename_lock.rs:111,128,216,304`) and the field's schema version steps (`:96-118`, "a rename is a step"). Nested record fields inside an event or a `store` value (v0.793.0, v0.813.0).
+- Plain-rename failure mode for comparison: `bynk.agent.non_additive_state_change` ("field(s) removed: owner … `owner` was removed and `ownerName` added with the same stored shape", `agent_state_schema_lock.rs:118-138`) and `bynk.event.non_additive_schema_change` for events.
+
+**Not found in v0.884.8.** A single clause cannot carry several old names (one `Option<Ident>`); chained renames (`a` → `b` → `c`) are held in the lock's `renamed_from` list, but I did not find a test of editing an existing clause to a new old name (open question 7). No syntax names a *type* rename or a *service* rename; there is none, so those stay plain.
+
+### 4.4 The preview and the confirmation
+
+Options for showing "this breaks stored state":
+
+| Option | What it is | Fit |
+|---|---|---|
+| **A. Modal** (`showWarningMessage({ modal: true, detail }, …buttons)`) | A native dialog after the user presses Enter on the new name. Buttons: **Rename with `replaces`** (where possible), **Rename anyway**; Cancel is added by VS Code. | Best: a three-way choice with a long, structured `detail`. Focus is trapped, announced by screen readers, Esc cancels. |
+| **B. `needsConfirmation`** (`WorkspaceEditEntryMetadata { needsConfirmation, label, description }`) | Marks edits so VS Code opens the **Refactor Preview** panel with them listed and checkable. | Good for *showing the edit*, wrong for the *decision*: it has Apply and Discard, not a three-way choice, and the warning text can only live in an entry's `label`/`description`. |
+| **C. Notification** (information message with a button) | Non-blocking. | Wrong for a warning that must precede the edit; right for the *after* (below). |
+
+**Recommendation: A, with B on the generated clause only, plus C afterwards.**
+
+1. **Modal, before applying**, for a contract-aware rename (section 4.2 not `plain` or `unknown`). Message: `Rename "<old>" to "<new>"?` Detail (plain text, one line per thing, in the order of the issue):
+   - Header, by position: "`<old>` is stored by the agent `<Agent>`" / "is a field of the locked event `<Event>`" / "is on the wire in `<handler or type>`" (from `typeModel.boundary`, up to three names, then "and N more").
+   - **What breaks** without `replaces`, one bullet each that applies:
+     - **State.** "Stored `<Agent>` records keep the old name; the build refuses the change as a removal plus an addition (`bynk.agent.non_additive_state_change`)." Agents only.
+     - **Lock.** "`bynk.schema.lock` records the old name; the change is not additive (`bynk.event.non_additive_schema_change`)." Locked events and agents.
+     - **Callers.** "Clients that send or read `<old>` on the wire stop matching; the service contract hash changes." Wire fields, from `contractDiff.services`.
+   - **What `replaces` does** (when offered): "writes `replaces <old>` so stored state, locked history and old wire keys are read under the new name."
+   - Buttons: **Rename with `replaces`** (default, when the lock records the old name and the server can parse it, 4.1/2.1); **Rename anyway**; Cancel (built in).
+   - When `replaces` cannot be written (server below v0.791.0, a clause already exists, the declaration is not a recognised shape, or the lock does not record the name): the first button is absent, the detail says why in one line, and **Rename anyway** is the secondary button, not the default (the default, Esc, is Cancel). A rename of a never-locked symbol is `plain`: no modal at all.
+2. **`needsConfirmation` on the generated clause only.** The inserted ` replaces Old` carries `{ needsConfirmation: true, label: "Keep stored data: replaces Old", description: "bynk.schema.lock" }`. With `editor.rename.enablePreview` on (the user's choice), the Refactor Preview lists it as its own checkable row, so the user can see exactly what was added, and unchecking it yields a plain rename. Without that setting, the entry is applied with the rest. (Whether `needsConfirmation` on one entry forces the panel open on its own is VS Code behaviour I have not verified here; open question 4.)
+3. **After a plain "Rename anyway"**, an information message: "Renamed `<old>`. This is breaking against the lock. **Show Contract Diff** / **Undo**." **Show Contract Diff** runs `bynk.showContractDiff` for the file (`src/contractDiff.ts`, command contributed at `package.json:686`). It is a button and not a link inside the modal because a modal's detail is plain text; a link there would be unreliable and invisible to keyboard and screen-reader users. After **Rename with `replaces`** the message is "Renamed with `replaces`. **Show Contract Diff** to confirm it is compatible."
+
+**Accessibility and keyboard.** The modal and the notification are native, so focus, tab order, Esc and screen-reader announcement are VS Code's. Text states the consequence in words, not by colour or icon; button labels carry the action ("Rename with `replaces`"), not "OK". The default button is the safe one (`replaces` where offered, else Cancel). Refactor Preview is keyboard-operable (arrow keys, space to toggle, `Ctrl/Cmd+Enter` to apply, `Esc` to discard). The Contract Diff view itself is covered by its own accessibility work, not this one.
+
+### 4.5 Edits
+
+**What a contract-aware rename touches.**
+
+- The **declaration**: the server's name edit, unchanged.
+- **Every reference**: the server's edits, unchanged (`plan_rename` adds the declaration and all references, `index_queries.rs:1075`; doc-link rewrites per `lib.rs:5352`).
+- **One insertion**: the `replaces` clause, added to the declaration.
+  - Class: ` replaces Old` immediately after the **new name** in `agent New`. The new name's edit is the server's declaration edit, whose end is the insertion point; no scan is needed. `agent Basket replaces Cart {`.
+  - Field: ` replaces old` at the end of the field's type, refinement and annotations, before any ` = <init>`, `,`, newline or `}`. The scan starts from the declaration edit (the new name), skips `: Type` with bracket depth (`Cell[String]`, `Map[K, List[V]]`), a `where …` refinement and `@…(…)` annotations, and stops at the first depth-zero `=`, `,`, `}` or newline. Slice 2 handles **single-line** declarations and, in a multi-line declaration, falls back to **Rename anyway** with the reason shown. Where a clause already exists, see open question 7.
+
+**Never touched**, enforced by a unit test (section 6):
+
+- `bynk.schema.lock`. The compiler writes it on build (`bynk-tests/tests/system/field_rename_lock.rs`, "reading and writing the lock the way `bynk-driver`'s production callers do"). A rename edits source only; the next `bynk compile`/`build` records `renamed_from`. Editing the lock by hand is exactly what `bynk.agent.replaces_unknown` text warns about.
+- `bynk.deploy.lock`. The deploy ledger; only `bynk deploy` writes it.
+- Any file outside the server's edit set, and any `.bynk` file not already in it. The extension adds one text insertion to one document that the server's edit already names, so no new file is ever opened or created.
+- The migration of stored state itself. `replaces` carries data forward at load; `bynk migrate` is separate.
+
+**Applying.** The server's edit is versioned `documentChanges` across files (`lib.rs:5315-5321`, "versioned edits"). `addReplaces` adds one `TextEdit` to the existing versioned entry for the declaration's file (the same `version` stamp), as `vscode.WorkspaceEdit` text edits with `{ needsConfirmation, label }` metadata. Edits are not merged into other files; if the declaration's file is not in the set, the rename is `plain` and the extension says nothing.
+
+## 5. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Writing `replaces` for a name the lock does not record creates an error. | Offered only when signal L confirms the lock records the old name (4.2). |
+| `serverInfo.version` is the crate version, not the compiler's, for user-supplied servers. | Gate field `replaces` on the version and degrade to warn-only on a failed parse; question 6. |
+| Field-insertion scan mis-positions the clause. | Single-line declarations only in slice 2; the unit tests cover the shapes in 4.3; the integration test asserts the compiler accepts the result. |
+| The modal annoys users renaming freely before the first build. | No modal when the lock is absent or lacks the symbol, which is the common case in a new project. |
+| A stale `typeModel` or lock after an edit misclassifies. | Both are re-asked at rename time through the hub cache with `fresh`; an unsaved lock edit is irrelevant (the lock is never hand-edited). |
+| The hover text disagrees with the release notes about `Map`/`Set`/`Cache`/`Log` (F4). | We write the clause for every store field; if the compiler refuses a kind, the next diagnostics round says so, and the user can Undo. |
+| Middleware sits on every rename; a slow `typeModel` would slow F2. | Candidates only (S); one cached request; 1.5 s budget then `unknown` (plain). |
+| The clause is left in source after it settles. | Not our concern: `bynk.field.replaces_settled` says when to delete it; we may link it later. |
+
+## 6. Testing
+
+Unit (dependency-free, `test/suite/*.unit.test.ts`, no `vscode`):
+
+- **Classifier.** Table-driven over the decision table in 4.2: each symbol kind against lock present or absent, `typeModel` present or missing, request failure, an old server without the flag.
+- **Edit building.** `addReplaces` over a table of declarations: class header; `name: T`; `name: Cell[String]`; `name: T where …`; with a trailing comma; with `@indexed(by: x)`; with `= init`; multi-line (refused); an existing clause (refused or replaced per question 7); a keyword-looking old name. Asserts the exact inserted text and offset, and that the result re-parses with the grammar in 4.3.
+- **Lock safety.** The edit set never names `bynk.schema.lock` or `bynk.deploy.lock`, and never a URI outside the server's.
+- **Prompt copy.** A pure function builds the modal detail from the classification: snapshot per position, including the "cannot write `replaces`" reasons.
+
+Integration (`test/suite/`, against the **real pinned server**, as `contractDiff.test.ts` is: "against the real language server"; there is no need for a fake):
+
+1. Seed a project with a `bynk.schema.lock` recording `agents."shop.Cart"` with store `owner`, and source declaring `agent Cart`.
+2. Run the rename through the wrapped provider (`vscode.commands.executeCommand("vscode.executeDocumentRenameProvider", uri, pos, "Basket")`, with the modal choice answered by a stub). Apply the edit; assert the source reads `agent Basket replaces Cart`.
+3. Assert the **lock file is byte-identical** before and after.
+4. Wait for `bynk/contractDiff` (`requestContractDiff` with `fresh = true`) and assert **no `breaking` change** for the class and no `bynk.agent.class_conflict`. A **negative control**: the plain "Rename anyway" path on a fixture shows a `breaking` row, so the assertion is not vacuous.
+5. The same for an event field and a `store` field (`owner` → `ownerName replaces owner`), against v0.884.8.
+6. Fallback: against a stubbed `initializeResult` with the flags removed, the rename is the server's edit unchanged, with no modal.
+
+The VS Code provider-ordering claim in 4.1 gets its own small test (a second rename provider registered in the test host, assert the order), so the choice of middleware is justified by an observation, not an assertion.
+
+## 7. Slices
+
+Refining #227's two slices: the research does not change their split, but changes their content and adds a prerequisite.
+
+- **Slice 0 (new, S): classifier and lock reader.** `renameContractCore.ts`: the pure classification (4.2), the read-only lock reader for `agents.*` and `events.*`, the version gate, and unit tests. No UI. This is the prerequisite for both slices and is what makes the fallback rule testable on its own.
+- **Slice 1 (S–M): agent class and the warning.** The middleware wrap; **Rename with `replaces`** for a locked agent class; the modal and the post-rename **Show Contract Diff** message for a locked or wire field; **Rename anyway** / **Cancel**. Needs only `contractDiff` (v0.429.0, below the floor) and `typeModel` (v0.875.0, optional). The integration test for the class, with its negative control.
+- **Slice 2 (M): field `replaces`.** The single-line field insertion (4.5); the version gate (v0.791.0); event, record and store fields; the integration tests for fields. Not blocked on the pin bump: v0.884.8 is already the pin.
+- **Slice 3 (S, follow-up): the long tail.** Multi-line declarations; an existing clause; surfacing `bynk.field.replaces_settled` ("delete the clause").
+
+## 8. Open questions for the maintainer
+
+1. **Wrap or a second provider?** (a) Middleware on the server's provider. (b) A second provider. **Recommend (a)**: one edit, the server's validation stays, no ordering to rely on.
+2. **Where is the decision made?** (a) A modal with **Rename with `replaces`** / **Rename anyway** / Cancel. (b) The Refactor Preview only. (c) A notification afterwards only. **Recommend (a)**, with the generated clause labelled for the preview and a **Show Contract Diff** message after the edit.
+3. **Is the default button the safe one?** (a) `replaces` is the default; Esc cancels. (b) Always Cancel. **Recommend (a)** where `replaces` is offered, Cancel otherwise.
+4. **`needsConfirmation` on the clause: keep or drop?** It is only useful if VS Code shows the preview when set, which I have not verified in this repository. (a) Keep, behind `editor.rename.enablePreview`. (b) Drop it. **Recommend (a)**, verified by a test host check in slice 1; drop if it has no effect.
+5. **A never-locked symbol.** (a) Plain rename, no prompt. (b) Prompt anyway "this will break once locked". **Recommend (a)**: writing `replaces` would be an error (`replaces_unknown`).
+6. **How to gate field `replaces`.** (a) `serverInfo.version` >= v0.791.0. (b) Probe the result (apply the clause, check the next diagnostics round for a parse error, offer Undo). (c) Ask the compiler team for an `experimental.fieldReplaces` flag. **Recommend (a) now, (c) as a request** (the crate-version caveat in 2.1 is the reason).
+7. **A field that already has a `replaces` clause** (a second rename). (a) Replace the old name with the previous one, keeping the lock's history. (b) Refuse and fall back to **Rename anyway**. (c) Refuse with an explanation. **Recommend (b) in slice 2** until the compiler's behaviour for a clause edit is confirmed by a test.
+8. **Where to confirm what the lock holds.** (a) Read `bynk.schema.lock` from the extension (read-only). (b) Ask for a request that returns "locked" per symbol. **Recommend (a) now**; (b) as a compiler request that would also remove the lock-format coupling.
+9. **Stored fields of `Map`/`Set`/`Cache`/`Log`.** The release rows say they can be renamed with `replaces` (v0.798.0, v0.803.0); the clause's hover text says they cannot (F4). **Recommend offering the clause for all kinds**, relying on the compiler's own diagnostic if it disagrees.
+10. **Which signals gate the modal?** (a) Lock plus `typeModel`, as designed. (b) Lock only, ignoring `wire`. **Recommend (a)**: wire-only changes are exactly the case the issue wants to catch, and `typeModel` is available at the pin.
+11. **Timing budget.** 1.5 s for the classifier before falling to a plain rename: right, or should the rename wait?
+
+## 9. Findings outside this document's scope (for the coordinator)
+
+- **F1.** #227 says the field `replaces` (bynk-lang/bynk#3793) is "expected in v0.884.8 (#249)". The release rows put it in **v0.791.0**, with storage kinds in v0.798.0 and v0.803.0 and nested records in v0.793.0 and v0.813.0 (`v0-884-5.md:193-209`). The issue text may want correcting.
+- **F2.** The issue cites `AgentEntry.renamed_from` as "v0.639.1"; I found the clause in v0.380.0 (`v0-403-3.md:73`) and `renamed_from` in `bynk-check/src/contract_compat.rs:118`. I could not tie `v0.639.1` to the clause from the source, so I used v0.380.0.
+- **F3.** No shipped release page names the first version of `bynk/agentStateModel` or `bynk/wireContract` (the earliest rows are additions to them). Slice 0 uses the capability flags, not a version, for both; confirm the first versions with the compiler team if the exact floor matters.
+- **F4.** `bynk-ide/src/field_rename.rs:12` (`REPLACES_DOC`) says "Not for a `Map`, `Set`, `Cache` or `Log`", but the release rows say Map/Set (v0.798.0) and Cache/Log/indexed Map (v0.803.0) can be renamed with `replaces`. One of them is stale.
+- **F5.** `bynk-lsp/src/lib.rs:5261` (`prepare_rename`) says it refuses "locals, methods, record fields…", but `plan_rename` accepts methods and record fields (`index_queries.rs:1049`). The comment is stale; the behaviour matters here.
+- **F6.** The server has no "is this symbol locked" request; the extension must parse `bynk.schema.lock` (open question 8).
+
+## Appendix: sources read
+
+All `bynk-lang/bynk` paths are at tag [`v0.884.8`](https://github.com/bynk-lang/bynk/tree/v0.884.8) (`f49a27d`); line numbers are at that tag. Read-only.
+
+**Compiler: syntax and checks**
+- [`bynk-syntax/src/parser/declarations.rs` 3930-3941, 4315-4318](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-syntax/src/parser/declarations.rs): `agent New replaces Old`; store-field clause.
+- [`bynk-syntax/src/parser/types.rs` 345-349](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-syntax/src/parser/types.rs): record/event field clause.
+- [`bynk-syntax/src/parser.rs` 1348-1367](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-syntax/src/parser.rs): `parse_field_replaces`.
+- [`bynk-syntax/src/ast.rs` 2017, 2128, 3463](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-syntax/src/ast.rs): the `replaces` fields.
+- [`bynk-syntax/src/diagnostics.rs` 648, 849, 854, 2284-2302](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-syntax/src/diagnostics.rs): the agent and field diagnostics and their explanations.
+- [`bynk-ide/src/field_rename.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-ide/src/field_rename.rs): editor surfaces of the clause; `in_replaces_position`.
+- [`bynk-check/src/contract_compat.rs` 118, 463](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-check/src/contract_compat.rs): `renamed_from`.
+
+**Compiler tests**
+- [`bynk-tests/tests/system/field_rename_lock.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-tests/tests/system/field_rename_lock.rs): field `replaces` against the lock (events, store fields).
+- [`bynk-tests/tests/system/agent_state_schema_lock.rs` 118-138, 617-650, 747-806](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-tests/tests/system/agent_state_schema_lock.rs): plain store-field rename refused; class rename moves history; tombstones; mistyped `replaces`.
+
+**Server: rename and requests**
+- [`bynk-lsp/src/lib.rs` 5244-5420, 5860-5875, 5940-5988, 3446-3452](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/src/lib.rs): `prepare_rename`, `rename` (lock `Off`), `RenameOptions`, the custom-request flag table, `serverInfo`.
+- [`bynk-ide/src/index_queries.rs` 58-67, 1030-1075](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-ide/src/index_queries.rs): `prepare_rename`, `RenamePlan`, `plan_rename`.
+- [`bynk-lsp/src/type_model_request.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/src/type_model_request.rs), [`contract_diff_request.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/src/contract_diff_request.rs), [`agent_state_request.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/src/agent_state_request.rs), [`schema_lock.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/src/schema_lock.rs).
+- [`bynk-lsp/tests/rename_validation.rs`](https://github.com/bynk-lang/bynk/blob/v0.884.8/bynk-lsp/tests/rename_validation.rs): what the server's rename validates (collisions, capture, units, aliases); it has no contract case.
+
+**Release rows** (`site/src/content/docs/reference/releases/`)
+- [`v0-403-3.md:73`](https://github.com/bynk-lang/bynk/blob/v0.884.8/site/src/content/docs/reference/releases/v0-403-3.md) (v0.380.0, class `replaces`); [`v0-434-0.md:15,41`](https://github.com/bynk-lang/bynk/blob/v0.884.8/site/src/content/docs/reference/releases/v0-434-0.md) (v0.429.0 contract diff, v0.406.0 language-model tools); [`v0-639-1.md:42`](https://github.com/bynk-lang/bynk/blob/v0.884.8/site/src/content/docs/reference/releases/v0-639-1.md); [`v0-884-5.md:34,193-209`](https://github.com/bynk-lang/bynk/blob/v0.884.8/site/src/content/docs/reference/releases/v0-884-5.md) (v0.875.0 `typeModel`; v0.791.0, v0.793.0, v0.798.0, v0.803.0, v0.813.0 field `replaces`).
+
+**This repository**
+- `docs/design/deployment-diagram.md` (the shape), `package.json` (`bynkServerVersion`, `bynkServerMinVersion`, `vscode-languageclient`), `src/extension.ts:299` (client middleware), `src/contractDiff.ts` (`requestContractDiff`), `src/lmTools.ts:60-76` (capability-flag detection), `src/webview/contractDiffTypes.ts`, `src/webview/stateTypes.ts`, `src/server.ts:466-500` (version parsing), `src/deployReadiness.ts:52` (lock file), `test/suite/contractDiff.test.ts` (real-server integration pattern and lock fixture).
+- Issue [#227](https://github.com/bynk-lang/vscode-bynk/issues/227).
