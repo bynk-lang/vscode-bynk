@@ -326,4 +326,41 @@ describe("Bynk deployment diagram (#265)", () => {
     }
     assert.strictEqual(runs().filter((e) => e.argv?.includes("--yes")).length, 0);
   });
+
+  // #267: the page's messages, through the host's own handler (`bynk._deploymentPageMessage`;
+  // a test cannot post from inside the webview). The guard list is what the host last SENT.
+  describe("the page's messages (#267)", () => {
+    const page = (message: unknown) => vscode.commands.executeCommand<void>("bynk._deploymentPageMessage", message);
+    const shownNow = () => vscode.commands.executeCommand<DeploymentPayload | undefined>("bynk._deploymentDiagram");
+
+    it("the dropdown offers default and the environment on show, even for one the ledger lacks, and the host accepts exactly those", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      useFixture("deploy-plan-v0884.json");
+      const first = need(await show("qa-not-in-ledger"));
+      assert.ok(first.environments?.includes("default") && first.environments.includes("qa-not-in-ledger"), JSON.stringify(first.environments));
+      assert.strictEqual(runs().length, 1);
+      // Unlisted, flag-like, malformed: nothing runs.
+      for (const name of ["production-never-listed", "--yes", "-x", "", "a b", 5, null]) await page({ type: "selectEnvironment", name });
+      assert.strictEqual(runs().length, 1, "refused picks plan nothing");
+      // A listed pick plans that environment, read-only, and the page then shows it.
+      await page({ type: "selectEnvironment", name: "default" });
+      const ran = runs();
+      assert.strictEqual(ran.length, 2, "one more plan");
+      assert.deepStrictEqual(ran[1].argv, ["deploy", "--dry-run", "--format", "json", "--env", "default"]);
+      assert.strictEqual((await shownNow())?.environment, "default");
+    });
+
+    it("a reveal of an id the host never sent, or with a path of its own, does nothing", async function () {
+      if (process.platform === "win32") this.skip();
+      this.timeout(60_000);
+      useFixture("deploy-plan-v0884.json");
+      need(await show("staging"));
+      const before = vscode.window.activeTextEditor?.document.uri.toString();
+      await page({ type: "reveal", id: "no-such-worker#c0" });
+      await page({ type: "reveal", uri: vscode.Uri.file(path.join(dir, "bynk.toml")).toString(), range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } });
+      await page({ type: "reveal", id: "core-staging#c99" });
+      assert.strictEqual(vscode.window.activeTextEditor?.document.uri.toString(), before, "no editor opened");
+    });
+  });
 });

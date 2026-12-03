@@ -246,6 +246,34 @@ export function registerDeploymentDiagram(
     return out;
   };
 
+  /** What the page posted: default deny, checked against what the host last sent. The
+   *  promise settles when the action has (a pick plans), so a test can await it. */
+  const onPage = async (message: unknown): Promise<void> => {
+    const action = pageAction(message, knownFrom(shown));
+    if (!action) return;
+    switch (action.kind) {
+      case "pageError":
+        (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
+        return;
+      case "shared":
+        // Only `copyText` and `saveFile` reach here (checked by `pageAction`); a save
+        // goes through the Save dialog, and the page names no path.
+        shared.handle(message);
+        return;
+      case "reveal": {
+        // The id is one the host sent; the location is the host's own.
+        const loc = locations.get(action.id);
+        if (!loc || !vscode.workspace.isTrusted || !target || !allowLocalWork(target.root) || !allowedPageUri(loc.uri)) return;
+        void revealLocation(loc.uri, loc.range);
+        return;
+      }
+      case "selectEnvironment":
+        return selectEnvironment(action.name);
+      case "refresh":
+        return refresh();
+    }
+  };
+
   const ensurePanel = (payload: DeploymentPayload): void => {
     const title = `Bynk: Deployment — ${payload.environment}`;
     if (panel) {
@@ -282,33 +310,7 @@ export function registerDeploymentDiagram(
       latest++; // a plan still running has nowhere to land,
       running?.cancel(); // and is stopped, so it does not hold the queue
     });
-    created.webview.onDidReceiveMessage((message: unknown) => {
-      // The page is untrusted: default deny.
-      const action = pageAction(message, knownFrom(shown));
-      if (!action) return;
-      switch (action.kind) {
-        case "pageError":
-          (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
-          return;
-        case "shared":
-          // Only `copyText` and `saveFile` reach here (checked by `pageAction`); a save
-          // goes through the Save dialog, and the page names no path.
-          void shared.handle(message);
-          return;
-        case "reveal": {
-          // The id is one the host sent; the location is the host's own.
-          const loc = locations.get(action.id);
-          if (!loc || !vscode.workspace.isTrusted || !target || !allowLocalWork(target.root) || !allowedPageUri(loc.uri)) return;
-          void revealLocation(loc.uri, loc.range);
-          return;
-        }
-        case "selectEnvironment":
-          void selectEnvironment(action.name);
-          return;
-        case "refresh":
-          void refresh();
-      }
-    });
+    created.webview.onDidReceiveMessage((message: unknown) => void onPage(message));
     const initial: DeploymentUpdate = { type: "deployment", payload, planning: true };
     created.webview.html = renderWebviewHtml({
       webview: created.webview,
@@ -330,7 +332,10 @@ export function registerDeploymentDiagram(
       async () => {
         // Inside the gate: a refused (busy) request must not make the running plan's answer look stale.
         const mine = ++latest;
-        if (feedRoot && feedRoot.toString() !== root.toString()) feed.reset(); // another project: its drift is not this one's
+        if (feedRoot && feedRoot.toString() !== root.toString()) {
+          feed.reset(); // another project: its drift is not this one's,
+          arch = null; // and neither are its links
+        }
         feedRoot = root;
         target = { root, environment };
         void context.workspaceState.update(LAST_ENV_KEY, environment);
@@ -388,11 +393,13 @@ export function registerDeploymentDiagram(
         // The ledger may have moved while the plan ran: read it again, cheaply. The drift
         // is not waited for: the plan lands now, and the drift follows when it answers.
         await feed.quick();
-        await refreshArch(root);
         if (mine !== latest || !panel) return;
         const landed = compose();
         if (landed) post(landed, false);
         refreshOverlay(false, 0);
+        // The links follow when the language server answers, as the drift does: a busy or
+        // stuck server never keeps a finished plan off the page.
+        void refreshArch(root).then((changed) => changed && mine === latest && present());
       },
     );
     if (ran === "busy") {
@@ -481,6 +488,8 @@ export function registerDeploymentDiagram(
     // Test seams (not in package.json): the shape of each post, in order, and the
     // cancel the progress notification's button makes (the test API cannot press it).
     vscode.commands.registerCommand("bynk._deploymentPosts", () => [...posts]),
+    // The page's postMessage, as the host receives it (a test cannot post from inside a webview).
+    vscode.commands.registerCommand("bynk._deploymentPageMessage", (message: unknown) => onPage(message)),
     vscode.commands.registerCommand("bynk._cancelDeploymentPlan", () => running?.cancel()),
   );
 }

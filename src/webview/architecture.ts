@@ -28,6 +28,7 @@ import type { StructDiagram } from "../diagram/structure/ir";
 import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { ensureDiagramStyles } from "../diagram/style";
+import { SEQUENCE_EXPORT } from "../diagram/export";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import type { Drawing } from "../diagram/viewport";
 import { DiagramViewport } from "../diagram/viewport";
@@ -83,6 +84,7 @@ const actionsBar = buildToolbar({
   mermaid: () => (payload ? toMermaidArch(payload.model, expanded).text : null),
   drawing: () => (drawing ? { drawing, name: "architecture" } : null),
   fontFamily,
+  exportKind: SEQUENCE_EXPORT,
   extra: [eventsToggle],
 });
 let wired = false;

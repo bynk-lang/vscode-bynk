@@ -24,6 +24,7 @@ import { focusedRef, initTabOrder, restoreFocus, wireInteraction } from "../diag
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { elementAt, renderSequence, type SequenceRender } from "../diagram/sequence/render";
 import { ensureDiagramStyles } from "../diagram/style";
+import { SEQUENCE_EXPORT } from "../diagram/export";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import { type LiveView, loadPageState, savePageState, startLiveView, type VsCodeApi } from "./live";
@@ -114,6 +115,7 @@ function buildActions(): HTMLElement {
     mermaid: () => (payload ? toMermaid(payload.model, { fullLabels }).text : null),
     drawing: () => (current ? { drawing: current.drawing, name: fileName() } : null),
     fontFamily,
+    exportKind: SEQUENCE_EXPORT,
     // Model-diagrams slice 5: up a level, to the handler's context.
     extra: [
       fullLabelsButton(),
