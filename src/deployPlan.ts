@@ -548,7 +548,7 @@ export function planOutcome(
 
 /** What a dry run came to, for a caller that wants to draw a refused plan. It is
  *  `planOutcome`'s answer, except that a refused run whose stdout also carries a
- *  full plan (bynk prints one when the refusal comes once the plan is derived)
+ *  full plan
  *  is `plan-refused`: the same `detail`, `refusals` and `warnings` as the
  *  `failed` it would have been, and the parsed `plan` beside them. Never a `plan`:
  *  a refused plan is not one to deploy. A caller that does not draw (Deploy…,
@@ -557,6 +557,10 @@ export type PlanRunOutcome =
   | PlanOutcome
   | { kind: "plan-refused"; plan: DeployPlan; detail: string; refusals: PlanEntry[]; warnings?: PlanEntry[] };
 
+/** NOTE: bynk v0.884.8's `--dry-run` never prints a full plan beside a refusal
+ *  (its one plan-time refusal is made only on a real deploy), so `plan-refused`
+ *  is for a future driver, or a real-deploy one. Today a refused dry run is the
+ *  minimal document and comes back `failed`, exactly as from `planOutcome`. */
 export function planOutcomeKeepingPlan(
   result: { code: number | null; stdout: string; stderr: string },
   cancelled: boolean,
