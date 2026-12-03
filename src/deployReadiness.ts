@@ -291,7 +291,7 @@ export class DeployReadiness implements vscode.Disposable {
     try {
       const result = await runPlanReadOnly(root, deployArgs(target, "plan"), token);
       const outcome = planOutcome(result, token?.isCancellationRequested ?? false);
-      recordPlanSizes(root, target.environment, outcome); // #226: the plan's sizes feed the trend
+      recordPlanSizes(root, target, outcome); // #226: the plan's sizes feed the trend
       return outcome;
     } catch (e) {
       if (e instanceof BynkNotFoundError) return { kind: "unavailable", reason: "bynk is not installed (see Bynk: Doctor)" };

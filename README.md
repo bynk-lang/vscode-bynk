@@ -199,9 +199,7 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
   failed, and links to the view that fixes it. **Failed** is only a refusal
   `bynk` itself or Cloudflare would make: it blocks the extension's Deploy. A **warning** lets
   you choose **Deploy anyway** after a confirmation that names it. **Deploy…**
-  and **Show Deploy Plan** run the check first. The Worker-size check shows
-  "not available with this bynk" until `bynk` reports Worker sizes
-  (bynk-lang/bynk#3792). Read-only: nothing is provisioned or deployed, and only
+  and **Show Deploy Plan** run the check first. Read-only: nothing is provisioned or deployed, and only
   secret *names* are read, never a value. Answers are kept per environment and
   source state, and the open panel refreshes on save. (`bynk deploy --dry-run`
   records its schema in `bynk.schema.lock` even when it only plans; the editor
@@ -743,7 +741,7 @@ Available from the Command Palette under **Bynk**:
 | **Bynk: Clear Worker Logs** | Empty the log buffer and the channel. |
 | **Bynk: Deploy…** | Pick an environment and a scope (the whole project, a Worker group or one context), review the dry-run plan, then deploy from the plan in a terminal. `bynk` asks you to confirm before it changes anything. |
 | **Bynk: Show Deploy Plan** | The same plan for review only. It never deploys. |
-| **Bynk: Measure Worker Sizes** | Run `bynk build --target workers --format json` and show each Worker's compressed size against Cloudflare's limit in the status bar and the Environments view. Needs `bynk` v0.884.8 or later and an installed `wrangler`. |
+| **Bynk: Measure Worker Sizes** | Run `bynk build --target workers --format json` and show each Worker's uncompressed size against Cloudflare's limit in the status bar and the Environments view. Needs `bynk` v0.884.8 or later and an installed `wrangler`. |
 | **Bynk: Check Deploy Readiness…** | Pick an environment and a scope and see every check that could stop or spoil a deploy: contract and schema changes, pending migrations, secrets, orphans, a context moving Worker script, tests. Read-only. **Deploy…** and **Show Deploy Plan** run it first. |
 | **Bynk: Tail Deployed Logs…** | Pick an environment (and a context or Worker group, when there are several) and stream the deployed Worker's logs with `bynk tail`, in a terminal, with stack frames at their `.bynk` lines. Needs a `bynk` with the command (v0.436.0 or newer). |
 | **Bynk: Copy Playground Link** / **Bynk: Open in Playground** | Share the selection (or a single-file program, whole) as a [playground](https://playground.bynk-lang.dev) link. The code is compressed into the URL fragment, so it never reaches a server; a snippet too large for a link is refused, not truncated. The link opens your code as it is; the playground's Run calls only the `on call` handler of a `service playground`, so code without one opens and shows diagnostics but Run has nothing to call (the command says so). Also in the editor context menu, and on the web. |

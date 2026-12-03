@@ -16,6 +16,8 @@ import {
   formatTrend,
   parseBuildReport,
   parseBundleSize,
+  planScope,
+  rejectsFormatFlag,
   readHistory,
   recordSnapshot,
   scopeKey,
@@ -363,5 +365,35 @@ describe("a Worker's tooltip and node match", () => {
     assert.strictEqual(sizeForWorker(sizes, "shop-payment", ["shop.payment"], same)?.rawBytes, 1);
     assert.strictEqual(sizeForWorker(sizes, "x", ["a"], same), undefined, "a subset of a Worker's contexts is not that Worker");
     assert.strictEqual(sizeForWorker(sizes, "x", [], same), undefined);
+  });
+});
+
+describe("which plans are recorded, and a build that is too old (#226)", () => {
+  it("records only a plan for the whole environment, so a scoped plan cannot replace the full one", () => {
+    const full = planScope("/p", { environment: "staging" });
+    assert.strictEqual(full, scopeKey("/p", "plan", "staging"));
+    assert.strictEqual(planScope("/p", { environment: "staging", context: "" , worker: "" }), full, "an empty scope is the whole project");
+    assert.strictEqual(planScope("/p", { environment: "staging", context: "shop.payment" }), undefined);
+    assert.strictEqual(planScope("/p", { environment: "staging", worker: "core" }), undefined);
+  });
+
+  it("keeps every Worker's size and the trend when a scoped plan follows a full one", () => {
+    const snap = (at: number, ...workers: WorkerSize[]) => ({ at, workers });
+    const key = planScope("/p", { environment: "staging" }) as string;
+    let h = recordSnapshot({}, key, snap(1, size("a", 10 * MIB), size("b", 20 * MIB)));
+    // A scoped plan (one Worker) has no scope key: nothing is recorded.
+    const scoped = planScope("/p", { environment: "staging", worker: "a" });
+    if (scoped) h = recordSnapshot(h, scoped, snap(2, size("a", 11 * MIB)));
+    h = recordSnapshot(h, key, snap(3, size("a", 11 * MIB), size("b", 20 * MIB)));
+    assert.deepStrictEqual(h[key].latest.workers.map((w) => w.worker), ["a", "b"]);
+    assert.strictEqual(trendOf(h[key], "a"), MIB);
+    assert.strictEqual(trendOf(h[key], "b"), 0);
+  });
+
+  it("tells a bynk with no --format on build from a broken build", () => {
+    assert.ok(rejectsFormatFlag("error: unexpected argument '--format' found\n\nUsage: bynk build"));
+    assert.ok(rejectsFormatFlag("error: unrecognized option '--format'"));
+    assert.ok(!rejectsFormatFlag("bynk: error: type mismatch in shop.bynk"));
+    assert.ok(!rejectsFormatFlag(""));
   });
 });

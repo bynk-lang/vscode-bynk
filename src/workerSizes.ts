@@ -12,12 +12,14 @@ import * as vscode from "vscode";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { reportBynkNotFound } from "./doctor";
-import type { PlanOutcome } from "./deployPlan";
+import type { DeployTarget, PlanOutcome } from "./deployPlan";
 import { planSizes } from "./deployPlan";
 import {
   budgetLine,
   budgets,
   parseBuildReport,
+  planScope,
+  rejectsFormatFlag,
   readHistory,
   recordSnapshot,
   scopeKey,
@@ -71,10 +73,11 @@ class WorkerSizeStore implements vscode.Disposable {
 let store: WorkerSizeStore | undefined;
 
 /** Keep the sizes a deploy plan came with (bynk v0.884.8 and later). A plan with none, or a failed one, records nothing. */
-export function recordPlanSizes(root: vscode.Uri, environment: string, outcome: PlanOutcome): void {
+export function recordPlanSizes(root: vscode.Uri, target: DeployTarget, outcome: PlanOutcome): void {
   if (outcome.kind !== "plan") return;
+  const scope = planScope(root.fsPath, target); // a plan for one context or Worker is a subset: not recorded
   const { measured } = planSizes(outcome.plan);
-  if (measured.length > 0) store?.record(scopeKey(root.fsPath, "plan", environment), measured);
+  if (scope && measured.length > 0) store?.record(scope, measured);
 }
 
 /** The sizes the Environments view shows for an environment of `root`. */
@@ -154,14 +157,19 @@ async function measure(sizes: WorkerSizeStore): Promise<void> {
     else void vscode.window.showErrorMessage(`Bynk: could not measure Worker sizes: ${String(e)}`);
     return;
   }
+  if (result.code === null) return; // cancelled: the user asked for that
   const parsed = result.code === 0 ? parseBuildReport(result.stdout) : undefined;
   if (!parsed) {
+    if (rejectsFormatFlag(result.stderr)) {
+      void vscode.window.showInformationMessage(`Bynk: no Worker sizes: ${SIZES_NEED_NEWER_BYNK}.`);
+      return;
+    }
     const first = (result.stderr || result.stdout).split("\n").find((l) => l.trim() !== "")?.trim() ?? "no reason given";
     void vscode.window.showErrorMessage(`Bynk: the build failed, so no Worker sizes: ${first}`);
     return;
   }
   if (parsed.kind === "none") {
-    void vscode.window.showInformationMessage(`Bynk: no Worker sizes: ${parsed.reason}. ${parsed.reason.includes("newer bynk") ? SIZES_NEED_NEWER_BYNK + "." : ""}`.trim());
+    void vscode.window.showInformationMessage(`Bynk: no Worker sizes: ${parsed.reason}.`);
     return;
   }
   sizes.record(scopeKey(root.fsPath, "build"), parsed.workers);

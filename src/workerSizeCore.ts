@@ -92,10 +92,10 @@ export function parseBuildReport(text: string): BuildSizes {
   try {
     doc = JSON.parse(text);
   } catch {
-    return { kind: "none", reason: "this bynk does not report Worker sizes (it needs a newer bynk)" };
+    return { kind: "none", reason: NEEDS_NEWER };
   }
   const o = rec(doc);
-  if (!Array.isArray(o.workers)) return { kind: "none", reason: "this bynk does not report Worker sizes (it needs a newer bynk)" };
+  if (!Array.isArray(o.workers)) return { kind: "none", reason: NEEDS_NEWER };
   if (o.workers.length === 0) {
     return { kind: "none", reason: "the build made no Workers (set `target = \"workers\"` under `[build]`)" };
   }
@@ -125,11 +125,29 @@ export interface WorkerBudget {
   state: BudgetState;
 }
 
-/** The Worker-size limit: the CLI's own, when it reports one, else the table's (the
+/** The Worker-size limit: the CLI's own, when it reports one (bynk v0.884.8 never does, and
+ *  has not said which size it would apply to: it is taken as the limit on the uncompressed
+ *  bundle, which is what is compared), else the table's (the
  *  same on both plans, so either column). 0, which reads every Worker as over, only if
  *  the table had no value. */
 export function workerLimit(size: BundleSize): number {
   return size.limitBytes ?? limitOf("workerSize", DEFAULT_PLAN) ?? 0;
+}
+
+/** Whether a failed `bynk build --format json` failed because that `bynk` has no `--format`
+ *  on `build` (clap's "unexpected argument '--format' found"): a toolchain that needs
+ *  updating, not a broken build. */
+export function rejectsFormatFlag(text: string): boolean {
+  return /unexpected argument ['"`]?--format\b|unrecognized (?:option|argument)[^\n]*--format\b/i.test(text);
+}
+
+/** The scope a plan's sizes are recorded under, or `undefined` for a plan that covers
+ *  only part of the environment (`--context`, `--worker`): its sizes are a subset, and
+ *  recorded as the environment's they would hide every other Worker and break the trend.
+ *  An empty context or Worker means the whole project, as `deployArgs` reads it. */
+export function planScope(root: string, target: { environment: string; context?: string; worker?: string }): string | undefined {
+  if (target.context || target.worker) return undefined;
+  return scopeKey(root, "plan", target.environment);
 }
 
 /** The size that counts against the limit: the uncompressed bundle. */

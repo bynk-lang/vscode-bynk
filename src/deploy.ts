@@ -201,7 +201,7 @@ class DeployView implements vscode.Disposable {
       return;
     }
     const outcome = prefetched ?? planOutcome(result as BynkResult, cancelled);
-    if (!prefetched) recordPlanSizes(next.root, next.target.environment, outcome); // #226
+    if (!prefetched) recordPlanSizes(next.root, next.target, outcome); // #226
     this.state = settledState(this.state, next, outcome);
     if (outcome.kind === "cancelled") return; // the user pressed Cancel
     if (outcome.kind === "failed") {

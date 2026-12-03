@@ -256,9 +256,9 @@ export interface EnvironmentsInput {
   groups?: WorkerGroup[];
   /** `bynk migrate status`, or why it is not available. */
   migrations: { kind: "status"; classes: ClassStatus[] } | { kind: "unavailable"; detail: string };
-  /** #226: the Workers' sizes from `bynk`'s last measurement for an environment, and the
-   *  plan that chooses the limit. Absent (or `undefined` for an environment) when nothing
-   *  was measured: the view then shows no size at all. */
+  /** #226: the Workers' sizes from `bynk`'s last measurement for an environment. Absent
+   *  (or `undefined` for an environment) when nothing was measured: the view then shows
+   *  no size at all. */
   sizes?: (environment: string) => { history: ScopeHistory } | undefined;
 }
 
