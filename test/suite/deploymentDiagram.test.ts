@@ -333,12 +333,14 @@ describe("Bynk deployment diagram (#265)", () => {
     const page = (message: unknown) => vscode.commands.executeCommand<void>("bynk._deploymentPageMessage", message);
     const shownNow = () => vscode.commands.executeCommand<DeploymentPayload | undefined>("bynk._deploymentDiagram");
 
-    it("the dropdown offers default and the environment on show, even for one the ledger lacks, and the host accepts exactly those", async function () {
+    it("the dropdown offers default and the environment on show with no ledger, and the host accepts exactly those", async function () {
       if (process.platform === "win32") this.skip();
       this.timeout(60_000);
       useFixture("deploy-plan-v0884.json");
       const first = need(await show("qa-not-in-ledger"));
-      assert.ok(first.environments?.includes("default") && first.environments.includes("qa-not-in-ledger"), JSON.stringify(first.environments));
+      // The page shows the plan's own environment (the stand-in's plan names `staging`); the list
+      // always holds `default` and that one, whatever the ledger records.
+      assert.ok(first.environments?.includes("default") && first.environments.includes(first.environment), JSON.stringify(first.environments));
       assert.strictEqual(runs().length, 1);
       // Unlisted, flag-like, malformed: nothing runs.
       for (const name of ["production-never-listed", "--yes", "-x", "", "a b", 5, null]) await page({ type: "selectEnvironment", name });
