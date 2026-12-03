@@ -243,13 +243,19 @@ describe("deploy readiness core (#221)", () => {
     });
     it("names each structured refusal verbatim and blocks (#260)", () => {
       const refusals = [
-        { code: "bynk.deploy.recreate_needs_yes", message: "would recreate `q`" },
+        { code: "bynk.deploy.recreate_needs_yes", message: "would recreate `q`", override: "--yes" },
         { code: "bynk.deploy.pins_unreadable", message: "cannot read pins" },
       ];
-      const r = evaluateReadiness(input({ plan: { kind: "failed", detail: "ignored", refusals } }));
+      const warnings = [{ code: "bynk.deploy.account_note", message: "a note" }];
+      const r = evaluateReadiness(input({ plan: { kind: "failed", detail: "ignored", refusals, warnings } }));
       const p = check(r, "plan");
       assert.strictEqual(p.status, "fail");
-      assert.deepStrictEqual(p.details, refusals.map((e) => `${e.code}: ${e.message}`));
+      assert.deepStrictEqual(p.details, [
+        "bynk.deploy.recreate_needs_yes: would recreate `q` (override: --yes)",
+        "bynk.deploy.pins_unreadable: cannot read pins",
+        "warning: bynk.deploy.account_note: a note",
+      ]);
+      assert.match(p.summary, /2 refusals/);
       assert.strictEqual(r.verdict, "blocked");
     });
     it("is not checked, and does not block, when the plan was not run", () => {

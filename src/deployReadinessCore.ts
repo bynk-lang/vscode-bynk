@@ -331,7 +331,7 @@ function planChecks(input: ReadinessInput): ReadinessCheck[] {
             ...(plan.refusals && plan.refusals.length > 0
               ? {
                   summary: `bynk refuses this deploy: ${plural(plan.refusals.length, "refusal")}`,
-                  details: plan.refusals.map(entryLine),
+                  details: [...plan.refusals.map(entryLine), ...(plan.warnings ?? []).map((w) => `warning: ${entryLine(w)}`)],
                 }
               : {
                   summary: `bynk refuses to plan this deploy: ${firstLine(plan.detail) || "no reason given"}`,

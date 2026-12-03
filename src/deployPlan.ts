@@ -241,7 +241,10 @@ export type PlanOutcome =
   | { kind: "cancelled" };
 
 /** An entry as the driver's stderr prints it. */
-export const entryLine = (e: PlanEntry): string => (e.code ? `${e.code}: ${e.message}` : e.message);
+export const entryLine = (e: PlanEntry): string => {
+  const line = e.code ? `${e.code}: ${e.message}` : e.message;
+  return e.override ? `${line} (override: ${e.override})` : line;
+};
 
 /** The refusals and warnings of a refused run's stdout (#3797: `refusals` lists
  *  why, whether or not the plan was derived), or undefined when the text is not
@@ -278,7 +281,9 @@ export function planOutcome(
   if (refused) {
     return {
       kind: "failed",
-      detail: refused.refusals.map(entryLine).join("\n"),
+      // The refusals first, then what the driver printed besides (build errors,
+      // hints, an unapproved-requirement note), which the approvals check reads.
+      detail: [refused.refusals.map(entryLine).join("\n"), result.stderr.trim()].filter((t) => t !== "").join("\n\n"),
       refusals: refused.refusals,
       ...(refused.warnings.length > 0 ? { warnings: refused.warnings } : {}),
     };
@@ -330,8 +335,9 @@ export function renderPlanHtml(plan: DeployPlan, opts: PlanViewOptions): string 
         `<button class="link" data-action="readiness">Check Deploy Readiness</button></p>`,
     );
   }
-  if (opts.warnings && opts.warnings.trim()) {
-    out.push(`<section class="warnings"><h2>Warnings</h2><pre>${e(opts.warnings.trim())}</pre></section>`);
+  const warningText = [opts.warnings?.trim() ?? "", ...(plan.warnings ?? []).map(entryLine)].filter((t) => t !== "").join("\n");
+  if (warningText) {
+    out.push(`<section class="warnings"><h2>Warnings</h2><pre>${e(warningText)}</pre></section>`);
   }
   if (plan.order.length > 0) {
     out.push(

@@ -255,7 +255,7 @@ describe("planOutcome and settledState", () => {
       const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal, second], warnings: [] }), stderr: "x" }, false);
       assert.deepStrictEqual(o, {
         kind: "failed",
-        detail: `${refusal.code}: ${refusal.message}\n${second.code}: ${second.message}`,
+        detail: `${refusal.code}: ${refusal.message} (override: --yes)\n${second.code}: ${second.message}\n\nx`,
         refusals: [refusal, second],
       });
     });
@@ -270,6 +270,11 @@ describe("planOutcome and settledState", () => {
       }
     });
 
+    it("keeps what the driver printed on stderr after the refusals", () => {
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal] }), stderr: "bynk.requires.unapproved: x\n" }, false);
+      assert.ok(o.kind === "failed" && o.detail.endsWith("\n\nbynk.requires.unapproved: x"));
+    });
+
     it("fails closed when a plan lists refusals but the exit says success", () => {
       assert.strictEqual(planOutcome({ code: 0, stdout: full({ refusals: [refusal] }), stderr: "" }, false).kind, "failed");
     });
@@ -280,13 +285,15 @@ describe("planOutcome and settledState", () => {
       }
     });
 
-    it("reads a plan from an older driver (no refusals key) and shows warnings without failing", () => {
+    it("reads a plan from an older driver (no refusals key); a plan's warnings are rendered, not failing", () => {
       assert.strictEqual(parseDeployPlan(FIXTURE).refusals, undefined);
       const o = planOutcome({ code: 0, stdout: full({ refusals: [], warnings: [warning] }), stderr: "warned" }, false);
       assert.strictEqual(o.kind, "plan");
       if (o.kind === "plan") {
         assert.deepStrictEqual(o.plan.warnings, [warning]);
         assert.strictEqual(o.warnings, "warned");
+        const html = renderPlanHtml(o.plan, { target: { environment: "staging" }, canDeploy: true, warnings: o.warnings });
+        assert.ok(html.includes("warned") && html.includes("bynk.deploy.account_note: a note"));
       }
     });
   });
