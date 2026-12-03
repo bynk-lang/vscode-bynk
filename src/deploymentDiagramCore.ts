@@ -30,6 +30,9 @@ export interface DeploymentPayload {
    *  view when the run was refused with no plan. */
   refusals: PlanEntry[];
   warnings: PlanEntry[];
+  /** What `bynk` printed on stderr beside a plan (a Worker it could not bundle,
+   *  say), trimmed and clipped: the page lists it under Warnings. */
+  stderr?: string;
 }
 
 /** Longest text the page is handed for one entry; the rest is cut, so a hostile
@@ -49,9 +52,6 @@ function boundedEntries(list: readonly PlanEntry[]): PlanEntry[] {
 }
 
 const entriesOf = (list: readonly PlanEntry[] | undefined): PlanEntry[] => boundedEntries(list ?? []);
-
-/** Where to put a `bynk` that is missing, broken or too old. */
-export const UPDATE_HINT = "Update the bynk toolchain, or point the `bynk.bynkPath` setting at a newer `bynk`.";
 
 export function untrustedPayload(environment: string): DeploymentPayload {
   return {
@@ -97,7 +97,8 @@ export function failedPayload(environment: string, text: string, missing = false
     notice: {
       kind: "failed",
       title: missing ? "bynk could not be run" : "The plan could not be made",
-      text: clip(missing ? `${text} ${UPDATE_HINT}` : text),
+      // A missing bynk's own message already says how to install or point at one.
+      text: clip(text),
     },
   };
 }
@@ -109,6 +110,8 @@ export function payloadForOutcome(
   environment: string,
   groups: readonly WorkerGroup[] = [],
   found?: string,
+  /** The run's stderr, shown beside a drawn plan. */
+  stderr?: string,
 ): DeploymentPayload {
   switch (outcome.kind) {
     case "cancelled":
@@ -132,6 +135,8 @@ export function payloadForOutcome(
     case "plan":
     case "plan-refused": {
       const plan: DeployPlan = outcome.plan;
+      const notes = clip((stderr ?? (outcome.kind === "plan" ? outcome.warnings : "")).trim());
+      const withNotes = notes ? { stderr: notes } : {};
       const model = buildDeploymentModel(plan, groups);
       const unavailable = diagramUnavailableMessage(model.capabilities, found);
       if (unavailable) {
@@ -140,6 +145,7 @@ export function payloadForOutcome(
           environment: model.environment || environment,
           refusals: entriesOf(model.refusals),
           warnings: entriesOf(model.warnings),
+          ...withNotes,
           notice: { kind: "unavailable", title: "This bynk is too old to draw the deployment", text: unavailable },
         };
       }
@@ -148,6 +154,7 @@ export function payloadForOutcome(
         model,
         refusals: entriesOf(model.refusals),
         warnings: entriesOf(model.warnings),
+        ...withNotes,
         ...(outcome.kind === "plan-refused"
           ? {
               notice: {

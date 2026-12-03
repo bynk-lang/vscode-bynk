@@ -231,12 +231,29 @@ describe("deployment drawing and page (#265)", () => {
     }
   });
 
-  it("says why a Worker has no size", async () => {
-    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: payloadOf(NO_SIZE) } });
+  it("lists what bynk printed on stderr under Warnings, as text", async () => {
+    const payload = { ...payloadOf(NO_SIZE), stderr: `warning: no bundle size for Worker\n${HOSTILE}` };
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload } });
     try {
       page.load("deployment");
       await until(() => page.root.querySelector(".bynk-deploy-legend") !== null, "the legend");
-      assert.match(page.root.querySelector(".bynk-deploy-legend")?.textContent ?? "", /No size: needs bynk v0\.870\.0/);
+      const box = page.root.querySelector(".bynk-deploy-stderr");
+      assert.ok(box?.textContent?.includes("no bundle size for Worker"));
+      assert.ok(box?.textContent?.includes(HOSTILE), "as text");
+      assert.strictEqual(page.root.querySelectorAll("img, script").length, 0);
+      assert.doesNotMatch(page.root.querySelector(".bynk-deploy-legend")?.textContent ?? "", /No size/, "no size claim while sizes are not drawn");
+    } finally {
+      page.dispose();
+    }
+  });
+
+  it("takes the minimap away when the next view has nothing to draw", async () => {
+    const page = setupDom({ __BYNK_DEPLOYMENT__: { type: "deployment", payload: payloadOf(FULL) } });
+    try {
+      page.load("deployment");
+      await until(() => page.document.querySelector(".bynk-minimap") !== null, "the minimap");
+      page.post({ type: "deployment", payload: payloadForOutcome({ kind: "cancelled" }, "staging"), planning: false });
+      assert.strictEqual(page.document.querySelector(".bynk-minimap"), null);
     } finally {
       page.dispose();
     }

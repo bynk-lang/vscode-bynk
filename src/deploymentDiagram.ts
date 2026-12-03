@@ -42,6 +42,8 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
   let output: vscode.OutputChannel | undefined;
   const gate = new RefreshGate();
   let latest = 0;
+  /** The running plan's own cancellation: closing the panel stops the build. */
+  let running: vscode.CancellationTokenSource | undefined;
 
   const post = (payload: DeploymentPayload, planning: boolean): void => {
     shown = payload;
@@ -70,7 +72,8 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
       panel = undefined;
       shown = undefined;
       target = undefined;
-      latest++; // a plan still running has nowhere to land
+      latest++; // a plan still running has nowhere to land,
+      running?.cancel(); // and is stopped, so it does not hold the queue
     });
     created.webview.onDidReceiveMessage((message: unknown) => {
       // The page is untrusted: default deny.
@@ -108,20 +111,29 @@ export function registerDeploymentDiagram(context: vscode.ExtensionContext): voi
         post(planningPayload(environment), true);
         let payload: DeploymentPayload;
         try {
-          let cancelled = false;
-          const result = await vscode.window.withProgress(
-            {
-              location: vscode.ProgressLocation.Notification,
-              title: `Bynk: planning the deployment diagram for ${environment}…`,
-              cancellable: true,
-            },
-            (_progress, token) => {
-              token.onCancellationRequested(() => (cancelled = true));
-              return runPlanReadOnly(root, deployArgs({ environment }, "plan"), token);
-            },
-          );
+          const cts = (running = new vscode.CancellationTokenSource());
+          let result: Awaited<ReturnType<typeof runPlanReadOnly>>;
+          let cancelled: boolean;
+          try {
+            result = await vscode.window.withProgress(
+              {
+                location: vscode.ProgressLocation.Notification,
+                title: `Bynk: planning the deployment diagram for ${environment}…`,
+                cancellable: true,
+              },
+              (_progress, token) => {
+                // Cancelling the notification, or closing the panel, stops the one run.
+                token.onCancellationRequested(() => cts.cancel());
+                return runPlanReadOnly(root, deployArgs({ environment }, "plan"), cts.token);
+              },
+            );
+          } finally {
+            cancelled = cts.token.isCancellationRequested;
+            if (running === cts) running = undefined;
+            cts.dispose();
+          }
           const outcome = planOutcomeKeepingPlan(result, cancelled);
-          payload = payloadForOutcome(outcome, environment, await readWorkerGroups(root));
+          payload = payloadForOutcome(outcome, environment, await readWorkerGroups(root), undefined, result.stderr);
         } catch (e) {
           payload =
             e instanceof BynkNotFoundError

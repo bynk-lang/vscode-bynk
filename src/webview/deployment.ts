@@ -17,7 +17,6 @@ import { ensureDiagramStyles } from "../diagram/style";
 import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import { entryLine, type PlanEntry } from "../deployPlan";
-import { sizeUnavailableNote } from "../deploymentCore";
 import type { DeploymentNotice, DeploymentPayload } from "../deploymentDiagramCore";
 import type { DeploymentUpdate } from "./deploymentTypes";
 
@@ -102,6 +101,11 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
   if (payload.notice) page.append(noticeBlock(payload.notice, planning));
   if (payload.refusals.length > 0) page.append(entryList("Refusals", payload.refusals, "bynk-deploy-refusals"));
   if (payload.warnings.length > 0) page.append(entryList("Warnings", payload.warnings, "bynk-deploy-warnings"));
+  if (payload.stderr) {
+    const s = el("section", undefined, "bynk-deploy-entries bynk-deploy-warnings bynk-deploy-stderr");
+    s.append(el("h2", "What bynk printed"), el("pre", payload.stderr));
+    page.append(s);
+  }
 
   const model = payload.model;
   if (model) {
@@ -112,6 +116,8 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
     }
   }
   root.replaceChildren(page);
+  // The minimap belongs to a drawing: nothing to draw, nothing left of the last one.
+  if (!model || model.workers.length === 0) viewport.minimapElement.remove();
   if (model && model.workers.length > 0) {
     document.body.appendChild(viewport.minimapElement);
     const font = fontFamily();
@@ -147,9 +153,6 @@ function legend(p: DeploymentPayload): HTMLElement {
   }
   if (!p.model?.capabilities.queueRoles) {
     s.append(el("p", "No queue arrows: this bynk does not report each queue's role.", "bynk-deploy-note"));
-  }
-  if (p.model?.capabilities && !p.model.workers.some((w) => w.facets.size)) {
-    s.append(el("p", sizeUnavailableNote(p.model.capabilities), "bynk-deploy-note"));
   }
   return s;
 }

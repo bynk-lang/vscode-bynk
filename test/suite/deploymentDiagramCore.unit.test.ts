@@ -35,6 +35,21 @@ describe("payloadForOutcome (#265)", () => {
     assert.deepStrictEqual(p.model?.workers.map((w) => w.id), ["core-staging", "shop-payment-staging"]);
   });
 
+  it("carries what bynk printed on stderr beside a drawn plan, clipped", () => {
+    const stderr = "warning: no bundle size for Worker `core-staging`\n";
+    const drawn = payloadForOutcome(planOutcomeKeepingPlan({ code: 0, stdout: FULL, stderr }, false), "staging", [], undefined, stderr);
+    assert.strictEqual(drawn.stderr, stderr.trim());
+    // `plan` carries it already (outcome.warnings) when the caller passes none.
+    const viaOutcome = payloadForOutcome(planOutcomeKeepingPlan({ code: 0, stdout: FULL, stderr }, false), "staging");
+    assert.strictEqual(viaOutcome.stderr, stderr.trim());
+    const refused = payloadForOutcome(planOutcomeKeepingPlan({ code: 1, stdout: REFUSED_WITH_PLAN, stderr: "x" }, false), "staging", [], undefined, stderr);
+    assert.strictEqual(refused.stderr, stderr.trim());
+    const none = payloadForOutcome(planOutcomeKeepingPlan(ok(FULL), false), "staging");
+    assert.strictEqual(none.stderr, undefined, "nothing printed, nothing shown");
+    const long = payloadForOutcome(planOutcomeKeepingPlan(ok(FULL), false), "staging", [], undefined, "w".repeat(MAX_TEXT * 2));
+    assert.ok((long.stderr?.length ?? 0) <= MAX_TEXT);
+  });
+
   it("an older bynk draws nothing and says which bynk is needed", () => {
     const p = payloadForOutcome(planOutcomeKeepingPlan(ok(OLD), false), "staging", [], "v0.639.1");
     assert.strictEqual(p.model, undefined, "no partial or derived drawing");
@@ -72,9 +87,10 @@ describe("payloadForOutcome (#265)", () => {
   });
 
   it("a missing bynk is actionable", () => {
-    const p = failedPayload("staging", "could not run `bynk` (ENOENT).", true);
+    const message = "could not run `bynk` (ENOENT). Install the Bynk toolchain, or point the `bynk.bynkPath` setting at the `bynk` executable.";
+    const p = failedPayload("staging", message, true);
     assert.strictEqual(p.notice?.kind, "failed");
-    assert.match(p.notice?.text ?? "", /bynk\.bynkPath/);
+    assert.strictEqual(p.notice?.text, message, "one instruction, not two (and never \"newer\" for a binary that is not there)");
   });
 
   it("an untrusted workspace is a message, with no model", () => {
