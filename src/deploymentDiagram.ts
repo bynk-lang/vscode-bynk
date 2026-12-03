@@ -29,6 +29,7 @@ import {
   failedPayload,
   knownFrom,
   pageAction,
+  pageErrorLine,
   payloadForOutcome,
   planningPayload,
   RefreshGate,
@@ -110,6 +111,9 @@ export function registerDeploymentDiagram(
   let target: { root: vscode.Uri; environment: string } | undefined;
   let output: vscode.OutputChannel | undefined;
   const gate = new RefreshGate();
+  /** True only while a PLAN runs: a revert or a versions check holds the gate too, but
+   *  the page must not say "Planning…" for them. */
+  let planActive = false;
   /** What the page may name (#267), as the host last sent it: the environments the
    *  dropdown offers, and the element ids whose source the host can open. */
   let envList: string[] = [];
@@ -127,6 +131,8 @@ export function registerDeploymentDiagram(
   // of the same environment in the same project.
   let versionsState: { root: string; environment: string; plan?: RevertPlan; note: VersionsNote } | undefined;
   let versionsSeq = 0;
+  /** The running versions check's own cancellation: closing the panel stops the process. */
+  let versionsRunning: vscode.CancellationTokenSource | undefined;
   const versionListeners = new Set<() => void>();
   const versionsFor = (): typeof versionsState =>
     versionsState && target && versionsState.root === target.root.toString() && versionsState.environment === target.environment ? versionsState : undefined;
@@ -224,7 +230,7 @@ export function registerDeploymentDiagram(
     const next = compose();
     if (!panel || !next) return;
     if (shown && JSON.stringify(shown) === JSON.stringify(next)) return;
-    post(next, gate.busy);
+    post(next, planActive);
   };
 
   /** Recompute the overlay from the ledger and the contract diff. NEVER plans. */
@@ -348,7 +354,8 @@ export function registerDeploymentDiagram(
       feed.reset();
       feedRoot = undefined;
       versionsState = undefined;
-      versionsSeq++; // a versions check still running has nowhere to land
+      versionsSeq++; // a versions check still running has nowhere to land,
+      versionsRunning?.cancel(); // and is stopped, so it does not hold the queue or the gate
       planStartedAt = undefined;
       lastEditAt = undefined;
       target = undefined;
@@ -372,9 +379,7 @@ export function registerDeploymentDiagram(
 
   /** Plan `environment` in `root` and show the answer. */
   const plan = async (root: vscode.Uri, environment: string): Promise<void> => {
-    const ran = await gate.run(
-      () => vscode.workspace.isTrusted,
-      async () => {
+    const planBody = async (): Promise<void> => {
         // Inside the gate: a refused (busy) request must not make the running plan's answer look stale.
         const mine = ++latest;
         if (feedRoot && feedRoot.toString() !== root.toString()) {
@@ -450,6 +455,16 @@ export function registerDeploymentDiagram(
         // The links follow when the language server answers, as the drift does: a busy or
         // stuck server never keeps a finished plan off the page.
         void refreshArch(root).then((changed) => changed && mine === latest && present());
+    };
+    const ran = await gate.run(
+      () => vscode.workspace.isTrusted,
+      async () => {
+        planActive = true;
+        try {
+          await planBody();
+        } finally {
+          planActive = false;
+        }
       },
     );
     if (ran === "busy") {
@@ -519,12 +534,24 @@ export function registerDeploymentDiagram(
         versionsState = { ...key, note: { kind: "running", text: "Asking Cloudflare for the live versions…" } };
         present();
         let state: NonNullable<typeof versionsState>;
+        const cts = (versionsRunning = new vscode.CancellationTokenSource());
+        const log = (line: string): void => (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(line);
         try {
-          const result = await runPlanReadOnly(t.root, revertArgs({ environment: key.environment }, "dryRun"));
-          const outcome = revertOutcome(result, false);
+          // Cancellable, like the plan: a slow Cloudflare read holds the shared plan queue.
+          const result = await vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Notification, title: `Bynk: asking Cloudflare for the live versions of ${key.environment}…`, cancellable: true },
+            (_p, token) => {
+              token.onCancellationRequested(() => cts.cancel());
+              return runPlanReadOnly(t.root, revertArgs({ environment: key.environment }, "dryRun"), cts.token);
+            },
+          );
+          const outcome = revertOutcome(result, cts.token.isCancellationRequested);
           if (outcome.kind === "credentials") state = { ...key, note: { kind: "credentials", text: VERSIONS_NEED_CREDENTIALS } };
-          else if (outcome.kind === "failed" || outcome.kind === "cancelled") {
-            state = { ...key, note: { kind: "failed", text: "bynk could not read the live versions. Nothing was changed. See Bynk: Doctor if bynk is missing." } };
+          else if (outcome.kind === "cancelled") {
+            state = { ...key, note: { kind: "failed", text: "Cancelled: the versions were not read. Nothing was changed." } };
+          } else if (outcome.kind === "failed") {
+            log(`versions check failed: ${pageErrorLine(outcome.detail)}`);
+            state = { ...key, note: { kind: "failed", text: "bynk could not read the live versions. Nothing was changed. The detail is in the Bynk Deployment Diagram output." } };
           } else {
             state = {
               ...key,
@@ -536,10 +563,17 @@ export function registerDeploymentDiagram(
             };
           }
         } catch (e) {
+          if (!(e instanceof BynkNotFoundError)) log(`versions check failed: ${pageErrorLine(String(e))}`);
           state = {
             ...key,
-            note: { kind: "failed", text: e instanceof BynkNotFoundError ? e.message : "bynk could not read the live versions. Nothing was changed." },
+            note: {
+              kind: "failed",
+              text: e instanceof BynkNotFoundError ? e.message : "bynk could not read the live versions. Nothing was changed. The detail is in the Bynk Deployment Diagram output.",
+            },
           };
+        } finally {
+          if (versionsRunning === cts) versionsRunning = undefined;
+          cts.dispose();
         }
         // Dropped when another request started, or the environment or project moved on while it ran.
         if (mine !== versionsSeq || !panel || !target || target.root.toString() !== key.root || target.environment !== key.environment) return;

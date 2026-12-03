@@ -517,7 +517,10 @@ describe("Bynk deployment diagram (#265)", () => {
       const drawn = need(await show("staging"));
       assert.deepStrictEqual(reverts(), [], "opening and planning never ask Cloudflare");
       assert.strictEqual(drawn.versions, undefined);
+      const postsBefore = (await posts()).length;
       await page({ type: "showVersions", environment: "--yes" });
+      const during = (await posts()).slice(postsBefore);
+      assert.ok(during.length > 0 && during.every((p) => !p.planning), "a versions check is not shown as planning");
       assert.deepStrictEqual(reverts(), [["revert", "--dry-run", "--format", "json", "--env", "staging"]], "one dry run, for the environment on show, never --yes");
       const after = await until(current, (p) => p?.versions?.kind === "ok", "the versions");
       assert.deepStrictEqual(after?.model?.workers.find((w) => w.id === "core-staging")?.facets.versions, { live: "v2", target: "v1" });

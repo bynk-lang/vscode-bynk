@@ -188,6 +188,7 @@ describe("Bynk revert (#222)", () => {
       { environment: "staging", worker: ["core"] },
       { environment: 5, worker: "core" },
       { environment: "staging", worker: "core", contexts: ["--yes"] },
+      { environment: "staging", worker: "core", contexts: ["made.up"] }, // a real Worker, made-up members
       "core",
       [],
     ]) {
@@ -195,7 +196,7 @@ describe("Bynk revert (#222)", () => {
     }
     assert.deepStrictEqual(runs(), [], "no bynk run of any kind");
     assert.strictEqual(modals.length, 0);
-    assert.ok(errors.length >= 8, "each is refused with a message");
+    assert.ok(errors.length >= 9, "each is refused with a message");
   });
 
   it("missing credentials are the CLI's to report: the extension says so and runs nothing more", async function () {

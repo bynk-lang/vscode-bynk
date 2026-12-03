@@ -123,6 +123,7 @@ describe("presetProblem: a preset the registered command was started with (#268)
     contexts: ["shop.orders", "shop.catalogue", "shop.payment"],
     ledgerWorkers: ["core", "shop-payment", "retired"],
     ledgerContexts: ["shop.orders", "shop.catalogue"],
+    ledgerMembers: { retired: ["old.a", "old.b"], core: ["shop.orders", "shop.catalogue"] },
   };
 
   it("accepts what the project has: a group, a context, a ledger-only Worker, and no scope", () => {
@@ -150,6 +151,19 @@ describe("presetProblem: a preset the registered command was started with (#268)
     }
   });
 
+  it("requires `contexts` to be members of that Worker (the confirmation shows them)", () => {
+    const k = { ...known, ledgerMembers: { retired: ["old.a", "old.b"] } };
+    assert.strictEqual(presetProblem({ worker: "retired", contexts: ["old.a", "old.b"] }, k), undefined, "the ledger's members");
+    assert.strictEqual(presetProblem({ worker: "retired", contexts: ["old.a"] }, k), undefined, "a subset");
+    assert.strictEqual(presetProblem({ worker: "core", contexts: ["shop.orders"] }, k), undefined, "a manifest group's member");
+    assert.match(presetProblem({ worker: "retired", contexts: ["old.a", "made.up"] }, k) ?? "", /not a member of the Worker "retired"/);
+    assert.match(presetProblem({ worker: "core", contexts: ["old.a"] }, k) ?? "", /not a member/, "another Worker's member");
+    assert.match(presetProblem({ worker: "shop-payment", contexts: ["x.y"] }, k) ?? "", /not a member/, "a Worker the ledger records no members for");
+    assert.match(presetProblem({ contexts: ["old.a"] }, k) ?? "", /needs a Worker/);
+    assert.match(presetProblem({ worker: "__proto__", contexts: ["x.y"] }, { ...k, ledgerWorkers: ["__proto__"] }) ?? "", /not a member/);
+    assert.strictEqual(presetProblem({ worker: "retired", contexts: [] }, k), undefined, "none given");
+  });
+
   it("does not let a prototype key or a flag through as a Worker or context", () => {
     for (const w of ["__proto__", "constructor", "toString", "--yes", "--worker"]) assert.ok(presetProblem({ worker: w }, known), w);
     for (const c of ["__proto__", "--yes", "../x"]) assert.ok(presetProblem({ context: c }, known), c);
@@ -167,11 +181,11 @@ contexts = ["shop.orders", "shop.catalogue"]
 deployed = true
 `;
   it("reads the Worker keys and contexts for one environment only", () => {
-    assert.deepStrictEqual(ledgerNames(lock, "staging"), { workers: ["core"], contexts: ["shop.orders", "shop.catalogue"] });
-    assert.deepStrictEqual(ledgerNames(lock, "production"), { workers: ["other"], contexts: [] });
+    assert.deepStrictEqual(ledgerNames(lock, "staging"), { workers: ["core"], contexts: ["shop.orders", "shop.catalogue"], members: { core: ["shop.orders", "shop.catalogue"] } });
+    assert.deepStrictEqual(ledgerNames(lock, "production"), { workers: ["other"], contexts: [], members: { other: [] } });
   });
   it("is empty when the ledger is absent, unreadable or lacks the environment", () => {
-    for (const l of [undefined, "= not toml [", ""]) assert.deepStrictEqual(ledgerNames(l, "staging"), { workers: [], contexts: [] });
-    assert.deepStrictEqual(ledgerNames(lock, "nope"), { workers: [], contexts: [] });
+    for (const l of [undefined, "= not toml [", ""]) assert.deepStrictEqual(ledgerNames(l, "staging"), { workers: [], contexts: [], members: {} });
+    assert.deepStrictEqual(ledgerNames(lock, "nope"), { workers: [], contexts: [], members: {} });
   });
 });

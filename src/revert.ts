@@ -103,7 +103,7 @@ async function revertFlow(preset?: Preset): Promise<void> {
   const manifestGroups = await readWorkerGroups(root);
   // A Worker or context the preset names must be one this project (or its ledger for
   // this environment) has: a well-formed name is not enough.
-  if (preset?.worker || preset?.context) {
+  if (preset?.worker || preset?.context || preset?.contexts) {
     let lock: string | undefined;
     try {
       lock = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.deploy.lock")));
@@ -116,6 +116,7 @@ async function revertFlow(preset?: Preset): Promise<void> {
       contexts: await projectContexts(root),
       ledgerWorkers: names.workers,
       ledgerContexts: names.contexts,
+      ledgerMembers: names.members,
     });
     if (problem) {
       void vscode.window.showErrorMessage(`Bynk: ${problem}. Nothing was changed.`);

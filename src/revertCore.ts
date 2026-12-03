@@ -281,6 +281,8 @@ export interface PresetKnown {
   /** The ledger's Worker keys for the environment, and the contexts those records hold. */
   ledgerWorkers: readonly string[];
   ledgerContexts: readonly string[];
+  /** Each ledger record's members, by Worker key: what `contexts` must stay within. */
+  ledgerMembers?: Readonly<Record<string, readonly string[]>>;
 }
 
 const MAX_PRESET_CONTEXTS = 200;
@@ -301,6 +303,17 @@ export function presetProblem(preset: unknown, known: PresetKnown): string | und
       known.ledgerWorkers.includes(worker) ||
       known.contexts.some((c) => workerKey(c, known.groups) === worker);
     if (!has) return `${JSON.stringify(worker)} is not a Worker this project has`;
+  }
+  // A ledger-only group's members come from the preset and are shown in the confirmation:
+  // they must be the members the manifest or the ledger records for that Worker.
+  if (Array.isArray(p.contexts) && p.contexts.length > 0) {
+    if (!worker) return "contexts needs a Worker";
+    const allowed = new Set<string>([
+      ...(known.groups.find((g) => g.key === worker)?.contexts ?? []),
+      ...(Object.hasOwn(known.ledgerMembers ?? {}, worker) ? (known.ledgerMembers?.[worker] ?? []) : []),
+    ]);
+    const stray = (p.contexts as string[]).find((c) => !allowed.has(c));
+    if (stray !== undefined) return `${JSON.stringify(stray)} is not a member of the Worker ${JSON.stringify(worker)}`;
   }
   const context = p.context as string | undefined;
   if (context) {
@@ -329,12 +342,20 @@ export function presetShape(preset: unknown): string | undefined {
 
 /** The Worker keys and contexts `bynk.deploy.lock` records for `environment`
  *  (none when the ledger is absent, unreadable, or lacks the environment). */
-export function ledgerNames(lock: string | undefined, environment: string): { workers: string[]; contexts: string[] } {
-  if (lock === undefined) return { workers: [], contexts: [] };
+export function ledgerNames(
+  lock: string | undefined,
+  environment: string,
+): { workers: string[]; contexts: string[]; members: Record<string, string[]> } {
+  const none = { workers: [], contexts: [], members: {} };
+  if (lock === undefined) return none;
   try {
     const env = parseDeployLock(lock).find((e) => e.name === environment);
-    return { workers: env?.workers.map((w) => w.worker) ?? [], contexts: env?.workers.flatMap((w) => w.contexts ?? []) ?? [] };
+    return {
+      workers: env?.workers.map((w) => w.worker) ?? [],
+      contexts: env?.workers.flatMap((w) => w.contexts ?? []) ?? [],
+      members: Object.fromEntries((env?.workers ?? []).map((w) => [w.worker, w.contexts ?? []])),
+    };
   } catch {
-    return { workers: [], contexts: [] };
+    return none;
   }
 }
