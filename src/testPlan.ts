@@ -67,6 +67,10 @@ export interface JsonCase {
   /** Where the case came from: `"doc"` for a doc-comment example marked `bynk test`
    *  (#2461). Absent for every other case, and from a driver that predates it. */
   origin?: string;
+  /** The value a failed `expect <subject> is …` tested, in full (the console
+   *  message truncates it). Absent from a toolchain that predates it; read it
+   *  with `actualOf`, which ignores a value of the wrong type. */
+  actual?: string;
 }
 
 /** The declaration an agent's refusal names: its own kind (`invariant` or
