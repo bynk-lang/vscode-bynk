@@ -14,6 +14,7 @@ import {
   parseServerVersion,
   raisesModal,
   readRenameLock,
+  RENAME_MIN_SERVER_VERSION,
   replacesOffer,
   scanDeclaration,
   touchesContractLock,
@@ -117,10 +118,13 @@ event ShipmentSent = {
 agent Cart {
   store owner: Cell[String]
   store notes: Cell[String] replaces memo
+  store fresh: Cell[Int]
   fn touch() -> Effect[()] {
     self.owner
   }
 }
+
+removed agent Gone
 
 agent Basket replaces Cart2 {
   store items: Cell[Int]
@@ -215,6 +219,7 @@ describe("renameContractCore: declaration scan (#227)", () => {
     ["event field", at(SRC, "orderId"), "eventField"],
     ["record field", at(SRC, "street"), "recordField"],
     ["agent with a replaces clause", at(SRC, "Basket"), "agent"],
+    ["a removed agent", at(SRC, "Gone"), "other"],
     ["a fn name", at(SRC, "helper"), "other"],
     ["a use site (self.owner)", at(SRC, "owner", 1), "other"],
     ["a method name inside an agent", at(SRC, "touch"), "other"],
@@ -348,7 +353,8 @@ describe("renameContractCore: version gate (#227, Q6)", () => {
     ["0.884.8-rc.1", true, false],
     [undefined, false, true],
     ["", false, true],
-    ["bynk-lsp 0.884.8", false, true],
+    ["bynk-lsp 0.884.8", true, false],
+    ["bynk-lsp 0.790.0", false, false],
     ["latest", false, true],
   ];
   for (const [v, field, plain] of cases) {
@@ -361,6 +367,14 @@ describe("renameContractCore: version gate (#227, Q6)", () => {
   it("parses X.Y.Z only", () => {
     assert.deepStrictEqual(parseServerVersion("v0.791.0"), [0, 791, 0]);
     assert.strictEqual(parseServerVersion("0.791"), undefined);
+  });
+});
+
+describe("renameContractCore: the supported minimum (#227)", () => {
+  it("equals bynkServerMinVersion in package.json", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pkg = require("../../../package.json");
+    assert.strictEqual(RENAME_MIN_SERVER_VERSION, String(pkg.bynkServerMinVersion).replace(/^v/, ""));
   });
 });
 
@@ -386,6 +400,13 @@ describe("renameContractCore: what may be offered (#227)", () => {
     const r = replacesOffer(notesCtx, "0.884.8");
     assert.ok(!r.ok);
     assert.ok(/already has/.test(r.reason));
+  });
+
+  it("a store field with no clause that the lock does not list is refused for that reason", () => {
+    const c = classifyRename(input(scanDeclaration(SRC, at(SRC, "fresh"))));
+    assert.ok(c.kind === "field" && !c.hasReplaces && !c.lockRecordsField);
+    const r = replacesOffer(c, "0.884.8");
+    assert.ok(!r.ok && /does not record/.test(r.reason));
   });
 
   it("an agent class that already has a clause is refused", () => {

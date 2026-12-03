@@ -273,6 +273,8 @@ export function scanDeclaration(text: string, offset: number): DeclSyntax {
   const lineAfter = src.slice(offset + name.length, src.indexOf("\n", offset) < 0 ? src.length : src.indexOf("\n", offset));
 
   // Agent class: `agent <Name>` at top level (not nested in another block).
+  // A `removed agent Old` is out of scope (design section 1): never a class to rename.
+  if (stack.length === 0 && /(?:^|[\s;}])removed\s+agent\s+$/.test(before)) return { kind: "other" };
   if (stack.length === 0 && /(?:^|[\s;}])agent\s+$/.test(before)) {
     return { kind: "agent", unit, name, range, hasReplaces: /^\s+replaces\s+[A-Za-z_]/.test(lineAfter) };
   }
@@ -286,7 +288,7 @@ export function scanDeclaration(text: string, offset: number): DeclSyntax {
   if (!/^\s*:/.test(lineAfter) || (!isStore && !startsLine)) return { kind: "other" };
   const hasReplaces = /\sreplaces\s+[A-Za-z_]/.test(lineAfter);
 
-  const agent = /(?:^|[\s;}])agent\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:replaces\s+[A-Za-z_][A-Za-z0-9_]*\s*)?$/.exec(inner.header);
+  const agent = /(?:^|[\s;}])(?<!removed\s+)agent\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:replaces\s+[A-Za-z_][A-Za-z0-9_]*\s*)?$/.exec(inner.header);
   if (agent) {
     return isStore ? { kind: "storeField", unit, agent: agent[1], name, range, hasReplaces } : { kind: "other" };
   }
@@ -428,17 +430,26 @@ export function isCandidate(syntax: DeclSyntax): boolean {
  *  the release rows put it at v0.791.0, not v0.884.8). */
 export const FIELD_REPLACES_MIN_VERSION = "0.791.0";
 
-/** The oldest server we support, below which a rename stays plain. */
+/** The oldest server we support, below which a rename stays plain. A copy of
+ *  `bynkServerMinVersion` in `package.json`; a unit test fails if they differ. */
 export const RENAME_MIN_SERVER_VERSION = "0.434.0";
 
-/** `[major, minor, patch]` from a bare `X.Y.Z` or `vX.Y.Z` (a pre-release or
- *  build suffix is allowed and ignored); `undefined` for anything else. The
- *  server's reported version is the `bynk-lsp` crate's, which can differ from the
- *  compiler's for a user-supplied server, so a string we cannot read is "no". */
+/** `[major, minor, patch]` from the first `X.Y.Z` in the text: a bare or
+ *  `v`-prefixed version, a pre-release suffix, or what `bynk-lsp --version`
+ *  prints (`bynk-lsp 0.884.8`), as `parseVersion` in `server.ts` accepts.
+ *  Splitting on digit runs keeps the scan linear (no backtracking on input from
+ *  an external process). `undefined` for text with no `X.Y.Z`. The reported
+ *  version is the `bynk-lsp` crate's, which can differ from the compiler's for a
+ *  user-supplied server; one we cannot read is "no". */
 export function parseServerVersion(s: string | undefined): [number, number, number] | undefined {
   if (!s) return undefined;
-  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.+-]*)?$/.exec(s.trim());
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+  const parts = s.split(/(\d+)/);
+  for (let i = 1; i + 4 < parts.length; i += 2) {
+    if (parts[i + 1] === "." && parts[i + 3] === ".") {
+      return [Number(parts[i]), Number(parts[i + 2]), Number(parts[i + 4])];
+    }
+  }
+  return undefined;
 }
 
 function atLeast(v: [number, number, number], min: string): boolean {
