@@ -229,6 +229,12 @@ const INTERACTIVE_CSS = `
 .bynk-diagram [data-bynk-focusable]:hover > .bynk-port-box { stroke: var(--vscode-focusBorder); }
 .bynk-diagram [data-bynk-focusable]:hover > text,
 .bynk-diagram text[data-bynk-focusable]:hover { fill: var(--vscode-textLink-foreground); }
+.bynk-diagram [data-bynk-focusable]:hover > .bynk-dcontext-box,
+.bynk-diagram [data-bynk-focusable]:hover > .bynk-dchip-box,
+.bynk-diagram [data-bynk-focusable]:hover > .bynk-dtrigger-box,
+.bynk-diagram [data-bynk-focusable]:focus-visible > .bynk-dcontext-box,
+.bynk-diagram [data-bynk-focusable]:focus-visible > .bynk-dchip-box,
+.bynk-diagram [data-bynk-focusable]:focus-visible > .bynk-dtrigger-box { stroke: var(--vscode-focusBorder); stroke-width: 2; }
 .bynk-diagram [data-bynk-focusable]:focus-visible > .bynk-snode-box,
 .bynk-diagram [data-bynk-focusable]:focus-visible .bynk-sedge-line,
 .bynk-diagram [data-bynk-focusable]:focus-visible .bynk-msg-line,

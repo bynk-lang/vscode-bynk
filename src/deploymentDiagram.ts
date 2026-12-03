@@ -23,10 +23,11 @@ import * as vscode from "vscode";
 import { BynkNotFoundError, findProjectRoot } from "./cli";
 import { requestDriftRows } from "./contractDiff";
 import { pickEnvironment } from "./deploy";
-import { deployArgs, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
+import { deployArgs, lockEnvironments, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
 import { isPlanLockEvent, runPlanReadOnly } from "./deployReadiness";
 import {
   failedPayload,
+  knownFrom,
   pageAction,
   payloadForOutcome,
   planningPayload,
@@ -34,15 +35,21 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
+import { chooseEnvironment, environmentChoices, pageMayAct, revealTable } from "./deploymentRevealCore";
+import { requestArchitectureModel } from "./architectureMap";
+import { diagramMessages } from "./diagramHost";
+import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { getNonce, renderWebviewHtml } from "./webviewHost";
+import { allowedPageUri, getNonce, renderWebviewHtml, revealLocation } from "./webviewHost";
 import { readWorkerGroups } from "./workerGroupsStore";
 import type { DeploymentUpdate } from "./webview/deploymentTypes";
 
 const VIEW_TYPE = "bynkDeploymentDiagram";
+/** The workspace's last environment (#267): a name, checked again when read. */
+const LAST_ENV_KEY = "bynk.deploymentDiagram.environment";
 const TRUST_MESSAGE =
   "Bynk: trust this workspace first. Show Deployment Diagram compiles and bundles your project, so it does not run in a restricted workspace.";
 
@@ -92,12 +99,27 @@ export function registerDeploymentDiagram(
   let target: { root: vscode.Uri; environment: string } | undefined;
   let output: vscode.OutputChannel | undefined;
   const gate = new RefreshGate();
+  /** What the page may name (#267), as the host last sent it: the environments the
+   *  dropdown offers, and the element ids whose source the host can open. */
+  let envList: string[] = [];
+  /** The architecture model the reveal table is built from (nothing without a server). */
+  let arch: ArchModel | null = null;
+  /** What each element id of the payload last POSTED opens: built from that payload's
+   *  own model, so an id never means a context the drawing on show does not hold. */
+  let locations = new Map<string, ArchLoc>();
+  const tableFor = (p: DeploymentPayload): Map<string, ArchLoc> => {
+    const model = p.model ?? p.skeleton;
+    return model ? revealTable(model, arch) : new Map();
+  };
+  const shared = diagramMessages(context, "deployment diagram");
+  context.subscriptions.push({ dispose: () => shared.dispose() });
   let latest = 0;
   /** The running plan's own cancellation: closing the panel stops the build. */
   let running: vscode.CancellationTokenSource | undefined;
 
   const post = (payload: DeploymentPayload, planning: boolean): void => {
     shown = payload;
+    locations = tableFor(payload);
     posts.push({
       planning,
       planned: payload.planned === true,
@@ -125,8 +147,40 @@ export function registerDeploymentDiagram(
   );
 
   /** The page's payload now: what the plan came to, with the live overlay. */
-  const compose = (): DeploymentPayload | undefined =>
-    base && feed.current ? withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt)) : undefined;
+  const compose = (): DeploymentPayload | undefined => {
+    if (!base || !feed.current) return undefined;
+    const withExtras = withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt));
+    return {
+      ...withExtras,
+      environments: environmentChoices(envList, withExtras.environment),
+      revealable: [...tableFor(withExtras).keys()],
+    };
+  };
+
+  /** The environments the ledger records, for the dropdown. */
+  const readEnvironments = async (root: vscode.Uri): Promise<string[]> => {
+    const text = await readLedgerText(root);
+    return text === undefined ? [] : lockEnvironments(text);
+  };
+
+  /** Fetch the architecture model the reveal table is built from. Without a language
+   *  server, or on an older one, it is absent and nothing is openable: the same drawing
+   *  without links. Returns whether it changed. */
+  const refreshArch = async (root: vscode.Uri): Promise<boolean> => {
+    const lsp = client();
+    let next: ArchModel | null = null;
+    if (lsp) {
+      try {
+        const files = await vscode.workspace.findFiles(new vscode.RelativePattern(root, "**/*.bynk"), "**/node_modules/**", 1);
+        if (files.length > 0) next = await requestArchitectureModel(lsp, hub, files[0].toString());
+      } catch {
+        next = null;
+      }
+    }
+    const changed = JSON.stringify(next) !== JSON.stringify(arch);
+    arch = next;
+    return changed;
+  };
 
   /** Post the overlay again, only when it says something new: a re-post redraws. */
   const present = (): void => {
@@ -192,6 +246,36 @@ export function registerDeploymentDiagram(
     return out;
   };
 
+  /** What the page posted: default deny, checked against what the host last sent. The
+   *  promise settles when the action has (a pick plans), so a test can await it. */
+  const onPage = async (message: unknown): Promise<void> => {
+    const action = pageAction(message, knownFrom(shown));
+    if (!action) return;
+    switch (action.kind) {
+      case "pageError":
+        (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
+        return;
+      case "shared":
+        // Only `copyText` and `saveFile` reach here (checked by `pageAction`); a save
+        // goes through the Save dialog, and the page names no path.
+        shared.handle(message);
+        return;
+      case "reveal": {
+        // The id is one the host sent; the location is the host's own.
+        const loc = locations.get(action.id);
+        if (!loc || !vscode.workspace.isTrusted || !target || !allowLocalWork(target.root) || !allowedPageUri(loc.uri)) return;
+        void revealLocation(loc.uri, loc.range);
+        return;
+      }
+      case "selectEnvironment":
+        return selectEnvironment(action.name);
+      case "pickEnvironment":
+        return pickAnother();
+      case "refresh":
+        return refresh();
+    }
+  };
+
   const ensurePanel = (payload: DeploymentPayload): void => {
     const title = `Bynk: Deployment — ${payload.environment}`;
     if (panel) {
@@ -218,6 +302,8 @@ export function registerDeploymentDiagram(
       panel = undefined;
       shown = undefined;
       base = undefined;
+      arch = null;
+      locations = new Map();
       feed.reset();
       feedRoot = undefined;
       planStartedAt = undefined;
@@ -226,16 +312,7 @@ export function registerDeploymentDiagram(
       latest++; // a plan still running has nowhere to land,
       running?.cancel(); // and is stopped, so it does not hold the queue
     });
-    created.webview.onDidReceiveMessage((message: unknown) => {
-      // The page is untrusted: default deny.
-      const action = pageAction(message);
-      if (!action) return;
-      if (action.kind === "pageError") {
-        (output ??= vscode.window.createOutputChannel("Bynk Deployment Diagram")).appendLine(`page error: ${action.text}`);
-        return;
-      }
-      void refresh();
-    });
+    created.webview.onDidReceiveMessage((message: unknown) => void onPage(message));
     const initial: DeploymentUpdate = { type: "deployment", payload, planning: true };
     created.webview.html = renderWebviewHtml({
       webview: created.webview,
@@ -257,9 +334,14 @@ export function registerDeploymentDiagram(
       async () => {
         // Inside the gate: a refused (busy) request must not make the running plan's answer look stale.
         const mine = ++latest;
-        if (feedRoot && feedRoot.toString() !== root.toString()) feed.reset(); // another project: its drift is not this one's
+        if (feedRoot && feedRoot.toString() !== root.toString()) {
+          feed.reset(); // another project: its drift is not this one's,
+          arch = null; // and neither are its links
+        }
         feedRoot = root;
         target = { root, environment };
+        void context.workspaceState.update(LAST_ENV_KEY, environment);
+        envList = await readEnvironments(root);
         const startedAt = Date.now();
         await feed.quick();
         // The first paint: the skeleton of the groups and the ledger, "not planned yet",
@@ -274,6 +356,7 @@ export function registerDeploymentDiagram(
           ensurePanel(first);
           post(first, true);
           refreshOverlay(false, 0); // the drift, when the language server answers
+          void refreshArch(root).then((changed) => changed && mine === latest && present());
         }
         let payload: DeploymentPayload;
         try {
@@ -316,6 +399,9 @@ export function registerDeploymentDiagram(
         const landed = compose();
         if (landed) post(landed, false);
         refreshOverlay(false, 0);
+        // The links follow when the language server answers, as the drift does: a busy or
+        // stuck server never keeps a finished plan off the page.
+        void refreshArch(root).then((changed) => changed && mine === latest && present());
       },
     );
     if (ran === "busy") {
@@ -329,6 +415,31 @@ export function registerDeploymentDiagram(
         if (msg) post(msg, false);
       }
     }
+  };
+
+  /** The page picked another environment: a name it was offered (`pageAction` checked
+   *  it against the list the host sent), planned on the same terms as Refresh. */
+  const mayAct = (): boolean => {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showInformationMessage(TRUST_MESSAGE);
+      return false;
+    }
+    return pageMayAct({ trusted: true, hasTarget: target !== undefined, local: target !== undefined && allowLocalWork(target.root) });
+  };
+
+  const selectEnvironment = async (name: string): Promise<void> => {
+    if (!mayAct() || !target || gate.busy || !validEnvironmentName(name)) return;
+    await plan(target.root, name);
+  };
+
+  /** "Other…": the host's own picker (so `validEnvironmentName` applies), for an
+   *  environment the ledger does not record yet. The page names nothing. */
+  const pickAnother = async (): Promise<void> => {
+    if (!mayAct() || !target || gate.busy) return;
+    const root = target.root;
+    const name = await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
+    if (name === undefined || !validEnvironmentName(name) || !panel || !vscode.workspace.isTrusted || gate.busy) return;
+    await plan(root, name);
   };
 
   const refresh = async (): Promise<void> => {
@@ -370,7 +481,14 @@ export function registerDeploymentDiagram(
       }
       environment = preset;
     } else {
-      environment = await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
+      // The workspace's last environment, when it is still listed; a stored one that is
+      // not falls back to `default` and plans only that; none stored asks, as before.
+      const listed = environmentChoices(await readEnvironments(root));
+      const chosen = chooseEnvironment(context.workspaceState.get<unknown>(LAST_ENV_KEY), listed);
+      environment =
+        chosen.kind === "use"
+          ? chosen.name
+          : await pickEnvironment(root, { placeHolder: "Which environment should the deployment diagram show?" });
     }
     if (environment === undefined) return undefined;
     await plan(root, environment);
@@ -386,6 +504,8 @@ export function registerDeploymentDiagram(
     // Test seams (not in package.json): the shape of each post, in order, and the
     // cancel the progress notification's button makes (the test API cannot press it).
     vscode.commands.registerCommand("bynk._deploymentPosts", () => [...posts]),
+    // The page's postMessage, as the host receives it (a test cannot post from inside a webview).
+    vscode.commands.registerCommand("bynk._deploymentPageMessage", (message: unknown) => onPage(message)),
     vscode.commands.registerCommand("bynk._cancelDeploymentPlan", () => running?.cancel()),
   );
 }

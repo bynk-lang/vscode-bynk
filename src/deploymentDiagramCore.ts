@@ -11,6 +11,8 @@ import type { DeployPlan, PlanEntry, PlanRunOutcome } from "./deployPlan";
 import { buildDeploymentModel, diagramUnavailableMessage, type DeploymentModel } from "./deploymentCore";
 import type { DeploymentOverlay } from "./deploymentOverlayCore";
 import { refusalNamesOf } from "./deploymentOverlayCore";
+import { validEnvironmentName } from "./deployPlan";
+import { isCopyText, isSaveFile } from "./sequenceMessages";
 import type { WorkerGroup } from "./workerGroups";
 
 export type NoticeKind = "planning" | "unavailable" | "refused" | "failed" | "cancelled" | "untrusted";
@@ -47,6 +49,12 @@ export interface DeploymentPayload {
   /** True when a source file changed after this plan started: the page says so
    *  and offers Refresh; nothing re-plans. */
   stale?: boolean;
+  /** The environments the page's dropdown offers (#267): set by the host, which
+   *  accepts a `selectEnvironment` only for a name in this list. */
+  environments?: string[];
+  /** The element ids the host can open the source of (#267). Only these are
+   *  clickable or focusable on the page. */
+  revealable?: string[];
   /** What a refusal names: only its `worker` and `context`, kept so the host can
    *  resolve them against whatever is drawn (a plan's Workers, or the skeleton's).
    *  Host-internal: `withOverlay` drops it, so no entry's `subject` reaches the page,
@@ -198,19 +206,56 @@ export function payloadForOutcome(
 // ---- Messages from the page: default deny -----------------------------------
 
 /** What the host does for a message from the page. */
-export type PageAction = { kind: "refresh" } | { kind: "pageError"; text: string };
+export type PageAction =
+  | { kind: "refresh" }
+  | { kind: "pageError"; text: string }
+  | { kind: "selectEnvironment"; name: string }
+  | { kind: "reveal"; id: string }
+  /** "Other…": the host asks with its own picker; the page names nothing. */
+  | { kind: "pickEnvironment" }
+  /** `copyText` or `saveFile`, already checked by the shared guards; the host
+   *  hands it to the shared handlers (the clipboard, the Save dialog). */
+  | { kind: "shared" };
 
-/** The one place that says what the page may ask for in this slice: `refresh`
- *  (which carries no payload; any field it comes with is ignored) and
- *  `pageError` (logged, truncated, never acted on). Anything else, including
- *  the messages later slices add (`selectEnvironment`, `reveal`, `copyText`,
- *  `saveFile`, `highlight`, `action`), is dropped. */
-export function pageAction(message: unknown): PageAction | undefined {
+/** What the host last sent: the only things `selectEnvironment` and `reveal` may name. */
+export interface KnownToPage {
+  environments: readonly string[];
+  revealable: ReadonlySet<string>;
+}
+
+/** What the page may name, taken from exactly the payload the host sent it: the
+ *  dropdown's list and the ids it can open. Nothing sent, nothing accepted. */
+export function knownFrom(sent: DeploymentPayload | undefined): KnownToPage {
+  return { environments: sent?.environments ?? [], revealable: new Set(sent?.revealable ?? []) };
+}
+
+const MAX_ID = 256;
+
+/** The one place that says what the page may ask for: `refresh` (no payload; any
+ *  field is ignored), `error` (logged, truncated, never acted on), `copyText` and
+ *  `saveFile` (the shared guards; a save goes through the Save dialog, so the page
+ *  names no path), `selectEnvironment` (a valid name the host listed), `pickEnvironment` (no payload; any
+ *  field is ignored) and `reveal`
+ *  (an element id the host can open; a `uri` or `range` on it is ignored). Anything
+ *  else, and either of the last two without `known`, is dropped. */
+export function pageAction(message: unknown, known?: KnownToPage): PageAction | undefined {
   if (typeof message !== "object" || message === null || Array.isArray(message)) return undefined;
-  const m = message as { type?: unknown; message?: unknown };
+  const m = message as { type?: unknown; message?: unknown; name?: unknown; id?: unknown };
   if (m.type === "refresh") return { kind: "refresh" };
   if (m.type === "error" && typeof m.message === "string") {
     return { kind: "pageError", text: pageErrorLine(m.message) };
+  }
+  if (m.type === "copyText") return isCopyText(message) ? { kind: "shared" } : undefined;
+  if (m.type === "saveFile") return isSaveFile(message) ? { kind: "shared" } : undefined;
+  if (m.type === "pickEnvironment") return { kind: "pickEnvironment" };
+  if (m.type === "selectEnvironment") {
+    if (!known || typeof m.name !== "string" || m.name.length > MAX_ID) return undefined;
+    if (!validEnvironmentName(m.name) || !known.environments.includes(m.name)) return undefined;
+    return { kind: "selectEnvironment", name: m.name };
+  }
+  if (m.type === "reveal") {
+    if (!known || typeof m.id !== "string" || m.id.length === 0 || m.id.length > MAX_ID) return undefined;
+    return known.revealable.has(m.id) ? { kind: "reveal", id: m.id } : undefined;
   }
   return undefined;
 }

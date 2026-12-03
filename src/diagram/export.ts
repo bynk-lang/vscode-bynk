@@ -64,13 +64,26 @@ export interface ExportStyle {
   fontFamily: string;
 }
 
+/** What the exported root says it is: its `class` and, for a diagram that is not
+ *  a sequence diagram, its drawing type. Required: the sequence diagram's values
+ *  are no default (#267), so a new diagram cannot export with another's class. */
+export interface ExportKind {
+  /** The root's `class`, e.g. `bynk-diagram bynk-seq`. */
+  className: string;
+  /** A drawing type, set as `data-drawing`. */
+  drawingType: string;
+}
+
+export const SEQUENCE_EXPORT: ExportKind = { className: "bynk-diagram bynk-seq", drawingType: "sequence" };
+export const DEPLOYMENT_EXPORT: ExportKind = { className: "bynk-diagram bynk-deploy", drawingType: "deployment" };
+
 /** The drawing as one standalone SVG document, at 1:1. */
-export function exportSvg(drawing: Drawing, style: ExportStyle): string {
+export function exportSvg(drawing: Drawing, style: ExportStyle, kind: ExportKind): string {
   const doc = drawing.body.ownerDocument;
   const height = drawing.headHeight + drawing.bodyHeight;
   const root = doc.createElementNS(SVG_NS, "svg");
-  root.setAttribute("xmlns", SVG_NS);
-  root.setAttribute("class", "bynk-diagram bynk-seq");
+  root.setAttribute("class", kind.className);
+  root.setAttribute("data-drawing", kind.drawingType);
   root.setAttribute("width", String(drawing.width));
   root.setAttribute("height", String(height));
   root.setAttribute("viewBox", `0 0 ${drawing.width} ${height}`);

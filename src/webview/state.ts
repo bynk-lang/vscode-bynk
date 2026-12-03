@@ -24,6 +24,7 @@ import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { toStateDiagram } from "../diagram/structure/stateMachine";
 import { ensureDiagramStyles } from "../diagram/style";
+import { SEQUENCE_EXPORT } from "../diagram/export";
 import { buildToolbar } from "../diagram/toolbar";
 import type { Drawing } from "../diagram/viewport";
 import { DiagramViewport } from "../diagram/viewport";
@@ -100,6 +101,7 @@ const actionsBar = buildToolbar({
       ? { drawing, name: `${current.model.agent}-${machineShown.field}` }
       : null,
   fontFamily,
+  exportKind: SEQUENCE_EXPORT,
 });
 let wired = false;
 

@@ -1,0 +1,11 @@
+flowchart LR
+  subgraph w0["core-staging"]
+    w0c0["shop.orders"]
+    w0c1["shop.catalogue"]
+    w0t0(["route: shop.example.com/*"])
+  end
+  subgraph w1["shop-payment-staging"]
+    w1c0["shop.payment"]
+    w1b0(["Queue: payment-intake-staging #40;consume#41;"])
+    w1t0(["cron: 0 2 * * *"])
+  end

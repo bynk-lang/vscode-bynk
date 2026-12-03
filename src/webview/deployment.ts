@@ -7,10 +7,15 @@
 // pan, minimap). Every string in the payload is the compiler's or the project's
 // own and is set with `textContent`; the page never parses markup.
 //
-// It posts only `refresh` (from the Refresh and Retry buttons) and `error`; the
-// host checks both. When there is nothing to draw it says why: never a blank panel.
+// It posts `refresh` (Refresh, Retry, Plan…), `selectEnvironment` (the dropdown),
+// `reveal` (an element id, never a path), `copyText` and `saveFile` (the toolbar)
+// and `error`; the host checks every one. "Show secrets" is page state only: it
+// filters secret chips (names, never values) from the drawing and posts nothing.
+// When there is nothing to draw it says why: never a blank panel.
 
-import { initTabOrder } from "../diagram/interact";
+import { initTabOrder, wireInteraction } from "../diagram/interact";
+import { DEPLOYMENT_EXPORT } from "../diagram/export";
+import { deploymentMermaid } from "../diagram/deployment/mermaid";
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { renderDeployment } from "../diagram/deployment/render";
 import { ensureDiagramStyles } from "../diagram/style";
@@ -40,16 +45,28 @@ function measurerFor(font: string): TextMeasurer {
 
 const viewport = new DiagramViewport(document);
 let drawing: { drawing: import("../diagram/viewport").Drawing; name: string } | null = null;
+/** What is drawn now, for the Mermaid copy. */
+let current: DeploymentPayload | undefined;
+/** Page state only (decision 9: on by default). Never sent to the host. */
+let showSecrets = true;
+let planningNow = false;
+/** The elements the host can open, as id → id: `wireInteraction` reads it at event time. */
+const openable = new Map<string, string>();
 const toolbar = buildToolbar({
   viewport,
   post: (m) => vscodeApi.postMessage(m),
+  // The Mermaid copy leaves secret names out whatever the toggle says (decision 10).
+  mermaid: () => {
+    const m = current?.model ?? current?.skeleton;
+    return m ? deploymentMermaid(m) : null;
+  },
   drawing: () => drawing,
   fontFamily,
+  exportKind: DEPLOYMENT_EXPORT,
 });
-// Export (Save as SVG/PNG) is slice 4; this slice's toolbar is zoom only.
-for (const b of Array.from(toolbar.querySelectorAll("button"))) {
-  if (/^Save|Copy/.test(b.textContent ?? "")) b.remove();
-}
+wireInteraction(viewport.element, openable, {
+  reveal: (id) => vscodeApi.postMessage({ type: "reveal", id }),
+});
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -63,6 +80,61 @@ function refreshButton(label: string, id: string): HTMLButtonElement {
   b.id = id;
   b.addEventListener("click", () => vscodeApi.postMessage({ type: "refresh" }));
   return b;
+}
+
+/** The dropdown's "Other…" entry. Not an environment name: `validEnvironmentName` refuses a
+ *  leading `\u0000`, and the page never posts it as one. */
+const OTHER = "\u0000other";
+
+/** The environment dropdown, when the host listed environments; else the name alone.
+ *  A pick posts the name only: the host checks it against its own list. */
+function environmentControl(payload: DeploymentPayload, planning: boolean): HTMLElement {
+  const wrap = el("label", undefined, "bynk-deploy-env");
+  wrap.append(el("strong", "Environment: "));
+  const names = payload.environments ?? [];
+  if (names.length === 0) {
+    wrap.append(payload.environment);
+    return wrap;
+  }
+  const select = el("select");
+  select.id = "bynk-deploy-environment";
+  select.disabled = planning;
+  for (const n of names) {
+    const o = el("option", n);
+    o.value = n;
+    o.selected = n === payload.environment;
+    select.append(o);
+  }
+  // "Other…" asks the host to open its own picker; the page names no environment.
+  const other = el("option", "Other…");
+  other.value = OTHER;
+  select.append(other);
+  select.addEventListener("change", () => {
+    if (select.value === OTHER) {
+      select.value = payload.environment;
+      vscodeApi.postMessage({ type: "pickEnvironment" });
+    } else if (select.value !== payload.environment) {
+      vscodeApi.postMessage({ type: "selectEnvironment", name: select.value });
+    }
+  });
+  wrap.append(select);
+  return wrap;
+}
+
+function secretsToggle(): HTMLElement {
+  const wrap = el("label", undefined, "bynk-deploy-secrets");
+  const box = el("input");
+  box.type = "checkbox";
+  box.id = "bynk-deploy-show-secrets";
+  box.checked = showSecrets;
+  box.addEventListener("change", () => {
+    showSecrets = box.checked;
+    const root = document.getElementById("root");
+    if (current && root) render(root, current, planningNow);
+  });
+  wrap.append(box, " Show secrets");
+  wrap.title = "Secret names only: the plan carries no values. Exports draw what is shown; the Mermaid copy never includes secrets.";
+  return wrap;
 }
 
 function entryList(title: string, entries: readonly PlanEntry[], cls: string): HTMLElement {
@@ -89,14 +161,19 @@ function noticeBlock(n: DeploymentNotice, planning: boolean, hasSkeleton: boolea
 
 function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean): void {
   ensureDiagramStyles(document);
+  current = payload;
+  planningNow = planning;
+  openable.clear();
+  for (const id of payload.revealable ?? []) openable.set(id, id);
   const page = el("div", undefined, "bynk-deploy-page");
 
   const bar = el("div", undefined, "bynk-diagram-actions bynk-deploy-bar");
-  bar.append(el("strong", `Environment: ${payload.environment}`));
+  bar.append(environmentControl(payload, planning));
   const refresh = refreshButton("Refresh", "bynk-deploy-refresh");
   refresh.disabled = planning;
   refresh.title = "Plan again: this builds the project and runs Wrangler to measure size";
   bar.append(refresh);
+  bar.append(secretsToggle());
   if (planning) bar.append(el("span", "Planning…", "bynk-deploy-planning"));
   page.append(bar);
 
@@ -131,7 +208,12 @@ function render(root: HTMLElement, payload: DeploymentPayload, planning: boolean
   if (model && model.workers.length > 0) {
     document.body.appendChild(viewport.minimapElement);
     const font = fontFamily();
-    void renderDeployment(model, { measure: measurerFor(font), fontFamily: font }, payload.overlay).then(
+    void renderDeployment(
+      model,
+      { measure: measurerFor(font), fontFamily: font, revealable: new Set(openable.keys()) },
+      payload.overlay,
+      { secrets: showSecrets },
+    ).then(
       (r) => {
         drawing = { drawing: r.drawing, name: `deployment-${payload.environment}` };
         viewport.show(r.drawing);

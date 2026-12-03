@@ -106,7 +106,13 @@ export const triggerWord = (k: Trigger["kind"]): string => TRIGGER_WORD[k];
 
 const LINE = 160;
 
-export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay): DeployDiagram {
+export interface DiagramOptions {
+  /** Draw secret chips (names only; the plan has no values). Default true (decision 9). */
+  secrets?: boolean;
+}
+
+export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, opts: DiagramOptions = {}): DeployDiagram {
+  const showSecrets = opts.secrets !== false;
   const drift = new Map((overlay?.workers ?? []).map((o) => [o.id, o] as const));
   const refused = new Set(overlay?.refused ?? []);
   const nodes = model.workers.map((w): DeployNode => ({
@@ -115,7 +121,8 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay): 
     action: w.action,
     ...(w.group ? { group: w.group.key } : {}),
     contexts: w.contexts.map((name, i) => ({ id: `${w.id}#c${i}`, name })),
-    chips: w.bindings.map((b, i): DeployChip => ({
+    // Ids use the binding's place in the model, so hiding secrets moves no other id.
+    chips: w.bindings.flatMap((b, i): DeployChip[] => (b.kind === "secret" && !showSecrets ? [] : [{
       id: `${w.id}#b${i}`,
       kind: b.kind,
       text: clip(
@@ -123,7 +130,7 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay): 
         LINE,
       ),
       detail: clip([b.origin ? `origin ${b.origin}` : "", b.detail].filter((x) => x !== "").join("; ")),
-    })),
+    }])),
     triggers: w.triggers.map((t, i): DeployTriggerItem => ({ id: `${w.id}#t${i}`, kind: t.kind, text: clip(t.text, LINE) })),
     secretsIncomplete: !w.secretsComplete,
     ...(drift.has(w.id) ? { drift: { state: drift.get(w.id)?.drift ?? "unknown", text: clip(drift.get(w.id)?.text ?? "", LINE) } } : {}),

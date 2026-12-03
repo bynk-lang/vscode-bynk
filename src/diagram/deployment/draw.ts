@@ -3,8 +3,8 @@
 // nested boxes, a service binding is a solid arrow and a queue a dashed one.
 // Every string is set with `textContent` (the engine's `svg.ts`): a name from
 // the plan is text, never markup. Each element that stands for something
-// carries `data-bynk-ref` and an accessible name; none is clickable in this
-// slice (click-to-source is slice 4).
+// carries `data-bynk-ref` and an accessible name; one the host can open the source of
+// is focusable and opens it (#267); the rest are inert.
 
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
@@ -14,6 +14,9 @@ import { GHOST_CAPTION, REFUSED_TEXT, type DeployScene, type PlacedEdge, type Pl
 export interface DeployDrawOptions {
   title: string;
   fontFamily: string;
+  /** Ids of the elements the host can open the source of (#267): only these are
+   *  focusable and clickable; every other element is inert. */
+  revealable?: ReadonlySet<string>;
 }
 
 const MARKER = "bynk-deploy-arrow";
@@ -40,7 +43,7 @@ export function drawDeployment(scene: DeployScene, opts: DeployDrawOptions): Dra
   const edgesG = svg("g", { class: "bynk-dedges" }, body);
   const nodesG = svg("g", { class: "bynk-dnodes" }, body);
   const names = new Map(scene.workers.map((w) => [w.node.id, w.node.id] as const));
-  for (const w of scene.workers) drawWorker(w, nodesG);
+  for (const w of scene.workers) drawWorker(w, nodesG, opts.revealable ?? NONE);
   for (const g of scene.ghosts) drawGhost(g, nodesG);
   for (const e of scene.edges) drawEdge(e, names, edgesG);
   return { head, body, width: scene.width, headHeight: 0, bodyHeight: scene.height };
@@ -57,7 +60,15 @@ export function describeWorker(w: PlacedWorker): string {
 
 const ordinal = (n: number): string => `no. ${n}`;
 
-function drawWorker(w: PlacedWorker, parent: Element): void {
+const NONE: ReadonlySet<string> = new Set();
+
+/** The attributes that make an element open its source: focusable, a button, and
+ *  named so. An element the host cannot open gets none of them. */
+function openable(id: string, revealable: ReadonlySet<string>, label: string): Record<string, string> {
+  return revealable.has(id) ? { "data-bynk-focusable": "true", tabindex: "-1", role: "button", "aria-label": `${label}, open source` } : {};
+}
+
+function drawWorker(w: PlacedWorker, parent: Element, revealable: ReadonlySet<string>): void {
   const { x, y, w: bw, h } = w.box;
   const n = w.node;
   const g = svg(
@@ -96,14 +107,14 @@ function drawWorker(w: PlacedWorker, parent: Element): void {
   }
   for (const hd of w.headings) svgText(hd.text, { class: "bynk-dsection", x: px(hd.x), y: px(hd.y) }, g);
   for (const r of w.contexts) {
-    const c = svg("g", { class: "bynk-dcontext", "data-bynk-ref": r.item.id, role: "img", "aria-label": `Context ${r.item.name}` }, g);
+    const c = svg("g", { class: "bynk-dcontext", "data-bynk-ref": r.item.id, role: "img", "aria-label": `Context ${r.item.name}`, ...openable(r.item.id, revealable, `Context ${r.item.name}`) }, g);
     svg("rect", { class: "bynk-dcontext-box", x: px(r.box.x), y: px(r.box.y), width: px(r.box.w), height: r.box.h, rx: 3 }, c);
     svgText(r.text, { class: "bynk-dcontext-text", x: px(r.box.x + 8), y: px(r.box.y + 14) }, c);
   }
   for (const r of w.chips) {
     const c = svg(
       "g",
-      { class: `bynk-dchip bynk-dchip--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `${kindWord({ kind: r.item.kind })} binding: ${r.text}` },
+      { class: `bynk-dchip bynk-dchip--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `${kindWord({ kind: r.item.kind })} binding: ${r.text}`, ...openable(r.item.id, revealable, `${kindWord({ kind: r.item.kind })} binding: ${r.text}`) },
       g,
     );
     svg("rect", { class: "bynk-dchip-box", x: px(r.box.x), y: px(r.box.y), width: px(r.box.w), height: r.box.h, rx: 3 }, c);
@@ -111,7 +122,7 @@ function drawWorker(w: PlacedWorker, parent: Element): void {
     if (r.item.detail) svgTitle(r.item.detail, c);
   }
   for (const r of w.triggers) {
-    const c = svg("g", { class: `bynk-dtrigger bynk-dtrigger--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `Trigger ${r.text}` }, g);
+    const c = svg("g", { class: `bynk-dtrigger bynk-dtrigger--${r.item.kind}`, "data-bynk-ref": r.item.id, role: "img", "aria-label": `Trigger ${r.text}`, ...openable(r.item.id, revealable, `Trigger ${r.text}`) }, g);
     svg("rect", { class: "bynk-dtrigger-box", x: px(r.box.x), y: px(r.box.y), width: px(r.box.w), height: r.box.h, rx: 10 }, c);
     svgText(r.text, { class: "bynk-dchip-text", x: px(r.box.x + 10), y: px(r.box.y + 14) }, c);
   }
