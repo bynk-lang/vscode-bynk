@@ -173,5 +173,8 @@ export function renameShowsApplied(
     return has && !hadOld;
   }
   const decl = (n: string) => new RegExp(`^[ \\t]*(?:store[ \\t]+)?${esc(n)}[ \\t]*:`, "m").test(text);
+  // A field whose clause was chosen must carry it on the same line as the new name.
+  const withClause = new RegExp(`^[ \\t]*(?:store[ \\t]+)?${esc(newName)}[ \\t]*:[^\\n]*\\breplaces[ \\t]+${esc(oldName)}\\b`, "m");
+  if (choice === "replaces" && !withClause.test(text)) return false;
   return decl(newName) && !decl(oldName);
 }

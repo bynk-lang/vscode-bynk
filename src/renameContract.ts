@@ -13,6 +13,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
+import { fieldReplacesInsertion, type FieldInsertion } from "./fieldReplacesInsertCore";
 import { projectRootFor } from "./projectRoots";
 import {
   classifyRename,
@@ -57,6 +58,7 @@ const SCHEMA_LOCK = "bynk.schema.lock";
 /** The declaration the server's edit set contains, with the edit that renames it. */
 interface Found {
   uri: vscode.Uri;
+  doc: vscode.TextDocument;
   edit: vscode.TextEdit;
   syntax: Exclude<DeclSyntax, { kind: "other" }>;
 }
@@ -89,7 +91,7 @@ async function findDeclaration(edit: vscode.WorkspaceEdit, current: vscode.Uri):
       if (te.range.isEmpty || te.range.start.line !== te.range.end.line) continue;
       if (!CANDIDATE_LINE.test(doc.lineAt(te.range.start.line).text)) continue;
       const syntax = scanDeclaration(doc.getText(), doc.offsetAt(te.range.start));
-      if (syntax.kind !== "other") return { uri, edit: te, syntax };
+      if (syntax.kind !== "other") return { uri, doc, edit: te, syntax };
     }
   }
   return undefined;
@@ -198,6 +200,22 @@ function announceWhenApplied(
   const timer = setTimeout(() => sub.dispose(), 60_000);
 }
 
+/** Whether **Rename with replaces** can be offered. An agent class needs only the
+ *  lock entry. A field needs a server that parses the clause (gated on its
+ *  version until the compiler advertises it, bynk-lang/bynk#4967), a lock that
+ *  records the old name, and a declaration whose single-line shape is recognised.
+ *  A `store` field is not offered: the server does not rename one at v0.884.8
+ *  (bynk-lang/bynk#4980), so it is not reached here. */
+function offerFor(ctx: RenameContext, serverVersion: string | undefined, insertion: FieldInsertion | undefined): ReplacesOffer {
+  if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
+  if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
+  if (ctx.where.includes("store")) return { ok: false, reason: "a replaces clause on a stored field is not offered yet (bynk-lang/bynk#4980)." };
+  const base = replacesOffer(ctx, serverVersion);
+  if (!base.ok) return base;
+  if (!insertion || !insertion.ok) return { ok: false, reason: insertion ? insertion.reason : "the declaration was not read." };
+  return { ok: true };
+}
+
 /** `middleware.provideRenameEdits`: the server's edit, classified, and where it
  *  is a contract rename, put to the user. */
 export async function provideContractAwareRename(
@@ -236,16 +254,25 @@ export async function provideContractAwareRename(
 
   // A field's `replaces` clause is slice 2; a class's is offered when the lock
   // records the old name and the server's edit for its name is in hand.
-  const offer: ReplacesOffer =
-    ctx.kind === "agentClass"
-      ? replacesOffer(ctx, serverVersion)
-      : { ok: false, reason: "adding a replaces clause to a field is not available yet." };
+  const oldName0 = found.syntax.name;
+  const fieldInsertion =
+    ctx.kind === "field" ? fieldReplacesInsertion(found.doc.getText(), found.doc.offsetAt(found.edit.range.start), oldName0) : undefined;
+  const offer: ReplacesOffer = offerFor(ctx, serverVersion, fieldInsertion);
   const spec = modalSpec(ctx, offer, newName);
   if (!spec) return edit;
   const oldName = found.syntax.name;
 
   const choice = await ask(spec);
   if (choice === "cancel") return cancelled();
+  if (choice === "replaces" && ctx.kind === "field" && offer.ok && fieldInsertion?.ok) {
+    // ` replaces old` at the end of the field's type (and refinement), before a
+    // comma or an initialiser, on the line of the declaration.
+    edit.insert(found.uri, found.doc.positionAt(fieldInsertion.offset), fieldInsertion.text, {
+      label: `Keep stored data: replaces ${oldName}`,
+      description: SCHEMA_LOCK,
+      needsConfirmation: false,
+    });
+  }
   if (choice === "replaces" && ctx.kind === "agentClass" && offer.ok) {
     // A zero-width insert at the end of the server's edit for the class name:
     // `agent Basket replaces Cart`. The label and description name it in the

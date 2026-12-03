@@ -306,39 +306,81 @@ describe("contract-aware rename (#227)", () => {
     assert.deepStrictEqual(stub.infos, [], "no message after a cancel");
   });
 
-  it("a locked event field: Cancel is first and the close affordance; choosing it changes nothing", async function () {
-    this.timeout(120_000);
-    // A field's replaces clause is not offered in this slice, so the safe choice
-    // is the one Enter presses.
+  it("a locked event field: Rename with replaces writes the clause, leaves the lock byte-identical, and the contract diff stays compatible", async function () {
+    this.timeout(180_000);
+    const { dir, uri, doc } = await project({});
+    const lockPath = path.join(dir, "bynk.schema.lock");
+    const before = fs.readFileSync(lockPath);
+    const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
+    const edit = await rename(uri, at(doc, "orderId"), "orderRef");
+    assert.ok(edit && edit.size > 0);
+    assert.deepStrictEqual(stub.modals[0].titles, ["Rename with replaces", "Rename anyway"], "the lock records orderId: replaces is offered first");
+    for (const [u] of edit.entries()) assert.ok(!/bynk\.(schema|deploy)\.lock$/.test(u.path), `edit names ${u.path}`);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.match(doc.getText(), /^ {2}orderRef: String replaces orderId,$/m, "the clause is written before the comma");
+    await doc.save();
+    await waitFor(() => stub.infos.length > 0, (b) => b === true, "the message after the edit");
+    assert.match(stub.infos[0], /with replaces\. Show Contract Diff/);
+
+    await settled(uri, "orderRef");
+    const rows: CdChangeLite[][] = [];
+    for (let i = 0; i < 3; i++) {
+      rows.push(await breaking(uri));
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    assert.deepStrictEqual(rows.flat(), [], "no breaking change for the event");
+    const diags = vscode.languages.getDiagnostics(uri).map((d) => String(typeof d.code === "object" ? d.code.value : d.code));
+    assert.ok(!diags.some((c) => /replaces_unknown|non_additive/.test(c)), `diagnostics: ${diags.join(",")}`);
+    assert.ok(before.equals(fs.readFileSync(lockPath)), "bynk.schema.lock is byte-identical");
+  });
+
+  it("negative control: Rename anyway on the same event field leaves a breaking change, so the assertion above is not vacuous", async function () {
+    this.timeout(180_000);
     const { uri, doc } = await project({});
+    const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+    stub.pickInfo.value = "Show Contract Diff";
+    const edit = await rename(uri, at(doc, "orderId"), "orderRef");
+    assert.ok(edit);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    assert.match(doc.getText(), /^ {2}orderRef: String,$/m);
+    assert.ok(!doc.getText().includes("replaces orderId"));
+    await waitFor(() => stub.infos.length > 0, (b) => b === true, "the message after the edit");
+    await settled(uri, "orderRef");
+    const rows = await waitFor(() => breaking(uri), (r) => r.length > 0, "a breaking change after the plain rename", 60_000);
+    assert.ok(rows.some((r) => r.kind === "event"), `breaking rows: ${JSON.stringify(rows)}`);
+  });
+
+  it("negative control: when the lock does not record the old name, replaces is not offered and Cancel is first", async function () {
+    this.timeout(120_000);
+    // The lock holds the event with a different field name: `orderId` is new.
+    const other = LOCK.replace('name = "orderId"', 'name = "legacyId"');
+    const { dir, uri, doc } = await project({ lock: other });
+    const before = fs.readFileSync(path.join(dir, "bynk.schema.lock"));
     const original = doc.getText();
     const stub = stubModal((titles) => titles.find((t) => t === "Cancel"));
     const edit = await rename(uri, at(doc, "orderId"), "orderRef");
     assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"]);
     assert.deepStrictEqual(stub.modals[0].closeAffordances, ["Cancel"]);
-    assert.match(stub.modals[0].options.detail ?? "", /bynk\.event\.non_additive_schema_change/);
+    assert.match(stub.modals[0].options.detail ?? "", /does not record this field/);
     assert.ok(!edit || edit.size === 0);
     assert.strictEqual(doc.getText(), original);
+    assert.ok(before.equals(fs.readFileSync(path.join(dir, "bynk.schema.lock"))));
   });
 
-  it("a locked event field: Rename anyway applies the server's edit, writes no clause, then offers Show Contract Diff", async function () {
+  it("a declaration shape the insertion does not recognise is warn-only (a multi-line event field)", async function () {
     this.timeout(120_000);
-    const { dir, uri, doc } = await project({});
-    const lockPath = path.join(dir, "bynk.schema.lock");
-    const before = fs.readFileSync(lockPath);
-    const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
-    stub.pickInfo.value = "Show Contract Diff";
-    const edit = await rename(uri, at(doc, "orderId"), "orderRef");
-    assert.ok(edit && edit.size > 0);
-    assert.ok(await vscode.workspace.applyEdit(edit));
-    assert.match(doc.getText(), /orderRef: String/);
-    assert.ok(!doc.getText().includes("replaces"), "no clause is written for a field in this slice");
-    await waitFor(() => stub.infos.length > 0, (b) => b === true, "the message after the edit");
-    assert.match(stub.infos[0], /Show Contract Diff/);
-    assert.ok(before.equals(fs.readFileSync(lockPath)), "bynk.schema.lock is byte-identical");
+    const src = SRC.replace("  orderId: String,\n", "  orderId: Map[String,\n    Int],\n");
+    const { uri, doc } = await project({ src });
+    const stub = stubModal((titles) => titles.find((t) => t === "Cancel"));
+    await rename(uri, at(doc, "orderId"), "orderRef");
+    assert.strictEqual(stub.modals.length, 1);
+    assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"]);
+    assert.match(stub.modals[0].options.detail ?? "", /multi-line/);
   });
 
-  it("a store field is not renameable by the server at this pin: no modal is reached", async function () {
+  // bynk-lang/bynk#4980: `bynk-lsp` refuses `prepareRename` on a `store` field (v0.884.8). This
+  // pins the refusal so a server that starts renaming them is noticed; store fields wait for it.
+  it("a store field is not renameable by the server at this pin: no modal is reached (bynk-lang/bynk#4980)", async function () {
     this.timeout(120_000);
     const { uri, doc } = await project({});
     const stub = stubModal(() => "Rename anyway");
