@@ -282,6 +282,16 @@ describe("expect lines: a newer bynk eval reports every expect itself", () => {
     assert.match(out[3].detail ?? "", /not matched to an `expect`/);
     assert.match(out[3].detail ?? "", /actual:   y/);
     assert.strictEqual(expectDiagnostics(out, 0).length, 2);
+    assert.deepStrictEqual(out.map((o) => o.unattributed), [undefined, undefined, undefined, true]);
+  });
+  it("keeps an orphaned failure whose line is in another cell, on the first expect's line and not marked", () => {
+    const elsewhere = [...native, { line: 5, text: "expect something else", passed: false }];
+    const origins = [...snippet.origins.slice(0, 4), { cell: 7, line: 0 }];
+    const out = nativeOutcomes(es, elsewhere, origins, 0);
+    assert.deepStrictEqual(out.map((o) => o.status), ["passed", "failed", "passed", "failed"]);
+    assert.strictEqual(out[3].expectation.line, es[0].line);
+    assert.strictEqual(out[3].unattributed, true);
+    assert.ok(out.slice(0, 3).every((o) => !o.unattributed));
   });
   it("does not turn a genuine runtime error into unreported-expect failures", async () => {
     const boom = { kind: "error", errorKind: "runtime", message: "division by zero", diagnostics: [] } as EvalResult;

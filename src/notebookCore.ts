@@ -748,6 +748,8 @@ export interface ExpectOutcome {
   status: ExpectStatus;
   /** For a failure: the values compared, as `bynk eval` gave them. */
   detail?: string;
+  /** A failure the report named that no `expect` of the cell could take: it has no `expect` of its own to mark, so only the output and a diagnostic show it. */
+  unattributed?: true;
 }
 
 /** The outcomes a newer `bynk eval` reported, matched to the cell's `expect`s: by
@@ -790,10 +792,10 @@ export function nativeOutcomes(expects: readonly Expectation[], native: readonly
   // A failure with no `expect` left to take it (more entries than `expect`s, or lines that do not map) is shown as a failure of its own.
   for (const m of native) {
     if (used.has(m) || m.passed) continue;
-    const o = origins[m.line - 1];
-    const line = o !== undefined && (cell === undefined || o.cell === cell) ? o.line : Math.max(0, expects[expects.length - 1]?.end ?? 0);
+    // Placed on the cell's first `expect` (a diagnostic only: no mark is painted for it), or its first line.
+    const line = expects[0]?.line ?? 0;
     const detail = ["reported by `bynk eval` but not matched to an `expect` in this cell", detailOf(m)].filter(Boolean).join("\n");
-    outcomes.push({ expectation: { text: m.text, line, end: line }, status: "failed", detail });
+    outcomes.push({ expectation: { text: m.text, line, end: line }, status: "failed", detail, unattributed: true });
   }
   return outcomes;
 }

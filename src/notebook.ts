@@ -533,7 +533,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
   };
   function showMarks(cell: vscode.NotebookCell, outcomes: readonly ExpectOutcome[]): void {
     const key = cell.document.uri.toString();
-    marks.set(key, outcomes.filter((o) => o.status !== "not-run") as ExpectOutcome[]);
+    marks.set(key, outcomes.filter((o) => o.status !== "not-run" && !o.unattributed) as ExpectOutcome[]);
     for (const e of vscode.window.visibleTextEditors) if (e.document.uri.toString() === key) paint(e);
   }
   context.subscriptions.push(
