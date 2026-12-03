@@ -46,7 +46,9 @@ function checkNode() {
 const DESKTOP_BUDGETS = {
   page: 256 * 1024,
   "elk.js": 1792 * 1024, // elkjs 0.12 is ~1.45 MiB
-  "extension.js": 1024 * 1024,
+  // 1032 KiB (was 1024): the deployment diagram's overlay (#266) adds ~5 KiB of host
+  // logic (skeleton, drift, stale rules and watchers); main was 1021 KiB.
+  "extension.js": 1032 * 1024,
   total: 3584 * 1024,
 };
 
