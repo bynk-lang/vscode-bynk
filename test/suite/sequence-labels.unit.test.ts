@@ -7,7 +7,7 @@ import { toSequenceDiagram } from "../../src/diagram/sequence/adapter";
 import type { MessageEvent } from "../../src/diagram/sequence/ir";
 import { layoutSequence, type PlacedMessage } from "../../src/diagram/sequence/layout";
 import { fixedMeasurer } from "../../src/diagram/measure";
-import { messageLabel, parseArguments } from "../../src/sequenceLabelCore";
+import { hasShortLabels, messageLabel, parseArguments } from "../../src/sequenceLabelCore";
 import { toMermaid } from "../../src/webview/mermaid-gen";
 import type { Message, SequenceModel } from "../../src/webview/types";
 
@@ -51,7 +51,17 @@ describe("messageLabel", () => {
 
   it("handles a record's fields", () => {
     const m = { label: "Point { x: 1, y: f(2) }", head: "Point", args: [arg("1", "x", true), arg("f(2)", "y", false)] };
-    assert.strictEqual(messageLabel(m, false), "Point { x: 1, y: y }");
+    // The field's name is already written there: `y: y` would pass for source.
+    assert.strictEqual(messageLabel(m, false), "Point { x: 1, y: … }");
+    // A call's parameter name is not written in the label, so it is shown.
+    assert.strictEqual(messageLabel({ label: "g(y: 1, f(2))", head: "g", args: [arg("y: 1", null, false), arg("f(2)", "y", false)] }, false), "g(…, y)");
+  });
+
+  it("tells whether any message has a short form", () => {
+    assert.strictEqual(hasShortLabels([{ label: "now()" }, raw]), true);
+    assert.strictEqual(hasShortLabels([{ label: "now()" }, { label: "find(a)", head: "find", args: [arg("a", "id", true)] }]), false);
+    assert.strictEqual(hasShortLabels([{ label: RAW, head: "Raw", args: "bad" }]), false);
+    assert.strictEqual(hasShortLabels([]), false);
   });
 
   it("returns the source text in full mode", () => {

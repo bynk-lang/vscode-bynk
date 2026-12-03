@@ -53,8 +53,16 @@ export function parseArguments(args: unknown): MessageArgument[] | null {
 }
 
 /** What one argument contributes to the short label. */
-export function shortArgument(arg: MessageArgument): string {
-  return arg.simple ? arg.text : (arg.param ?? UNRESOLVED);
+export function shortArgument(arg: MessageArgument, before = ""): string {
+  if (arg.simple) return arg.text;
+  // A record field's name is already written before its value (`y: f(2)`):
+  // repeating it (`y: y`) would pass for real source, so mark the cut instead.
+  if (arg.param && new RegExp(`(^|[^\\w$])${escapeRegExp(arg.param)}\\s*:\\s*$`).test(before)) return UNRESOLVED;
+  return arg.param ?? UNRESOLVED;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Rewrite `label` with each argument as it is shown short, or `null` when the
@@ -74,7 +82,8 @@ function shorten(label: string, head: string, args: MessageArgument[]): string |
         ok = false;
         break;
       }
-      out += label.slice(cursor, found) + shortArgument(arg);
+      const between = label.slice(cursor, found);
+      out += between + shortArgument(arg, out + between);
       cursor = found + arg.text.length;
     }
     // Only closing punctuation may follow the last argument.
@@ -92,4 +101,10 @@ export function messageLabel(m: LabelledMessage, full: boolean): string {
   const args = parseArguments(m.args);
   if (!args || args.length === 0) return m.label;
   return shorten(m.label, head, args) ?? m.label;
+}
+
+/** Whether any of `messages` has a short label different from its source, so
+ *  that the full-labels toggle has something to switch. */
+export function hasShortLabels(messages: readonly LabelledMessage[]): boolean {
+  return messages.some((m) => messageLabel(m, false) !== m.label);
 }

@@ -205,9 +205,16 @@ describe("sequence view (jsdom)", () => {
       assert.strictEqual(labelText(), 'Raw(body, "<img src=x>")');
     });
 
-    it("keeps the label as the server sent it when there are no arguments (an older server)", async () => {
+    it("keeps the label as the server sent it when there are no arguments (an older server), and disables the toggle", async () => {
       await open(payload(FULL));
       assert.strictEqual(labelText(), FULL);
+      assert.strictEqual(toggle().disabled, true);
+      assert.ok(toggle().title.includes("v0.884.8"));
+    });
+
+    it("enables the toggle when a message has a short form", async () => {
+      await open(withArgs());
+      assert.strictEqual(toggle().disabled, false);
     });
   });
 

@@ -30,6 +30,7 @@ import { type LiveView, loadPageState, savePageState, startLiveView, type VsCode
 import { sequenceCoverage, tallyText } from "../modelCoverageCore";
 import { applyCoverageMarks, coverageBar } from "./coverageMarks";
 import { toMermaid } from "./mermaid-gen";
+import { hasShortLabels } from "../sequenceLabelCore";
 import { compareTraces, formatMs, type Mark, overlayTrace, type StepView, type TraceView } from "../requestTraceCore";
 import type { Position, Range, RevealMessage, SequencePayload } from "./types";
 
@@ -74,6 +75,9 @@ let seenIntent = 0;
 let showCoverage = true;
 /** The toggle and legend above the diagram; rebuilt on each render. */
 const covBar = document.createElement("div");
+
+const FULL_LABELS_TIP =
+  "Label each message with its source text, not the short form (parameter names for long arguments). Also what Copy as Mermaid writes.";
 
 /** #208: whether messages show their source text, not the short labels. Kept
  *  in the webview's state, so it survives a reload and a live update. */
@@ -126,7 +130,7 @@ function buildActions(): HTMLElement {
 function fullLabelsButton(): HTMLButtonElement {
   const button = toolbarButton(
     "Show full labels",
-    "Label each message with its source text, not the short form (parameter names for long arguments). Also what Copy as Mermaid writes.",
+    FULL_LABELS_TIP,
     "bynk-full-labels",
     () => {
       fullLabels = !fullLabels;
@@ -137,6 +141,17 @@ function fullLabelsButton(): HTMLButtonElement {
   );
   button.setAttribute("aria-pressed", String(fullLabels));
   return button;
+}
+
+/** Disabled, not hidden, when nothing has a short form (a server older than
+ *  bynk-lsp v0.884.8, or a handler with no long arguments), so the toolbar
+ *  does not move. */
+function updateFullLabelsButton(p: SequencePayload): void {
+  const button = document.getElementById("bynk-full-labels") as HTMLButtonElement | null;
+  if (!button) return;
+  const enabled = hasShortLabels(p.model.messages);
+  button.disabled = !enabled;
+  button.title = enabled ? FULL_LABELS_TIP : "Every label is already its source text here. Short labels need bynk-lsp v0.884.8 or later.";
 }
 
 /** The diagram's file name: the handler's entry lifeline. */
@@ -479,6 +494,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
   }
   initTabOrder(viewport.element);
   restoreFocus(viewport.element, keep);
+  updateFullLabelsButton(next);
   renderTraceBar();
   applyOverlay();
   renderTraceDetails();
