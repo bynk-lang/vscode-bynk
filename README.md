@@ -771,6 +771,7 @@ Available from the Command Palette under **Bynk**:
 | **Bynk: Publish…** | Show the package, version, registry and files (`bynk publish --dry-run`), and publish after you confirm. |
 | **Bynk: Show Capability Path** | Open the peek over every chain of agent-handler calls from a `given` capability to its use. Offered as a quick fix. |
 | **Bynk: Sweep State Migrations…** | Show the sweep plan and run `bynk migrate sweep` in a terminal. |
+| **Bynk: Write Migration Step…** | For an agent class whose state change needs a `migrate` step, apply the language server's own **Add migration from version N** action and put the cursor on the first `_` hole. The file does not parse until the holes are filled; the command says so and how many there are. Offered on the class's row in **State Migrations**, in the Command Palette (a quick pick when several classes wait) and, from the server, as the lightbulb on the diagnostic. Needs `bynk` v0.872.0 or later; it never edits `bynk.schema.lock`. |
 | **Bynk: Review Pending npm Requirements…** | Review the npm packages dependencies' adapters ask for and approve them per package (`bynk approve`). |
 | **Bynk: Doctor** | Check whether this machine can compile, test, serve and deploy Bynk, with a remedy for each gap. |
 

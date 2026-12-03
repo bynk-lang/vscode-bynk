@@ -288,6 +288,17 @@ export function declaresAgent(text: string, name: string): boolean {
   return new RegExp(`(?:^|[\\s;}])agent\\s+${esc}(?![A-Za-z0-9_])`, "m").test(blankNonCode(text));
 }
 
+/** Where `agent Name` is declared (the name's offsets), lexically, or `undefined`. It
+ *  is the cursor's place for the code-action request, found without the server's
+ *  help because while a step has holes the file does not parse (4.3). */
+export function findAgentName(text: string, name: string): { start: number; end: number } | undefined {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`(?:^|[\\s;}])agent\\s+${esc}(?![A-Za-z0-9_])`, "m").exec(blankNonCode(text));
+  if (!m) return undefined;
+  const end = m.index + m[0].length;
+  return { start: end - name.length, end };
+}
+
 // --- Messages (4.2, 4.6) ------------------------------------------------------
 
 /** The version at which the server learned to write the step (bynk-lang/bynk#3794). */
@@ -352,6 +363,25 @@ export function noStepMessage(r: NoStepReason): string {
       return "The file changed; nothing was applied.";
     case "unknown":
       return "The server offered no migration step for this class.";
+  }
+}
+
+/** The sentence for a server answer the picker refused: the step is the server's, so
+ *  an answer that is not one plain edit to the agent's file is not applied. */
+export function pickRefusalMessage(reason: Exclude<PickReason, "no-action">): string {
+  switch (reason) {
+    case "command-only":
+      return "The server's answer was not a plain edit, so nothing was written.";
+    case "multi-document":
+      return "The server's step would change more than one file, so nothing was written.";
+    case "other-document":
+      return "The server's step would change a file other than the agent's, so nothing was written.";
+    case "names-lock":
+      return "The server's step names a lock file, which this command never edits, so nothing was written.";
+    case "ambiguous":
+      return "The server offered more than one migration step, so nothing was written.";
+    case "wrong-version":
+      return "The server's step is from a different version than the lock records, so nothing was written.";
   }
 }
 

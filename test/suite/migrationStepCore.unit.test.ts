@@ -11,12 +11,14 @@ import {
   classifyStep,
   declaresAgent,
   explainNoStep,
+  findAgentName,
   findHoles,
   hasMigrateStep,
   lockedFieldLine,
   lockedShapeDocument,
   noStepMessage,
   pendingAgentRows,
+  pickRefusalMessage,
   pickStepAction,
   readLockedShape,
   serverLacksStepAction,
@@ -379,5 +381,28 @@ describe("migrationStepCore: readLockedShape", () => {
       assert.ok(doc.includes("  owner: Cell[String]\n  total: Cell[Int]\n"));
       assert.ok(doc.includes("names erased"));
     }
+  });
+});
+
+describe("migrationStepCore: finding the agent and wording a refusal", () => {
+  const text = "context shop\n\n// agent Cart {\nagent CartItem {\n}\nagent Cart {\n  key id: String\n}\n";
+  it("finds the declaration's name lexically, not a comment, a longer name or a use", () => {
+    const at = findAgentName(text, "Cart");
+    assert.ok(at);
+    assert.strictEqual(text.slice(at!.start, at!.end), "Cart");
+    assert.strictEqual(text.slice(at!.start - 6, at!.start), "agent ");
+    assert.ok(at!.start > text.indexOf("agent CartItem"));
+    assert.strictEqual(findAgentName(text, "Cat"), undefined);
+    assert.strictEqual(findAgentName("// agent Cart {\n", "Cart"), undefined);
+  });
+  it("finds the name in a file that does not parse (a hole)", () => {
+    const broken = "agent Cart {\n  migrate from 1 (old: V) {\n    owner := _\n  }\n}\n";
+    assert.strictEqual(findAgentName(broken, "Cart")?.start, 6);
+  });
+  it("words every refusal the picker can give, and each says nothing was written", () => {
+    for (const r of ["command-only", "multi-document", "other-document", "names-lock", "ambiguous", "wrong-version"] as const) {
+      assert.ok(pickRefusalMessage(r).endsWith("nothing was written."), r);
+    }
+    assert.ok(pickRefusalMessage("names-lock").includes("lock"));
   });
 });

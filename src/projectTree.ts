@@ -40,6 +40,8 @@ import {
   type ClassStatus,
 } from "./migrationsCore";
 import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
+import { type PendingClass, pendingClasses, pendingLabel, runWriteStep, type StepHost } from "./migrationStep";
+import { accessibleLabel } from "./migrationStepCore";
 import { clearProjectRoots, projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
 import { isHttpHandler } from "./sendRequest";
@@ -57,6 +59,7 @@ type Node =
   | { type: "edge"; dir: "consumes" | "consumedBy"; edge: EdgeRef }
   | { type: "migrations"; root: vscode.Uri }
   | { type: "migrationClass"; root: vscode.Uri; status: ClassStatus }
+  | { type: "migrationPending"; root: vscode.Uri; cls: string; pending: PendingClass }
   | { type: "decl"; uri: string; symbol: SymbolLike; handler: boolean; label: string; http?: boolean; coverage?: NodeCoverage }
   | { type: "message"; label: string };
 
@@ -312,6 +315,25 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
         };
         return item;
       }
+      case "migrationPending": {
+        // #228: a class waiting on a migration step (from `bynk/contractDiff`, not the
+        // driver, which refuses while the error stands). The state is text in the
+        // description and tooltip; the icon is decoration.
+        const label = pendingLabel(node.pending);
+        const item = new vscode.TreeItem(node.cls, vscode.TreeItemCollapsibleState.None);
+        item.id = `migrationPending:${node.root.toString()}:${node.cls}`;
+        item.description = label;
+        item.tooltip = `${node.cls}: ${label}`;
+        item.accessibilityInformation = { label: accessibleLabel(node.cls, node.pending.state) ?? node.cls, role: "treeitem" };
+        item.iconPath = new vscode.ThemeIcon("warning");
+        item.contextValue = "bynkMigrationPending";
+        item.command = {
+          command: "bynk.migrate.showAgentState",
+          title: "Show Agent State",
+          arguments: [node.root, node.cls],
+        };
+        return item;
+      }
       case "decl": {
         const s = node.symbol;
         const hasChildren = (s.children?.length ?? 0) > 0;
@@ -497,16 +519,45 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
     this.loaded = true;
   }
 
+  /** What the pending rows and **Write Migration Step…** read of the tree. */
+  stepHost(): StepHost {
+    return {
+      hub: this.hub,
+      unitFiles: (root, unit) => {
+        const project = this.projects.find((p) => p.root.toString() === root.toString());
+        return (project?.groups ?? []).flatMap((g) => g.units).filter((u) => u.kind === "context" && u.name === unit).flatMap((u) => u.files);
+      },
+      projectFile: (root) => this.projectFile(root),
+      roots: () => this.projects.map((p) => p.root),
+    };
+  }
+
   private async migrationChildren(root: vscode.Uri): Promise<Node[]> {
+    // The classes waiting on a step come first, from the compiler's own contract
+    // diff; the driver's refusal (it will not report while the project has errors)
+    // follows them rather than standing alone.
+    const pending: Node[] = (await pendingClasses(this.stepHost(), root)).map((p) => ({
+      type: "migrationPending",
+      root,
+      cls: p.cls,
+      pending: p,
+    }));
     const state = await this.migrations.get(root);
     if (state.kind === "missing") {
-      return [{ type: "message", label: "bynk is not installed (see Bynk: Doctor)" }];
+      return [...pending, { type: "message", label: "bynk is not installed (see Bynk: Doctor)" }];
     }
     if (state.kind === "failed") {
-      return [{ type: "message", label: state.detail.split("\n")[0] || "bynk migrate status failed" }];
+      return [...pending, { type: "message", label: state.detail.split("\n")[0] || "bynk migrate status failed" }];
     }
-    if (state.classes.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
-    return state.classes.map((status) => ({ type: "migrationClass", root, status }));
+    // A class shown as pending is not shown again as the driver's row: the pending row
+    // reads the editor's text, the driver's the files on disk, and while an edit is
+    // unsaved both can name the same class. The newer text wins.
+    const waiting = new Set(pending.map((n) => (n.type === "migrationPending" ? n.cls : "")));
+    const classes: Node[] = state.classes
+      .filter((status) => !waiting.has(status.class))
+      .map((status): Node => ({ type: "migrationClass", root, status }));
+    if (pending.length === 0 && classes.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
+    return [...pending, ...classes];
   }
 
   /** Where the agent `cls` (`<context>.<Agent>`) is declared, for the agent
@@ -689,6 +740,8 @@ export function registerProjectTree(
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
+    // #228: "Write Migration Step…", over the server's own code action.
+    registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
     registerLocalCommand("bynk.project.showArchitectureMap", (node?: Node) => {
       const root = node?.type === "project" ? node.root : undefined;
       const file = provider.projectFile(root);
