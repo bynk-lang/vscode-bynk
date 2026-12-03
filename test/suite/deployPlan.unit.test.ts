@@ -11,6 +11,9 @@ import { reportsUnapproved } from "../../src/approveReport";
 import {
   commandLine,
   deployArgs,
+  entryLine,
+  entryWorker,
+  parsePlanEntries,
   lockEnvironments,
   parseDeployPlan,
   planOutcome,
@@ -319,5 +322,81 @@ describe("planOutcome and settledState", () => {
     assert.strictEqual(settledState(shown, withSecrets, planOutcome(ok, true)), shown);
     assert.strictEqual(settledState(shown, withSecrets, planOutcome(ok, false)), withSecrets);
     assert.strictEqual(settledState(undefined, withSecrets, failed), undefined);
+  });
+});
+
+// Plan entries' subject facts (#276). The fixture's refusal and warning carry the
+// fields bynk's own integration test asserts for `agent_move_refused` and
+// `agent_starts_fresh` (bynk v0.884.8, `bynk/tests/deploy_plan_json.rs`): the keys
+// and values are the compiler's, the message text is abbreviated. The compiler
+// ships no captured JSON of a refusal, so this is reconstructed, not captured.
+describe("plan entries' subject (#276)", () => {
+  const fixture = fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures/deploy-plan-agent-move-refusal.json"), "utf8");
+  const doc = JSON.parse(fixture) as { refusals: unknown; warnings: unknown };
+
+  it("keeps the subject beside code, message and override", () => {
+    const [r] = parsePlanEntries(doc.refusals);
+    assert.strictEqual(r.code, "bynk.deploy.agent_move_refused");
+    assert.strictEqual(r.override, "--move-agent shop.orders");
+    assert.deepStrictEqual(r.subject, {
+      reason: "not_accepted",
+      context: "shop.orders",
+      agents: ["Counter"],
+      from: "acme-core",
+      to: "shop-orders",
+    });
+    const [w] = parsePlanEntries(doc.warnings);
+    assert.deepStrictEqual(w.subject, { context: "shop.orders", from: "acme-core" });
+  });
+
+  it("never takes code, message or override as subject", () => {
+    const [e] = parsePlanEntries([{ code: "c", message: "m", override: "--o", worker: "w" }]);
+    assert.deepStrictEqual(e.subject, { worker: "w" });
+    const [odd] = parsePlanEntries([{ code: "c", message: "m", override: 7 }]);
+    assert.strictEqual(odd.override, undefined);
+    assert.strictEqual(odd.subject, undefined);
+  });
+
+  it("drops values that are not strings or lists of strings", () => {
+    const [e] = parsePlanEntries([
+      { code: "c", message: "m", worker: "w", n: 3, b: true, nil: null, obj: { a: "b" }, mixed: ["a", 1], ok: ["a", "b"], none: [] },
+    ]);
+    assert.deepStrictEqual(e.subject, { worker: "w", ok: ["a", "b"], none: [] });
+  });
+
+  it("has no subject when the entry has no facts", () => {
+    const [e] = parsePlanEntries([{ code: "c", message: "m" }]);
+    assert.deepStrictEqual(e, { code: "c", message: "m" });
+    assert.ok(!("subject" in e));
+    assert.strictEqual(parsePlanEntries(undefined).length, 0);
+  });
+
+  it("does not let a __proto__ key pollute or vanish", () => {
+    const [e] = parsePlanEntries(JSON.parse('[{"code":"c","message":"m","__proto__":"x"}]'));
+    assert.strictEqual(({} as Record<string, unknown>).x, undefined);
+    assert.strictEqual(Object.getPrototypeOf(e.subject), Object.prototype);
+  });
+
+  it("leaves entryLine, and so every message shown, unchanged", () => {
+    const [r] = parsePlanEntries(doc.refusals);
+    assert.strictEqual(entryLine(r), `bynk.deploy.agent_move_refused: ${r.message} (override: --move-agent shop.orders)`);
+    assert.strictEqual(entryLine({ code: "", message: "m" }), "m");
+  });
+
+  it("entryWorker: the Worker named directly, or the holder of the context", () => {
+    const model = { contexts: [{ worker: "shop-orders", contexts: ["shop.orders"] }, { worker: "core" }] };
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { worker: "core" } }, model), "core");
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { context: "shop.orders" } }, model), "shop-orders");
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { worker: "w", context: "shop.orders" } }, model), "w");
+  });
+
+  it("entryWorker: undefined when nothing names a Worker", () => {
+    const model = { contexts: [{ worker: "core", contexts: ["a"] }] };
+    assert.strictEqual(entryWorker({ code: "c", message: "m" }, model), undefined);
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { environment: "staging" } }, model), undefined);
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { context: "zzz" } }, model), undefined);
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { context: "a" } }), undefined);
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { worker: "", context: "" } }, model), undefined);
+    assert.strictEqual(entryWorker({ code: "c", message: "m", subject: { worker: ["x"] } }, model), undefined);
   });
 });

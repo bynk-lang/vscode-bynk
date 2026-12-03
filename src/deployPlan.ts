@@ -130,6 +130,13 @@ export interface PlanEntry {
   code: string;
   message: string;
   override?: string;
+  /** The facts the entry is about, flat beside `code` in the plan (bynk's
+   *  `subject`: `worker`, `context`, `environment`, `path`, `table`, `capability`,
+   *  `capabilities`, `shared`, `from`, …; the keys vary by code). Only strings and
+   *  arrays of strings are kept; `code`, `message` and `override` are never subject.
+   *  Absent when the entry has none. Compiler-supplied free text: escape it wherever
+   *  it is drawn. */
+  subject?: Record<string, string | string[]>;
 }
 export interface DeployPlan {
   environment: string;
@@ -156,10 +163,49 @@ const rec = (v: unknown): Record<string, unknown> =>
 export function parsePlanEntries(v: unknown): PlanEntry[] {
   return arr(v).map((e): PlanEntry => {
     const r = rec(e);
-    return typeof r.override === "string"
-      ? { code: str(r.code), message: str(r.message), override: r.override }
-      : { code: str(r.code), message: str(r.message) };
+    const subject = parseSubject(r);
+    return {
+      code: str(r.code),
+      message: str(r.message),
+      ...(typeof r.override === "string" ? { override: r.override } : {}),
+      ...(subject !== undefined ? { subject } : {}),
+    };
   });
+}
+
+const ENTRY_OWN_KEYS: readonly string[] = ["code", "message", "override"];
+
+/** An entry's subject: every key beside `code`, `message` and `override` whose
+ *  value is a string or a list of strings (the rest is dropped, never guessed at).
+ *  Undefined when nothing survives. */
+function parseSubject(r: Record<string, unknown>): Record<string, string | string[]> | undefined {
+  const out: Record<string, string | string[]> = Object.create(null) as Record<string, string | string[]>;
+  let any = false;
+  for (const [k, v] of Object.entries(r)) {
+    if (ENTRY_OWN_KEYS.includes(k)) continue;
+    if (typeof v === "string") out[k] = v;
+    else if (Array.isArray(v) && v.every((x) => typeof x === "string")) out[k] = [...(v as string[])];
+    else continue;
+    any = true;
+  }
+  return any ? { ...out } : undefined;
+}
+
+/** The Worker a refusal or warning names: its `worker`, else the Worker of the
+ *  plan `model` that holds its `context`; undefined when it names neither or the
+ *  context is held by no Worker. Pure; does not read the entry's message. */
+export function entryWorker(
+  entry: PlanEntry,
+  model?: { contexts: readonly { worker: string; contexts?: readonly string[] }[] },
+): string | undefined {
+  const s = entry.subject;
+  if (!s) return undefined;
+  if (typeof s.worker === "string" && s.worker !== "") return s.worker;
+  if (typeof s.context === "string" && s.context !== "" && model) {
+    const holder = model.contexts.find((c) => c.contexts?.includes(s.context as string));
+    if (holder) return holder.worker;
+  }
+  return undefined;
 }
 
 /** The lists of a Worker's plan entry that are bindings of a kind this module
