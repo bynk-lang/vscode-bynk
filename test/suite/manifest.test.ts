@@ -68,23 +68,27 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
       assert.ok(entry, `${command} has a commandPalette entry`);
       assert.strictEqual(
         entry.when,
-        `(${gate}) && !isWeb`,
+        `(${gate}) && !isWeb && !virtualWorkspace`,
         `${command} is gated on a Bynk context, off the web`,
       );
     }
     // The web entry registers this one too, so it carries no `!isWeb`.
     const output = palette.find((m) => m.command === "bynk.showServerOutput");
-    assert.strictEqual(output?.when, gate, "bynk.showServerOutput is gated on a Bynk context");
+    assert.strictEqual(
+      output?.when,
+      `(${gate}) && (isWeb || !virtualWorkspace)`,
+      "bynk.showServerOutput is gated on a Bynk context, and hidden only in a desktop virtual workspace",
+    );
 
     // The bootstrap command must stay available in a non-Bynk workspace, so it
     // is not gated on a Bynk context, only hidden on the web (#2102), where
     // there is no filesystem to scaffold into.
     const newProject = palette.find((m) => m.command === "bynk.newProject");
-    assert.strictEqual(newProject?.when, "!isWeb", "bynk.newProject is gated only off the web");
+    assert.strictEqual(newProject?.when, "!isWeb && !virtualWorkspace", "bynk.newProject is gated only off the web");
     // #2121: Doctor checks the local toolchain, so it is likewise ungated on the
     // desktop and hidden on the web.
     const doctor = palette.find((m) => m.command === "bynk.doctor");
-    assert.strictEqual(doctor?.when, "!isWeb", "bynk.doctor is gated only off the web");
+    assert.strictEqual(doctor?.when, "!isWeb && !virtualWorkspace", "bynk.doctor is gated only off the web");
   });
 
   it("offers run/debug from the editor title and context menus", () => {
@@ -96,7 +100,7 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
         assert.ok(entry, `${command} appears in ${where}`);
         assert.strictEqual(
           entry.when,
-          "editorLangId == bynk && !isWeb",
+          "editorLangId == bynk && !isWeb && !virtualWorkspace",
           `${command} in ${where} is scoped to bynk editors, off the web`,
         );
       }
@@ -124,7 +128,7 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
       assert.ok(binding.key && binding.mac, `${command} binds both key and mac`);
       assert.strictEqual(
         binding.when,
-        "editorLangId == bynk && !isWeb",
+        "editorLangId == bynk && !isWeb && !virtualWorkspace",
         `${command} keybinding is scoped to bynk editors, off the web`,
       );
     }
@@ -260,7 +264,7 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
       assert.ok(entry, `${command} appears in editor/title`);
       assert.strictEqual(
         entry.when,
-        "editorLangId == bynk && !isWeb",
+        "editorLangId == bynk && !isWeb && !virtualWorkspace",
         `${command} is scoped to bynk editors, off the web`,
       );
       assert.ok(entry.group?.startsWith("navigation"), `${command} is a title-bar button`);
@@ -278,7 +282,7 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
     assert.ok(fs.existsSync(path.join(ext.extensionPath, container.icon)), "its icon ships");
     const view = (c.views?.bynk ?? []).find((v: { id: string }) => v.id === "bynk.project");
     assert.ok(view, "a Project view in it");
-    assert.strictEqual(view.when, "bynk.hasProject && !isWeb", "shown only in a Bynk project, off the web");
+    assert.strictEqual(view.when, "bynk.hasProject && !isWeb && !virtualWorkspace", "shown only in a Bynk project, off the web");
 
     const { menus } = contributes();
     const title = (menus["view/title"] ?? []).map((m) => m.command);
@@ -298,7 +302,7 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
     // #67: Send Request is offered on HTTP handlers only; the other handler
     // actions take an HTTP handler too.
     const send = (menus["view/item/context"] ?? []).find((m) => m.command === "bynk.project.sendRequest");
-    assert.strictEqual(send?.when, "view == bynk.project && viewItem == bynkHttpHandler && !isWeb");
+    assert.strictEqual(send?.when, "view == bynk.project && viewItem == bynkHttpHandler && !isWeb && !virtualWorkspace");
     for (const command of ["bynk.project.sequenceDiagram", "bynk.project.wireContract"]) {
       assert.ok(
         inline.some((m) => m.command === command && m.when?.includes("viewItem == bynkHttpHandler")),

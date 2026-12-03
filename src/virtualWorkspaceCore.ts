@@ -19,6 +19,19 @@ export function allFoldersVirtual(folderSchemes: readonly string[]): boolean {
   return folderSchemes.length > 0 && folderSchemes.every((s) => !isLocalScheme(s));
 }
 
+/** Schemes of editor-internal documents (an unsaved buffer, a notebook cell, output)
+ *  that live in no file system, virtual or not. They name no folder, so a command on
+ *  one is decided by the workspace's folders like a command with no target. */
+const IN_MEMORY_SCHEMES: ReadonlySet<string> = new Set([
+  "untitled",
+  "vscode-notebook-cell",
+  "vscode-notebook-cell-metadata",
+  "vscode-notebook-cell-output",
+  "output",
+  "walkThrough",
+  "walkThroughSnippet",
+]);
+
 export type GuardResult = { ok: true } | { ok: false; message: string };
 
 /** Whether a command may run. `targetScheme` is the scheme of the document or
@@ -27,7 +40,7 @@ export type GuardResult = { ok: true } | { ok: false; message: string };
  *  needs at least one local folder to do so (it fails closed when every folder is
  *  virtual). */
 export function checkTarget(targetScheme: string | undefined, folderSchemes: readonly string[]): GuardResult {
-  if (targetScheme !== undefined) {
+  if (targetScheme !== undefined && !IN_MEMORY_SCHEMES.has(targetScheme)) {
     return isLocalScheme(targetScheme) ? { ok: true } : { ok: false, message: UNAVAILABLE_MESSAGE };
   }
   return allFoldersVirtual(folderSchemes) ? { ok: false, message: UNAVAILABLE_MESSAGE } : { ok: true };

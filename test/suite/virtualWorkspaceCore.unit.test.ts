@@ -34,8 +34,17 @@ describe("virtual workspace guard (unit)", () => {
       assert.deepStrictEqual(checkTarget("vscode-vfs", ["file", "vscode-vfs"]), { ok: false, message: UNAVAILABLE_MESSAGE });
     });
 
-    it("refuses a target that is neither file nor a known scheme (fails closed)", () => {
-      assert.strictEqual(checkTarget("untitled", ["file"]).ok, false);
+    it("refuses a target of an unknown scheme (fails closed)", () => {
+      assert.strictEqual(checkTarget("memfs", ["file"]).ok, false);
+      assert.strictEqual(checkTarget("git", ["file"]).ok, false);
+    });
+
+    it("decides an editor-internal document (unsaved buffer, notebook cell) by the folders, not its scheme", () => {
+      for (const s of ["untitled", "vscode-notebook-cell", "output"]) {
+        assert.deepStrictEqual(checkTarget(s, ["file"]), { ok: true }, s);
+        assert.deepStrictEqual(checkTarget(s, ["file", "vscode-vfs"]), { ok: true }, s);
+        assert.deepStrictEqual(checkTarget(s, ["vscode-vfs"]), { ok: false, message: UNAVAILABLE_MESSAGE }, s);
+      }
     });
 
     it("refuses no target when every folder is virtual", () => {
