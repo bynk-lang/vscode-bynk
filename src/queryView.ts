@@ -17,6 +17,7 @@
 // views and when a coverage run lands.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -347,12 +348,12 @@ export function registerQueryView(context: vscode.ExtensionContext, hub: ViewRef
     hub.onDidStartClient(() => provider.refresh()),
     vscode.window.onDidChangeActiveTextEditor(() => void provider.activeProjectMayHaveChanged()),
     modelCoverage.onDidChange(() => provider.refresh()),
-    vscode.commands.registerCommand("bynk.query.refresh", () => provider.refresh()),
-    vscode.commands.registerCommand("bynk.query.pickCapability", () => provider.pickCapability()),
+    registerLocalCommand("bynk.query.refresh", () => provider.refresh()),
+    registerLocalCommand("bynk.query.pickCapability", () => provider.pickCapability()),
     // Test seam (not contributed): a query's answer as text.
-    vscode.commands.registerCommand("bynk._queryAnswer", (id: QueryId) => provider.snapshot(id)),
-    vscode.commands.registerCommand("bynk.showQuery", () => vscode.commands.executeCommand("bynk.query.focus")),
-    vscode.commands.registerCommand("bynk.query.open", (uri?: unknown, range?: unknown) => {
+    registerLocalCommand("bynk._queryAnswer", (id: QueryId) => provider.snapshot(id)),
+    registerLocalCommand("bynk.showQuery", () => vscode.commands.executeCommand("bynk.query.focus")),
+    registerLocalCommand("bynk.query.open", (uri?: unknown, range?: unknown) => {
       if (typeof uri !== "string" || !isRange(range)) return;
       return revealLocation(uri, range);
     }),

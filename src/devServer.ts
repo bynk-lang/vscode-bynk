@@ -18,6 +18,8 @@
 import * as net from "node:net";
 import type { ChildProcess } from "node:child_process";
 import * as vscode from "vscode";
+import { allowLocalWork } from "./virtualWorkspace";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import type { ApprovalState } from "./approveRequirements";
 import { MISSING_CWD } from "./procCore";
@@ -109,10 +111,10 @@ export function registerDevServer(context: vscode.ExtensionContext, approvals: A
     c,
     stateChanged,
     // #2474: the workers' logs.
-    vscode.commands.registerCommand("bynk.showLogs", () => c.logs.show()),
+    registerLocalCommand("bynk.showLogs", () => c.logs.show()),
     // With an argument, `{ minLevel, contexts? }` sets the filter directly (for
     // keybindings and tests); without, it asks.
-    vscode.commands.registerCommand("bynk.filterLogs", (filter?: { minLevel?: LogLevel; contexts?: string[] }) =>
+    registerLocalCommand("bynk.filterLogs", (filter?: { minLevel?: LogLevel; contexts?: string[] }) =>
       filter
         ? c.logs.setFilter({
             minLevel: filter.minLevel ?? "info",
@@ -120,21 +122,23 @@ export function registerDevServer(context: vscode.ExtensionContext, approvals: A
           })
         : c.logs.pickFilter(),
     ),
-    vscode.commands.registerCommand("bynk.clearLogs", () => c.logs.clear()),
+    registerLocalCommand("bynk.clearLogs", () => c.logs.clear()),
     // Not in package.json: the lines the view shows now, for the integration
     // tests (an output channel cannot be read back).
-    vscode.commands.registerCommand("bynk.logLines", () => c.logs.lines()),
+    registerLocalCommand("bynk.logLines", () => c.logs.lines()),
     vscode.tasks.registerTaskProvider(TASK_TYPE, {
-      provideTasks: () => [c.task({ type: TASK_TYPE, command: "dev" })],
+      provideTasks: () => (allowLocalWork(undefined, true) ? [c.task({ type: TASK_TYPE, command: "dev" })] : []),
       resolveTask: (task) =>
-        task.definition.type === TASK_TYPE && task.definition.command === "dev"
+        task.definition.type === TASK_TYPE &&
+        task.definition.command === "dev" &&
+        allowLocalWork(typeof task.scope === "object" ? task.scope.uri : undefined)
           ? c.task(task.definition as BynkTaskDefinition)
           : undefined,
     }),
-    vscode.commands.registerCommand("bynk.startDevServer", () => c.start()),
-    vscode.commands.registerCommand("bynk.stopDevServer", () => c.stop()),
-    vscode.commands.registerCommand("bynk.restartDevServer", () => c.restart()),
-    vscode.commands.registerCommand("bynk.devServerMenu", () => c.menu()),
+    registerLocalCommand("bynk.startDevServer", () => c.start()),
+    registerLocalCommand("bynk.stopDevServer", () => c.stop()),
+    registerLocalCommand("bynk.restartDevServer", () => c.restart()),
+    registerLocalCommand("bynk.devServerMenu", () => c.menu()),
   );
 }
 

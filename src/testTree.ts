@@ -189,6 +189,7 @@ export async function workspaceRoots(): Promise<vscode.Uri[]> {
   const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/node_modules/**");
   const roots = new Map<string, vscode.Uri>();
   for (const m of manifests) {
+    if (m.scheme !== "file") continue; // #270: a virtual folder has no local `bynk` to test with
     const root = vscode.Uri.joinPath(m, "..");
     if (await isWorkspaceRoot(root)) continue;
     roots.set(root.toString(), root);

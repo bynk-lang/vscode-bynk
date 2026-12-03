@@ -13,6 +13,7 @@
 // as the layout core made of it, for the integration tests.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { cpuNote } from "./cpuNoteCore";
 import { diagramMessages } from "./diagramHost";
@@ -147,11 +148,11 @@ export function registerRequestTiming(context: vscode.ExtensionContext): void {
       void panel.webview.postMessage(update);
     }),
     // `id`, when given (from a message or a test), is a request id; the palette gives none.
-    vscode.commands.registerCommand("bynk.showRequestTiming", (id?: unknown, compareId?: unknown) =>
+    registerLocalCommand("bynk.showRequestTiming", (id?: unknown, compareId?: unknown) =>
       show(typeof id === "string" ? id : undefined, typeof compareId === "string" ? compareId : undefined),
     ),
     // Not in package.json: what the open page was given, for the integration tests.
-    vscode.commands.registerCommand("bynk._requestTiming", () => (shown ? snapshot(shown) : undefined)),
+    registerLocalCommand("bynk._requestTiming", () => (shown ? snapshot(shown) : undefined)),
   );
 }
 

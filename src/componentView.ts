@@ -11,6 +11,7 @@
 // for every diagram page).
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -55,7 +56,7 @@ export function registerComponentView(
   }, hub);
   context.subscriptions.push(
     view,
-    vscode.commands.registerCommand("bynk.showComponentView", (uriArg?: unknown, positionArg?: unknown) => {
+    registerLocalCommand("bynk.showComponentView", (uriArg?: unknown, positionArg?: unknown) => {
       const target = commandTarget(uriArg, positionArg, true) ?? commandTarget(uriArg, undefined, false);
       if (!target) {
         void vscode.window.showErrorMessage("Bynk: Show Component View needs a .bynk file open.");

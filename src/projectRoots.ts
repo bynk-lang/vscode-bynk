@@ -7,6 +7,7 @@
 
 import * as vscode from "vscode";
 
+import { isLocalScheme } from "./virtualWorkspaceCore";
 import { inWorkspace, isWorkspaceManifest, resolveRoot, RootCache, type RootOptions } from "./projectRootsCore";
 
 // No `node:` import: the web build bundles this module, where there is no home.
@@ -88,6 +89,8 @@ export async function activeProjectRoot(workspaceOnly = false): Promise<vscode.U
   // A workspace folder that is a Bynk workspace root is not a project: a project
   // command run there is refused, so it is no fallback.
   for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    // #270: `bynk` runs only on a local folder; a virtual one is never the project.
+    if (!isLocalScheme(folder.uri.scheme)) continue;
     if (await exists(vscode.Uri.joinPath(folder.uri, "bynk.toml")) && !(await isWorkspaceRoot(folder.uri))) return folder.uri;
   }
   return undefined;

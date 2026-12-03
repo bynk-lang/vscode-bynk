@@ -9,6 +9,7 @@
 
 import * as fs from "node:fs/promises";
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import type { ArchCoverage } from "./architectureCoverageCore";
 import { type CoverageRun, type ModelCoverage, mergeRun, modelCoverageFor } from "./modelCoverageCore";
@@ -103,14 +104,14 @@ export function registerModelCoverage(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     modelCoverage,
     // Test seam (not contributed): what the views would overlay.
-    vscode.commands.registerCommand("bynk._modelCoverage", () => modelCoverage.snapshot()),
+    registerLocalCommand("bynk._modelCoverage", () => modelCoverage.snapshot()),
     // Test seam (not contributed): record a run as a test run would.
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       "bynk._recordModelCoverage",
       (files: CoverageRun["files"], scope = "the whole project", runAt = Date.now()) =>
         modelCoverage.record({}, { files, scope, runAt }),
     ),
-    vscode.commands.registerCommand("bynk.clearModelCoverage", () => {
+    registerLocalCommand("bynk.clearModelCoverage", () => {
       if (!modelCoverage.has) {
         void vscode.window.showInformationMessage("Bynk: there is no coverage on the model views.");
         return;

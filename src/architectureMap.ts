@@ -16,6 +16,7 @@
 // consumer of the same model shares one request per refresh.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { type ArchCoverage, coverageUris, transitionTally } from "./architectureCoverageCore";
@@ -109,7 +110,7 @@ export function registerArchitectureMap(
     view,
     // #217: a coverage run, or clearing it, redraws the marks in place.
     modelCoverage.onDidChange(() => void view.refresh()),
-    vscode.commands.registerCommand("bynk.showArchitectureMap", (uriArg?: unknown) => {
+    registerLocalCommand("bynk.showArchitectureMap", (uriArg?: unknown) => {
       const target = commandTarget(uriArg, undefined, false);
       if (!target) {
         void vscode.window.showErrorMessage(

@@ -9,6 +9,7 @@
 // `Position` and `Location` objects, so the command revives them.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { StaticFeature } from "vscode-languageclient/node";
 
 import { parseArguments } from "./capabilityPathCore";
@@ -34,7 +35,7 @@ export function capabilityPathClientFeature(): StaticFeature {
 
 export function registerCapabilityPath(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand(
+    registerLocalCommand(
       SHOW_CAPABILITY_PATH_COMMAND,
       async (uri?: unknown, position?: unknown, locations?: unknown) => {
         const args = parseArguments(uri, position, locations);

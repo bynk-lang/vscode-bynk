@@ -19,6 +19,7 @@
 // before the server is.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import {
   type BadgeMode,
@@ -438,7 +439,7 @@ export function registerFileDecorations(context: vscode.ExtensionContext): FileD
   context.subscriptions.push(
     provider,
     // Test seam for the integration suite (not contributed, so never in the palette).
-    vscode.commands.registerCommand("bynk._fileDecoration", (uri: string) =>
+    registerLocalCommand("bynk._fileDecoration", (uri: string) =>
       provider.snapshot(vscode.Uri.parse(uri)),
     ),
   );

@@ -10,6 +10,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { allowLocalWork } from "./virtualWorkspace";
 
 import { reportBynkNotFound } from "./doctor";
 import { findExecutable } from "./procCore";
@@ -72,11 +73,12 @@ async function folderHolding(project: string | undefined): Promise<vscode.Worksp
 /** One check task per project in the workspace, a nested one checked by name. A workspace with no
  *  manifest still gets the plain task. */
 async function checkTasks(): Promise<vscode.Task[]> {
+  if (!allowLocalWork(undefined, true)) return [];
   const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/node_modules/**");
   const tasks: vscode.Task[] = [];
   for (const manifest of manifests) {
     const folder = vscode.workspace.getWorkspaceFolder(manifest);
-    if (!folder) continue;
+    if (!folder || manifest.scheme !== "file") continue;
     const project = path.posix.relative(folder.uri.path, path.posix.dirname(manifest.path));
     tasks.push(checkTask(folder, project || undefined));
   }
@@ -90,6 +92,8 @@ export function registerTasks(context: vscode.ExtensionContext): void {
       provideTasks: checkTasks,
       resolveTask: async (task) => {
         if (task.definition.type !== TASK_TYPE) return undefined;
+        // #270: a task on a virtual folder cannot run `bynk` there.
+        if (!allowLocalWork(typeof task.scope === "object" ? task.scope.uri : undefined)) return undefined;
         const project = typeof task.definition.project === "string" ? task.definition.project : undefined;
         const folder = typeof task.scope === "object" ? task.scope : await folderHolding(project);
         const resolved = checkTask(folder, project);

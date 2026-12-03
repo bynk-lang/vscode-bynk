@@ -10,6 +10,7 @@
 // result parsing and the confirmation text are in revertCore.ts.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, projectContexts, spawnBynk } from "./cli";
 import { lockEnvironments, validContextName, validEnvironmentName } from "./deployPlan";
@@ -36,7 +37,7 @@ let running = false;
 
 export function registerRevert(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.revert", (preset?: Preset) => revert(preset)),
+    registerLocalCommand("bynk.revert", (preset?: Preset) => revert(preset)),
     { dispose: () => channel?.dispose() },
   );
 }

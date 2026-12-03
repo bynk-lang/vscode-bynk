@@ -19,6 +19,7 @@ import * as path from "node:path";
 import { execFile } from "node:child_process";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -455,7 +456,7 @@ export function registerModelDiff(
     { dispose: () => panel?.dispose() },
     // `(ref?, to?)`: with a ref, that revision against the working tree (or
     // against `to`, a second revision); else pick one.
-    vscode.commands.registerCommand("bynk.compareModel", async (refArg?: unknown, toArg?: unknown) => {
+    registerLocalCommand("bynk.compareModel", async (refArg?: unknown, toArg?: unknown) => {
       try {
         const t = await target();
         if (!t) return;
@@ -479,7 +480,7 @@ export function registerModelDiff(
       }
     }),
     // Two revisions, or a revision and the working tree, both picked.
-    vscode.commands.registerCommand("bynk.compareModelBetween", async () => {
+    registerLocalCommand("bynk.compareModelBetween", async () => {
       try {
         const t = await target();
         if (!t) return;
@@ -499,7 +500,7 @@ export function registerModelDiff(
     // On a pull request in the GitHub Pull Requests extension's view: what the
     // pull request changes (the merge base with its base branch) against its
     // head, or against the working tree when the pull request is checked out.
-    vscode.commands.registerCommand("bynk.compareModelPullRequest", async (arg?: unknown) => {
+    registerLocalCommand("bynk.compareModelPullRequest", async (arg?: unknown) => {
       try {
         const t = await target();
         if (!t) return;

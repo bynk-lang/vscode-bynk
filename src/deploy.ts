@@ -16,6 +16,7 @@
 // live in `deployArgs` (deployPlan.ts), the one place the arguments are built.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import type { ApprovalState } from "./approveRequirements";
 import type { WorkerGroup } from "./contextNames";
@@ -63,18 +64,18 @@ export function registerDeploy(
   context.subscriptions.push(
     view,
     // #221: the check on its own, for a chosen environment.
-    vscode.commands.registerCommand("bynk.checkDeployReadiness", (preset?: Preset) => view.checkReadiness(preset)),
+    registerLocalCommand("bynk.checkDeployReadiness", (preset?: Preset) => view.checkReadiness(preset)),
     // Test seam (not contributed): the report for a target, without the panel.
-    vscode.commands.registerCommand("bynk._deployReadiness", async (preset?: Preset) => {
+    registerLocalCommand("bynk._deployReadiness", async (preset?: Preset) => {
       const root = await findProjectRoot();
       if (!root || typeof preset?.environment !== "string") return undefined;
       const groups = await readWorkerGroups(root);
       const scope = presetScope(preset, groups, "deploy");
       return (await view.readiness.check(root, { environment: preset.environment, ...scope }))?.report;
     }),
-    vscode.commands.registerCommand("bynk.deploy", (preset?: Preset) => view.start(true, preset)),
-    vscode.commands.registerCommand("bynk.showDeployPlan", (preset?: Preset) => view.start(false, preset)),
-    vscode.commands.registerCommand("bynk.tailLogs", (preset?: Preset) => tail(preset)),
+    registerLocalCommand("bynk.deploy", (preset?: Preset) => view.start(true, preset)),
+    registerLocalCommand("bynk.showDeployPlan", (preset?: Preset) => view.start(false, preset)),
+    registerLocalCommand("bynk.tailLogs", (preset?: Preset) => tail(preset)),
   );
 }
 

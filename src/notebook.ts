@@ -8,6 +8,7 @@
 // only when the user runs it: never on open, on a hover or on a save.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, projectNames, runBynk } from "./cli";
 import { dirtyBuffers } from "./dirtyBuffers";
@@ -575,7 +576,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("bynk.notebook.new", async () => {
+    registerLocalCommand("bynk.notebook.new", async () => {
       const root = await activeProjectRoot();
       const cells = [
         new vscode.NotebookCellData(vscode.NotebookCellKind.Markup, "# Bynk notebook\n\nRun a cell to evaluate it with `bynk eval`. A cell runs in the notebook's unit, or the one on its first line: `// @unit shop.money`. Earlier cells' `let`s are available to the cells after them.", "markdown"),
@@ -586,7 +587,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
       await vscode.window.showNotebookDocument(doc);
       if (root) await chooseUnit(doc, root);
     }),
-    vscode.commands.registerCommand("bynk.notebook.insertHandlerCall", async () => {
+    registerLocalCommand("bynk.notebook.insertHandlerCall", async () => {
       const editor = vscode.window.activeNotebookEditor;
       const nb = editor?.notebook;
       const cell = editor && editor.selections[0] ? nb?.cellAt(editor.selections[0].start) : undefined;
@@ -653,7 +654,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
       await vscode.workspace.applyEdit(edit);
       if (call.holes.length > 0) void vscode.window.showWarningMessage(`Bynk Notebook: fill in ${call.holes.join("; ")}`);
     }),
-    vscode.commands.registerCommand("bynk.notebook.chooseUnit", async () => {
+    registerLocalCommand("bynk.notebook.chooseUnit", async () => {
       const nb = vscode.window.activeNotebookEditor?.notebook;
       if (nb?.notebookType !== NOTEBOOK_TYPE) return;
       const root = await projectRootFor(nb.uri);

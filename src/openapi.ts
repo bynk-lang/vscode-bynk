@@ -4,12 +4,13 @@
 // `bynk.compilerPath` apply, then offers to open the file.
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { findProjectRoot, runBynk } from "./cli";
 import { openapiArgs, openapiOutcome } from "./openapiCore";
 
 export function registerOpenapi(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(vscode.commands.registerCommand("bynk.exportOpenapi", exportOpenapi));
+  context.subscriptions.push(registerLocalCommand("bynk.exportOpenapi", exportOpenapi));
 }
 
 async function exportOpenapi(): Promise<void> {

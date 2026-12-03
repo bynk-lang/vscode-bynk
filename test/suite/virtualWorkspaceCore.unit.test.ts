@@ -1,0 +1,76 @@
+// The virtual-workspace guard's decisions (src/virtualWorkspaceCore.ts, #270).
+
+import * as assert from "assert";
+
+import { allFoldersVirtual, checkTarget, isLocalScheme, targetSchemeOf, UNAVAILABLE_MESSAGE } from "../../src/virtualWorkspaceCore";
+
+describe("virtual workspace guard (unit)", () => {
+  it("treats only `file` as local", () => {
+    assert.strictEqual(isLocalScheme("file"), true);
+    for (const s of ["vscode-vfs", "vscode-remote", "untitled", "github", "memfs", ""]) {
+      assert.strictEqual(isLocalScheme(s), false, s);
+    }
+  });
+
+  it("is virtual only when there are folders and none is local", () => {
+    assert.strictEqual(allFoldersVirtual([]), false);
+    assert.strictEqual(allFoldersVirtual(["file"]), false);
+    assert.strictEqual(allFoldersVirtual(["vscode-vfs"]), true);
+    assert.strictEqual(allFoldersVirtual(["vscode-vfs", "github"]), true);
+    assert.strictEqual(allFoldersVirtual(["vscode-vfs", "file"]), false);
+  });
+
+  describe("checkTarget", () => {
+    it("accepts a local target", () => {
+      assert.deepStrictEqual(checkTarget("file", ["file"]), { ok: true });
+      assert.deepStrictEqual(checkTarget("file", ["file", "vscode-vfs"]), { ok: true });
+    });
+
+    it("refuses a virtual target", () => {
+      assert.deepStrictEqual(checkTarget("vscode-vfs", ["vscode-vfs"]), { ok: false, message: UNAVAILABLE_MESSAGE });
+    });
+
+    it("refuses a virtual target in a mixed workspace", () => {
+      assert.deepStrictEqual(checkTarget("vscode-vfs", ["file", "vscode-vfs"]), { ok: false, message: UNAVAILABLE_MESSAGE });
+    });
+
+    it("refuses a target that is neither file nor a known scheme (fails closed)", () => {
+      assert.strictEqual(checkTarget("untitled", ["file"]).ok, false);
+    });
+
+    it("refuses no target when every folder is virtual", () => {
+      assert.deepStrictEqual(checkTarget(undefined, ["vscode-vfs"]), { ok: false, message: UNAVAILABLE_MESSAGE });
+      assert.strictEqual(checkTarget(undefined, ["vscode-vfs", "github"]).ok, false);
+    });
+
+    it("accepts no target when a local folder, or no folder, is open", () => {
+      assert.deepStrictEqual(checkTarget(undefined, ["file"]), { ok: true });
+      assert.deepStrictEqual(checkTarget(undefined, ["file", "vscode-vfs"]), { ok: true });
+      assert.deepStrictEqual(checkTarget(undefined, []), { ok: true });
+    });
+  });
+
+  describe("targetSchemeOf", () => {
+    it("reads the scheme of a Uri argument", () => {
+      assert.strictEqual(targetSchemeOf([{ scheme: "vscode-vfs" }]), "vscode-vfs");
+      assert.strictEqual(targetSchemeOf([{ scheme: "file" }, "ignored"]), "file");
+    });
+
+    it("reads a tree node's or editor context's uri", () => {
+      assert.strictEqual(targetSchemeOf([{ uri: { scheme: "vscode-vfs" } }]), "vscode-vfs");
+      assert.strictEqual(targetSchemeOf([{ resourceUri: { scheme: "file" } }]), "file");
+    });
+
+    it("finds no target in other arguments", () => {
+      assert.strictEqual(targetSchemeOf([]), undefined);
+      assert.strictEqual(targetSchemeOf(["file"]), undefined);
+      assert.strictEqual(targetSchemeOf([null]), undefined);
+      assert.strictEqual(targetSchemeOf([{ uri: 3 }]), undefined);
+    });
+  });
+
+  it("names the limitation and the way out", () => {
+    assert.match(UNAVAILABLE_MESSAGE, /virtual workspace/);
+    assert.match(UNAVAILABLE_MESSAGE, /local folder/);
+  });
+});

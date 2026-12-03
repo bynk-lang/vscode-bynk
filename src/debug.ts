@@ -16,6 +16,7 @@ import { ChildProcess } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import { allowLocalWork } from "./virtualWorkspace";
 
 import { bynkEnv, findProjectRoot } from "./cli";
 import { projectRootFor } from "./projectRoots";
@@ -240,6 +241,8 @@ class BynkDebugProvider implements vscode.DebugConfigurationProvider {
     folder: vscode.WorkspaceFolder | undefined,
     config: vscode.DebugConfiguration,
   ): Promise<vscode.DebugConfiguration | undefined> {
+    // #270: no debugging on a virtual folder; refuse before anything is spawned.
+    if (!allowLocalWork(folder?.uri)) return undefined;
     // An empty `launch.json` (or a bare F5) gives us a typeless config — default
     // it to a test-debug at the workspace, the headline flow.
     const mode: "test" | "dev" = config.mode === "dev" ? "dev" : "test";

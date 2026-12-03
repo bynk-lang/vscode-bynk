@@ -12,6 +12,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -296,7 +297,7 @@ export function registerImpactView(context: vscode.ExtensionContext, hub: ViewRe
     provider,
     view,
     hub.onDidRefresh(() => void provider.reload()),
-    vscode.commands.registerCommand("bynk.showImpact", async (uriArg?: unknown, positionArg?: unknown) => {
+    registerLocalCommand("bynk.showImpact", async (uriArg?: unknown, positionArg?: unknown) => {
       const editor = vscode.window.activeTextEditor;
       const uri = typeof uriArg === "string" ? uriArg : editor?.document.languageId === "bynk" ? editor.document.uri.toString() : undefined;
       const pos = isPosition(positionArg) ? new vscode.Position(positionArg.line, positionArg.character) : editor?.selection.active;
@@ -307,7 +308,7 @@ export function registerImpactView(context: vscode.ExtensionContext, hub: ViewRe
       await vscode.commands.executeCommand("bynk.impact.focus");
       await provider.show({ uri, position: pos });
     }),
-    vscode.commands.registerCommand("bynk._impactAnswer", () => provider.snapshot()),
+    registerLocalCommand("bynk._impactAnswer", () => provider.snapshot()),
   );
   return provider;
 }

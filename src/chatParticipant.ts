@@ -17,6 +17,9 @@
 // desktop-only (`!isWeb` in the manifest); the web entry doesn't register it.
 
 import * as vscode from "vscode";
+import { UNAVAILABLE_MESSAGE } from "./virtualWorkspaceCore";
+import { allowLocalWork } from "./virtualWorkspace";
+import { registerLocalCommand } from "./virtualWorkspace";
 
 import { validateFixArgs } from "./applyFixCore";
 
@@ -141,6 +144,12 @@ async function handle(
   stream: vscode.ChatResponseStream,
   token: vscode.CancellationToken,
 ): Promise<vscode.ChatResult> {
+  // #270: the participant drives `bynk` through the language-model tools.
+  if (!allowLocalWork(undefined, true)) {
+    const message = UNAVAILABLE_MESSAGE;
+    stream.markdown(`${message}\n`);
+    return { errorDetails: { message } };
+  }
   try {
     // The file the fix is computed from, taken now: the active editor may have
     // changed by the time the reply ends.
@@ -203,6 +212,6 @@ export function registerChatParticipant(context: vscode.ExtensionContext): void 
   };
   context.subscriptions.push(
     participant,
-    vscode.commands.registerCommand(APPLY_FIX_COMMAND, applyFix),
+    registerLocalCommand(APPLY_FIX_COMMAND, applyFix),
   );
 }

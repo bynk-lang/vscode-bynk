@@ -14,6 +14,7 @@
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { devServerState } from "./devServer";
@@ -794,12 +795,12 @@ export function registerScenario(context: vscode.ExtensionContext, hub: ViewRefr
     }),
     index.onDidChange(revalidateOpen),
     // Only the file and step reach `run`: its third argument is the target.
-    vscode.commands.registerCommand("bynk.scenario.run", (uri?: unknown, step?: unknown) => run(uri, step)),
-    vscode.commands.registerCommand("bynk.scenario.runAgainst", runAgainst),
-    vscode.commands.registerCommand("bynk.scenario.promote", promote),
-    vscode.commands.registerCommand("bynk.scenario.showOutput", () => output.show(true)),
+    registerLocalCommand("bynk.scenario.run", (uri?: unknown, step?: unknown) => run(uri, step)),
+    registerLocalCommand("bynk.scenario.runAgainst", runAgainst),
+    registerLocalCommand("bynk.scenario.promote", promote),
+    registerLocalCommand("bynk.scenario.showOutput", () => output.show(true)),
     // The Send Request panel's "Save to scenario…" (and the tests' seam).
-    vscode.commands.registerCommand("bynk._scenarioSave", save),
+    registerLocalCommand("bynk._scenarioSave", save),
   );
   for (const doc of vscode.workspace.textDocuments) schedule(doc, 0);
 }
