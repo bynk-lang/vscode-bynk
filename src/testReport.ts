@@ -7,6 +7,7 @@ import * as vscode from "vscode";
 import { testFailures } from "./fileDecorationsCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { handlerSymbols } from "./refreshScheduler";
+import { actualOf, messageWithActual } from "./testActualCore";
 import {
   caseKey,
   declarationNotes,
@@ -173,7 +174,13 @@ export function failureMessages(root: vscode.Uri, c: JsonCase, handlerAt?: Handl
     }
     return msg;
   };
-  const messages = [at(new vscode.TestMessage(c.message ?? "test failed"))];
+  // The whole tested value, in the text (the peek shows `actualOutput` only as half
+  // of a diff) and as `actualOutput`. The record has no expected value (a pattern is
+  // not a value), so `expectedOutput` stays unset.
+  const actual = actualOf(c);
+  const first = new vscode.TestMessage(messageWithActual(c.message ?? "test failed", actual));
+  if (actual !== undefined) first.actualOutput = actual;
+  const messages = [at(first)];
   // #2272: the declaration that refused the case, or a step of it. Each line opens
   // the declaration; one the driver could not place opens the case's own position.
   for (const note of declarationNotes(c, handlerAt)) {
