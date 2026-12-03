@@ -68,7 +68,7 @@ describe("sequence labels from the real server (#208)", () => {
         await vscode.commands.executeCommand("bynk.showSequenceDiagram", uri.toString(), at);
         return state();
       },
-      (v) => v?.hasPayload === true && (v.payload?.model.messages.length ?? 0) > 0,
+      (v) => v?.hasPayload === true && v.payload?.uri === uri.toString() && (v.payload?.model.messages.length ?? 0) > 0,
       "the sequence model",
       60_000,
     );
