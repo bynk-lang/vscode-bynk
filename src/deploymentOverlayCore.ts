@@ -324,3 +324,43 @@ export function isWithin(rootPath: string, filePath: string): boolean {
   const f = filePath.replace(/\\/g, "/");
   return f === r || f.startsWith(`${r}/`);
 }
+
+// ---- Feeding the overlay -----------------------------------------------------
+
+/** Where the overlay's inputs come from, and in what order. The ledger and groups
+ *  are local and fast; the contract diff is a request to the language server, which
+ *  may be starting or busy with a first analysis and may never answer. So `quick`
+ *  never waits for it (the drift as last known, `null` at first), and `refresh`
+ *  does, with only the latest refresh's answer kept. Pure: the reads are injected. */
+export class OverlayFeed {
+  private seq = 0;
+  /** The inputs as last read, or `undefined` before the first. */
+  current: OverlayInputs | undefined;
+
+  constructor(
+    private readonly readLocal: () => Promise<Pick<OverlayInputs, "groups" | "lock">>,
+    private readonly readDrift: (fresh: boolean) => Promise<CdService[] | null>,
+  ) {}
+
+  /** The ledger and groups now, with the drift as last known: never waits for the server. */
+  async quick(): Promise<OverlayInputs> {
+    const local = await this.readLocal();
+    return (this.current = { ...local, drift: this.current?.drift ?? null });
+  }
+
+  /** Everything, drift included. Resolves to the inputs when this is still the latest
+   *  refresh, and to `undefined` when a newer one has started (its answer wins). */
+  async refresh(fresh: boolean): Promise<OverlayInputs | undefined> {
+    const mine = ++this.seq;
+    const [local, drift] = await Promise.all([this.readLocal(), this.readDrift(fresh)]);
+    if (mine !== this.seq) return undefined;
+    return (this.current = { ...local, drift });
+  }
+
+  /** Forget what was read (another project, or the panel closed): an answer still on
+   *  its way is dropped too. */
+  reset(): void {
+    this.seq++;
+    this.current = undefined;
+  }
+}

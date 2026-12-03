@@ -21,6 +21,7 @@ import {
   marksStale,
   MAX_SKELETON_WORKERS,
   type OverlayInputs,
+  OverlayFeed,
   overlayFor,
   refusedWorkers,
   skeletonModel,
@@ -390,6 +391,81 @@ describe("the page may still ask for one thing: default deny (#266)", () => {
     ]) {
       assert.strictEqual(pageAction(m), undefined, JSON.stringify(m));
     }
+  });
+});
+
+/** A promise settled from outside, to hold the language server's answer back. */
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+const local = async () => ({ groups: GROUPS, lock: LOCK });
+const BREAKING = [row("shop.payment", { compat: { verdict: "breaking" as const, reasons: [] } })];
+
+describe("OverlayFeed: nothing paints or posts waits for the language server (#266 review)", () => {
+  it("paints the skeleton at once while the contract diff never answers, then fills the drift in when it does", async () => {
+    const server = deferred<CdService[] | null>();
+    const feed = new OverlayFeed(local, () => server.promise);
+    const planning = payloadForOutcome({ kind: "cancelled" }, "staging");
+    const planningNotice = { ...planning, notice: { kind: "planning" as const, title: "Planning…", text: "…" } };
+
+    // The first paint: the server has not answered, and is not waited for.
+    const first = await feed.quick();
+    const painted = withOverlay(planningNotice, first);
+    assert.strictEqual(painted.skeleton?.source, "skeleton");
+    assert.strictEqual(painted.notice?.kind, "planning");
+    assert.strictEqual(painted.overlay?.driftKnown, false);
+    assert.ok(painted.overlay?.workers.every((w) => w.text === "? drift unknown" || w.text === "○ not deployed"));
+    assert.ok(painted.overlay?.workers.some((w) => w.text === "? drift unknown"), "a deployed Worker: drift unknown");
+
+    // The refresh is still waiting on the server; the paint did not need it.
+    let settled = false;
+    const refreshing = feed.refresh(false).then((v) => ((settled = true), v));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.strictEqual(settled, false, "still pending");
+
+    // The server answers: the drift fills in.
+    server.resolve(BREAKING);
+    const filled = await refreshing;
+    assert.ok(filled);
+    const after = withOverlay(planningNotice, filled);
+    assert.strictEqual(after.overlay?.driftKnown, true);
+    assert.ok(after.overlay?.workers.some((w) => w.text === "✗ breaking change"));
+  });
+
+  it("keeps the drift last known across a quick read, so a landing plan does not flash drift unknown", async () => {
+    const feed = new OverlayFeed(local, async () => BREAKING);
+    await feed.refresh(false);
+    const quick = await feed.quick();
+    assert.strictEqual(quick.drift, BREAKING);
+  });
+
+  it("only the latest refresh's answer is used: a slower, older one is dropped", async () => {
+    const slow = deferred<CdService[] | null>();
+    const feed = new OverlayFeed(local, (fresh) => (fresh ? slow.promise : Promise.resolve(BREAKING)));
+    const older = feed.refresh(true); // waits on the slow server
+    const newer = await feed.refresh(false); // answers at once
+    assert.strictEqual(newer?.drift, BREAKING);
+    slow.resolve([]);
+    assert.strictEqual(await older, undefined, "the older answer is dropped");
+    assert.strictEqual(feed.current?.drift, BREAKING, "and did not overwrite the newer one");
+  });
+
+  it("forgets everything on reset, and drops an answer still on its way", async () => {
+    const server = deferred<CdService[] | null>();
+    const feed = new OverlayFeed(local, () => server.promise);
+    const pending = feed.refresh(false);
+    feed.reset();
+    server.resolve(BREAKING);
+    assert.strictEqual(await pending, undefined);
+    assert.strictEqual(feed.current, undefined);
+    assert.strictEqual((await feed.quick()).drift, null, "another project does not inherit the drift");
+  });
+
+  it("a server that fails or says nothing leaves drift unknown, not an error", async () => {
+    const feed = new OverlayFeed(local, async () => null);
+    assert.strictEqual((await feed.refresh(true))?.drift, null);
   });
 });
 

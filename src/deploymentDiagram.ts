@@ -34,7 +34,7 @@ import {
   untrustedPayload,
   type DeploymentPayload,
 } from "./deploymentDiagramCore";
-import { isStale, isWithin, marksStale, type OverlayInputs, withOverlay } from "./deploymentOverlayCore";
+import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
@@ -77,14 +77,10 @@ export function registerDeploymentDiagram(
   let shown: DeploymentPayload | undefined;
   /** What the plan (or the lack of one) came to, without the live overlay. */
   let base: DeploymentPayload | undefined;
-  /** What the overlay is computed from: the ledger, the contract diff, the groups. */
-  let inputs: OverlayInputs | undefined;
   /** When the plan drawn now started, and when a source file last changed. */
   let planStartedAt: number | undefined;
   let lastEditAt: number | undefined;
   let overlayTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Which overlay refresh is the latest: only its answer is used. */
-  let overlaySeq = 0;
   let overlayFresh = false;
   let watchers: vscode.Disposable[] = [];
   const posts: PostSummary[] = [];
@@ -113,26 +109,22 @@ export function registerDeploymentDiagram(
     void panel?.webview.postMessage(update);
   };
 
-  /** What is read locally and fast: the groups and the ledger. */
-  const readLocal = async (root: vscode.Uri): Promise<Pick<OverlayInputs, "groups" | "lock">> => {
-    const [groups, lock] = await Promise.all([readWorkerGroups(root), readLedgerText(root)]);
-    return { groups, lock };
-  };
-
-  /** The contract diff is a request to the language server, which may be starting or
-   *  busy with a first analysis: nothing that paints or posts waits for it. */
-  const gatherInputs = async (root: vscode.Uri, fresh: boolean): Promise<OverlayInputs> => {
-    const [local, drift] = await Promise.all([readLocal(root), requestDriftRows(client(), hub, root, fresh)]);
-    return { ...local, drift };
-  };
-
-  /** The overlay's inputs now, without waiting for the server: the ledger and groups
-   *  read fresh, the drift as last known (unknown until the server has answered). */
-  const quickInputs = async (root: vscode.Uri): Promise<OverlayInputs> => ({ ...(await readLocal(root)), drift: inputs?.drift ?? null });
+  /** The overlay's inputs: the ledger and groups read locally, the contract diff from
+   *  the language server. Nothing that paints or posts waits for the server. */
+  let feedRoot: vscode.Uri | undefined;
+  const feed = new OverlayFeed(
+    async () => {
+      const root = feedRoot;
+      if (!root) return { groups: [], lock: undefined };
+      const [groups, lock] = await Promise.all([readWorkerGroups(root), readLedgerText(root)]);
+      return { groups, lock };
+    },
+    (fresh) => (feedRoot ? requestDriftRows(client(), hub, feedRoot, fresh) : Promise.resolve(null)),
+  );
 
   /** The page's payload now: what the plan came to, with the live overlay. */
   const compose = (): DeploymentPayload | undefined =>
-    base && inputs ? withOverlay(base, inputs, isStale(planStartedAt, lastEditAt)) : undefined;
+    base && feed.current ? withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt)) : undefined;
 
   /** Post the overlay again, only when it says something new: a re-post redraws. */
   const present = (): void => {
@@ -152,13 +144,9 @@ export function registerDeploymentDiagram(
       overlayFresh = false;
       const t = target;
       if (!t || !panel) return;
-      const mine = ++overlaySeq;
-      void gatherInputs(t.root, wantFresh).then((next) => {
-        // A slower, older answer must not overwrite a newer one.
-        if (target === t && panel && mine === overlaySeq) {
-          inputs = next;
-          present();
-        }
+      // `refresh` answers only if it is still the latest: an older answer cannot overwrite a newer one.
+      void feed.refresh(wantFresh).then((next) => {
+        if (next && target === t && panel) present();
       });
     }, delay);
   };
@@ -215,7 +203,8 @@ export function registerDeploymentDiagram(
       panel = undefined;
       shown = undefined;
       base = undefined;
-      inputs = undefined;
+      feed.reset();
+      feedRoot = undefined;
       planStartedAt = undefined;
       lastEditAt = undefined;
       target = undefined;
@@ -253,9 +242,11 @@ export function registerDeploymentDiagram(
       async () => {
         // Inside the gate: a refused (busy) request must not make the running plan's answer look stale.
         const mine = ++latest;
+        if (feedRoot && feedRoot.toString() !== root.toString()) feed.reset(); // another project: its drift is not this one's
+        feedRoot = root;
         target = { root, environment };
         const startedAt = Date.now();
-        inputs = await quickInputs(root);
+        await feed.quick();
         // The first paint: the skeleton of the groups and the ledger, "not planned yet",
         // before the plan starts. A Refresh of a drawn plan keeps that drawing, with the
         // plan running beside it, rather than blanking it.
@@ -305,7 +296,7 @@ export function registerDeploymentDiagram(
         planStartedAt = payload.model ? startedAt : undefined;
         // The ledger may have moved while the plan ran: read it again, cheaply. The drift
         // is not waited for: the plan lands now, and the drift follows when it answers.
-        inputs = await quickInputs(root);
+        await feed.quick();
         if (mine !== latest || !panel) return;
         const landed = compose();
         if (landed) post(landed, false);
