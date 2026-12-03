@@ -75,6 +75,8 @@ export interface PlanOtherBinding {
   kind: string;
   name: string;
   action?: string;
+  /** Compiler-supplied free text: escape it (`escapeHtml`, or `textContent`)
+   *  wherever it is drawn, never put it in markup as it is. */
   detail: string;
 }
 export interface ContextPlan {
@@ -109,6 +111,7 @@ export interface PlanOtherOrphan {
   kind: string;
   worker: string;
   binding?: string;
+  /** Compiler-supplied free text: escape it wherever it is drawn. */
   detail: string;
 }
 export interface PlanOrphans {
