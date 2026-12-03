@@ -1,0 +1,19 @@
+# The project the deploy-plan fixtures (test/fixtures/deploy-plan-*.json) were
+# printed from, by `bynk deploy --dry-run --format json --env staging` at
+# v0.884.8, and the one the real-toolchain contract test plans.
+[project]
+name = "deploy-plan-fixture"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+# Two contexts share one Worker, keyed `core`; `shop.payment` has one of its own,
+# with a cron and a queue consumer.
+[deploy.workers.core]
+contexts = ["shop.orders", "shop.catalogue"]
+name = "acme-core"
+routes = ["shop.example.com/*"]
+
+[deploy.environments.staging]
+trace_sample = 0.1

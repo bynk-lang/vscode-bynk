@@ -1,0 +1,96 @@
+{
+  "environment": "staging",
+  "refusals": [],
+  "warnings": [
+    {
+      "code": "bynk.deploy.account_note",
+      "message": "the plan's `create` and `reuse` lines are what `bynk.deploy.lock` records, not checked against the account; set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to check the plan against the account: an API token that can read the account's KV, R2, D1, Queues and Vectorize and the account it belongs to"
+    }
+  ],
+  "orphans": {
+    "kv": [],
+    "workers": [],
+    "queues": []
+  },
+  "order": [
+    "core-staging",
+    "shop-payment-staging"
+  ],
+  "contexts": [
+    {
+      "worker": "core-staging",
+      "contexts": [
+        "shop.orders",
+        "shop.catalogue"
+      ],
+      "triggers": {
+        "crons": [],
+        "routes": [
+          "shop.example.com/*"
+        ],
+        "custom_domains": [],
+        "queue_consumers": []
+      },
+      "kv": [],
+      "queues": [],
+      "durable_objects": [],
+      "secrets": [
+        {
+          "name": "BYNK_CALL_FROM_SHOP__CATALOGUE",
+          "origin": "managed",
+          "action": "set"
+        },
+        {
+          "name": "BYNK_CALL_FROM_SHOP__ORDERS",
+          "origin": "managed",
+          "action": "set"
+        },
+        {
+          "name": "BYNK_CALL_TO_SHOP__CATALOGUE",
+          "origin": "managed",
+          "action": "set"
+        },
+        {
+          "name": "BYNK_CALL_TO_SHOP__ORDERS",
+          "origin": "managed",
+          "action": "set"
+        }
+      ],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    },
+    {
+      "worker": "shop-payment-staging",
+      "contexts": [
+        "shop.payment"
+      ],
+      "triggers": {
+        "crons": [
+          "0 2 * * *"
+        ],
+        "routes": [],
+        "custom_domains": [],
+        "queue_consumers": [
+          "payment-intake-staging"
+        ]
+      },
+      "kv": [],
+      "queues": [
+        {
+          "action": "create",
+          "queue": "payment-intake-staging",
+          "role": "consume"
+        }
+      ],
+      "durable_objects": [],
+      "secrets": [],
+      "secrets_complete": true,
+      "action": "deploy",
+      "binds_to": [],
+      "foreign_services": []
+    }
+  ],
+  "trace_sample": 0.1
+}

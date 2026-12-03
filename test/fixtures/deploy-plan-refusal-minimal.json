@@ -1,0 +1,11 @@
+{
+  "environment": "staging",
+  "refusals": [
+    {
+      "code": "bynk.deploy.project_undeployable",
+      "message": "invalid `[deploy.workers]` in `bynk.toml`: `[deploy.workers.core]` has no key named `triggers` (its keys are `contexts`, `name`, `routes`, `custom_domains`, `observability`, `cpu_ms` and `placement`)"
+    }
+  ],
+  "warnings": [],
+  "order": []
+}

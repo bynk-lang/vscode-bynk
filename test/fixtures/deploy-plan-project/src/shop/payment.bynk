@@ -1,0 +1,20 @@
+context shop.payment
+
+service authorise {
+  on call(amount: Int) -> Effect[Result[Int, Int]] by Caller {
+    Ok(amount)
+  }
+}
+
+type Job = { id: String }
+
+service nightly from cron {
+  on schedule("0 2 * * *") () -> Effect[Result[(), String]] {
+    Ok(())
+  }
+}
+
+service intake from queue("payment-intake") {
+  delivery { deadLetter: None }
+  on message(job: Job) -> Effect[QueueResult] by Producer { Ack }
+}
