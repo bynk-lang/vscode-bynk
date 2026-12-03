@@ -253,26 +253,15 @@ describe("Bynk deployment diagram (#265)", () => {
     assert.strictEqual((await current())?.stale, undefined, "fresh");
     const planned = runs().length;
     const file = path.join(dir, "src", "shop", "orders.bynk");
-    const original = fs.readFileSync(file, "utf8");
     await new Promise((r) => setTimeout(r, 100)); // an edit strictly after the plan started
-    try {
-      fs.writeFileSync(file, `${original}\n// an edit\n`);
-      const stale = await until(current, (p) => p?.stale === true, "the stale flag");
-      assert.strictEqual(stale?.planned, true, "the drawing is the same plan, marked");
-      assert.strictEqual(runs().length, planned, "an edit planned nothing");
-      assert.ok((await posts()).some((p) => p.stale));
-    } finally {
-      // Putting the file back is a source change too, and its watcher event can arrive
-      // late. Wait until the host has counted it, so it cannot land after the next plan
-      // starts and (rightly) mark that plan stale, in this test or the next.
-      const counted = await vscode.commands.executeCommand<number>("bynk._deploymentSourceEvents");
-      fs.writeFileSync(file, original);
-      await until(
-        () => vscode.commands.executeCommand<number>("bynk._deploymentSourceEvents"),
-        (n) => n > counted,
-        "the host to see the file put back",
-      );
-    }
+    // One edit, and no putting it back: a second source change is a second watcher event
+    // that could land after the next plan starts and (rightly) mark that plan stale. The
+    // fixture directory is this file's own copy, removed in `after`.
+    fs.writeFileSync(file, `${fs.readFileSync(file, "utf8")}\n// an edit\n`);
+    const stale = await until(current, (p) => p?.stale === true, "the stale flag");
+    assert.strictEqual(stale?.planned, true, "the drawing is the same plan, marked");
+    assert.strictEqual(runs().length, planned, "an edit planned nothing");
+    assert.ok((await posts()).some((p) => p.stale));
     need(await show());
     assert.strictEqual((await current())?.stale, undefined, "a new plan clears it");
   });
