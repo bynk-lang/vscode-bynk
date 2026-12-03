@@ -1,0 +1,349 @@
+// #227 slice 0: the contract-aware rename classifier (docs/design/
+// contract-aware-rename.md, 4.2), its read-only lock reader and the version gate.
+// Table-driven over the decision table, including a lock that is absent or
+// unreadable, a missing `typeModel`, a failed request and an old server.
+
+import * as assert from "assert";
+import {
+  classifyRename,
+  editSetAvoidsLocks,
+  fieldReplacesSupported,
+  isCandidate,
+  keepsPlainRename,
+  needsTypeModel,
+  parseServerVersion,
+  raisesModal,
+  readRenameLock,
+  replacesOffer,
+  scanDeclaration,
+  touchesContractLock,
+  emptyLock,
+  type ClassifyInput,
+  type DeclSyntax,
+  type RenameContext,
+  type RenameLock,
+  type TypeModelAnswer,
+  type WireAnswer,
+} from "../../src/renameContractCore";
+
+const LOCK = `version = 2
+
+[agents]
+
+[agents."shop.Cart"]
+schema = 1
+
+[[agents."shop.Cart".fields]]
+name = "owner"
+type = "String"
+
+[events]
+
+[events."shop.ShipmentSent"]
+schema = 1
+
+[[events."shop.ShipmentSent".fields]]
+name = "orderId"
+type = "String"
+default = false
+`;
+
+const SRC = `context shop
+
+type Address = {
+  street: String,
+}
+
+event ShipmentSent = {
+  orderId: String,
+}
+
+agent Cart {
+  store owner: Cell[String]
+  store notes: Cell[String] replaces memo
+  fn touch() -> Effect[()] {
+    self.owner
+  }
+}
+
+agent Basket replaces Cart2 {
+  store items: Cell[Int]
+}
+
+fn helper(x: Int) -> Int { x }
+`;
+
+function at(text: string, needle: string, nth = 0): number {
+  let from = 0;
+  let i = -1;
+  for (let k = 0; k <= nth; k++) {
+    i = text.indexOf(needle, from);
+    from = i + 1;
+  }
+  assert.ok(i >= 0, `needle ${needle}`);
+  return i;
+}
+
+const lock = readRenameLock(LOCK);
+const noTm: TypeModelAnswer = { status: "missing" };
+const noWire: WireAnswer = { status: "missing" };
+
+function input(syntax: DeclSyntax, over: Partial<ClassifyInput> = {}): ClassifyInput {
+  return { syntax, lock, typeModel: noTm, wire: noWire, ...over };
+}
+
+describe("renameContractCore: lock reader (#227)", () => {
+  it("reads agent and event entries and their field names", () => {
+    assert.strictEqual(lock.state, "ok");
+    assert.deepStrictEqual([...lock.agents.keys()], ["shop.Cart"]);
+    assert.deepStrictEqual(lock.agents.get("shop.Cart")?.fields, ["owner"]);
+    assert.deepStrictEqual(lock.events.get("shop.ShipmentSent")?.fields, ["orderId"]);
+  });
+
+  it("an absent lock is `absent` and records nothing", () => {
+    const l = readRenameLock(undefined);
+    assert.strictEqual(l.state, "absent");
+    assert.strictEqual(l.agents.size + l.events.size, 0);
+  });
+
+  for (const [name, text] of [
+    ["no version line", `[agents."shop.Cart"]\n`],
+    ["an unclosed header", `version = 2\n[agents."shop.Cart"\n`],
+    ["an unterminated quoted key", `version = 2\n[agents."shop.Cart]\n`],
+    ["empty text", ``],
+  ] as const) {
+    it(`unreadable: ${name}`, () => {
+      const l = readRenameLock(text);
+      assert.strictEqual(l.state, "unreadable");
+      assert.strictEqual(l.agents.size + l.events.size, 0, "nothing is locked from a lock we cannot read");
+    });
+  }
+
+  it("a stray sub-table does not invent a locked symbol", () => {
+    const l = readRenameLock(`version = 2\n[[agents."shop.Ghost".fields]]\nname = "x"\n`);
+    assert.strictEqual(l.state, "ok");
+    assert.strictEqual(l.agents.has("shop.Ghost"), false);
+  });
+
+  it("ignores other tables, comments and CRLF", () => {
+    const l = readRenameLock(`version = 2\r\n# note\r\n[services."a.b"]\r\nname = "nope"\r\n[events."a.E"]\r\n[[events."a.E".fields]]\r\nname = "f" # trailing\r\n`);
+    assert.deepStrictEqual([...l.events.keys()], ["a.E"]);
+    assert.deepStrictEqual(l.events.get("a.E")?.fields, ["f"]);
+    assert.strictEqual(l.agents.size, 0);
+  });
+
+  it("a quoted key may contain a bracket", () => {
+    const l = readRenameLock(`version = 2\n[agents."a.B]c"]\n`);
+    assert.ok(l.agents.has("a.B]c"));
+  });
+});
+
+describe("renameContractCore: declaration scan (#227)", () => {
+  const kinds: [string, number, string][] = [
+    ["agent class", at(SRC, "Cart {"), "agent"],
+    ["store field", at(SRC, "owner: Cell"), "storeField"],
+    ["event field", at(SRC, "orderId"), "eventField"],
+    ["record field", at(SRC, "street"), "recordField"],
+    ["agent with a replaces clause", at(SRC, "Basket"), "agent"],
+    ["a fn name", at(SRC, "helper"), "other"],
+    ["a use site (self.owner)", at(SRC, "owner", 1), "other"],
+    ["a method name inside an agent", at(SRC, "touch"), "other"],
+    ["a type name", at(SRC, "Address"), "other"],
+    ["out of range", 99999, "other"],
+    ["mid-identifier", at(SRC, "owner: Cell") + 1, "other"],
+  ];
+  for (const [label, off, kind] of kinds) {
+    it(`${label} -> ${kind}`, () => {
+      assert.strictEqual(scanDeclaration(SRC, off).kind, kind);
+    });
+  }
+
+  it("reads the unit, owner and existing replaces clauses", () => {
+    const s = scanDeclaration(SRC, at(SRC, "notes"));
+    assert.ok(s.kind === "storeField");
+    assert.strictEqual(s.unit, "shop");
+    assert.strictEqual(s.agent, "Cart");
+    assert.strictEqual(s.hasReplaces, true);
+    const b = scanDeclaration(SRC, at(SRC, "Basket"));
+    assert.ok(b.kind === "agent" && b.hasReplaces);
+    const o = scanDeclaration(SRC, at(SRC, "owner: Cell"));
+    assert.ok(o.kind === "storeField" && !o.hasReplaces);
+  });
+
+  it("is not fooled by braces or keywords in comments and strings", () => {
+    const t = `context a\n// agent Fake {\nagent Real {\n  store x: Cell[String] // }\n  store y: Cell[String]\n}\n`;
+    const s = scanDeclaration(t, at(t, "y:"));
+    assert.ok(s.kind === "storeField" && s.agent === "Real");
+    assert.strictEqual(scanDeclaration(t, at(t, "Fake")).kind, "other");
+  });
+
+  it("no context line leaves the unit undefined", () => {
+    const s = scanDeclaration(`agent Cart {\n}\n`, 6);
+    assert.ok(s.kind === "agent" && s.unit === undefined);
+  });
+});
+
+describe("renameContractCore: decision table (#227, design 4.2)", () => {
+  const agent = scanDeclaration(SRC, at(SRC, "Cart {"));
+  const store = scanDeclaration(SRC, at(SRC, "owner: Cell"));
+  const event = scanDeclaration(SRC, at(SRC, "orderId"));
+  const record = scanDeclaration(SRC, at(SRC, "street"));
+  const other = scanDeclaration(SRC, at(SRC, "helper"));
+  const unlockedAgent = scanDeclaration(SRC, at(SRC, "Basket"));
+  const tmWire: TypeModelAnswer = { status: "ok", boundary: { wire: true, store: [] } };
+  const tmLocked: TypeModelAnswer = { status: "ok", boundary: { wire: false, locked: "event", store: [] } };
+  const tmStored: TypeModelAnswer = { status: "ok", boundary: { wire: false, store: ["Cart"] } };
+  const tmNone: TypeModelAnswer = { status: "ok", boundary: { wire: false, store: [] } };
+
+  const rows: { label: string; in: ClassifyInput; kind: RenameContext["kind"]; where?: string[] }[] = [
+    { label: "agent class recorded in the lock", in: input(agent), kind: "agentClass" },
+    { label: "agent class absent from the lock", in: input(unlockedAgent), kind: "plain" },
+    { label: "agent class, lock absent", in: input(agent, { lock: emptyLock("absent") }), kind: "plain" },
+    { label: "agent class, lock unreadable", in: input(agent, { lock: emptyLock("unreadable") }), kind: "plain" },
+    { label: "agent class, typeModel failed (not consulted)", in: input(agent, { typeModel: { status: "failed" } }), kind: "agentClass" },
+    { label: "store field of a locked class", in: input(store), kind: "field", where: ["store", "locked"] },
+    { label: "store field, lock absent", in: input(store, { lock: emptyLock("absent") }), kind: "plain" },
+    { label: "event field of a locked event", in: input(event), kind: "field", where: ["event", "locked"] },
+    { label: "event field, lock unreadable", in: input(event, { lock: emptyLock("unreadable") }), kind: "plain" },
+    { label: "record field on the wire (typeModel)", in: input(record, { typeModel: tmWire }), kind: "field", where: ["wire"] },
+    { label: "record field of a locked type", in: input(record, { typeModel: tmLocked }), kind: "field", where: ["locked"] },
+    { label: "record field stored by an agent", in: input(record, { typeModel: tmStored }), kind: "field", where: ["store"] },
+    { label: "record field on no boundary", in: input(record, { typeModel: tmNone }), kind: "plain" },
+    { label: "record field, typeModel missing, wire says wire", in: input(record, { wire: { status: "ok", wire: true } }), kind: "field", where: ["wire"] },
+    { label: "record field, typeModel missing, wire says not wire", in: input(record, { wire: { status: "ok", wire: false } }), kind: "unknown" },
+    { label: "record field, typeModel and wire missing (old server)", in: input(record), kind: "unknown" },
+    { label: "record field, typeModel request failed", in: input(record, { typeModel: { status: "failed" }, wire: { status: "ok", wire: true } }), kind: "unknown" },
+    { label: "record field, typeModel missing, wire request failed", in: input(record, { wire: { status: "failed" } }), kind: "unknown" },
+    { label: "fn, method, local: anything else", in: input(other), kind: "plain" },
+    { label: "agent with no context line (no unit)", in: input({ ...(agent as object), unit: undefined } as DeclSyntax), kind: "unknown" },
+  ];
+  for (const r of rows) {
+    it(r.label, () => {
+      const ctx = classifyRename(r.in);
+      assert.strictEqual(ctx.kind, r.kind);
+      if (r.where && ctx.kind === "field") assert.deepStrictEqual(ctx.where, r.where);
+      // An unknown answer is the plain rename: no modal.
+      if (ctx.kind === "plain" || ctx.kind === "unknown") assert.strictEqual(raisesModal(ctx), false);
+      else assert.strictEqual(raisesModal(ctx), true);
+    });
+  }
+
+  it("a locked agent class needs no request: the lock alone decides", () => {
+    assert.strictEqual(needsTypeModel(agent), false);
+    assert.strictEqual(needsTypeModel(store), false);
+    assert.strictEqual(needsTypeModel(event), false);
+    assert.strictEqual(needsTypeModel(other), false);
+    assert.strictEqual(needsTypeModel(record), true);
+  });
+
+  it("a non-candidate pays nothing", () => {
+    assert.strictEqual(isCandidate(other), false);
+    for (const s of [agent, store, event, record]) assert.strictEqual(isCandidate(s), true);
+  });
+
+  it("a locked field records whether the lock names it", () => {
+    const named = classifyRename(input(store));
+    assert.ok(named.kind === "field" && named.lockRecordsField);
+    const notes = scanDeclaration(SRC, at(SRC, "notes"));
+    const c = classifyRename(input(notes));
+    assert.ok(c.kind === "field" && !c.lockRecordsField && c.hasReplaces);
+  });
+});
+
+describe("renameContractCore: version gate (#227, Q6)", () => {
+  const cases: [string | undefined, boolean, boolean][] = [
+    // version, field replaces writable, plain rename kept
+    ["0.884.8", true, false],
+    ["v0.884.8", true, false],
+    ["0.791.0", true, false],
+    ["0.790.9", false, false],
+    ["0.434.0", false, false],
+    ["0.433.9", false, true],
+    ["1.0.0", true, false],
+    ["0.884.8-rc.1", true, false],
+    [undefined, false, true],
+    ["", false, true],
+    ["bynk-lsp 0.884.8", false, true],
+    ["latest", false, true],
+  ];
+  for (const [v, field, plain] of cases) {
+    it(`${JSON.stringify(v)}: field replaces ${field}, plain rename kept ${plain}`, () => {
+      assert.strictEqual(fieldReplacesSupported(v), field);
+      assert.strictEqual(keepsPlainRename(v), plain);
+    });
+  }
+
+  it("parses X.Y.Z only", () => {
+    assert.deepStrictEqual(parseServerVersion("v0.791.0"), [0, 791, 0]);
+    assert.strictEqual(parseServerVersion("0.791"), undefined);
+  });
+});
+
+describe("renameContractCore: what may be offered (#227)", () => {
+  const agentCtx = classifyRename(input(scanDeclaration(SRC, at(SRC, "Cart {"))));
+  const storeCtx = classifyRename(input(scanDeclaration(SRC, at(SRC, "owner: Cell"))));
+  const notesCtx = classifyRename(input(scanDeclaration(SRC, at(SRC, "notes"))));
+
+  it("an agent class is offered replaces on any supported server", () => {
+    assert.deepStrictEqual(replacesOffer(agentCtx, "0.434.0"), { ok: true });
+    assert.deepStrictEqual(replacesOffer(agentCtx, undefined), { ok: true });
+  });
+
+  it("a field is offered replaces only on a new enough server", () => {
+    assert.deepStrictEqual(replacesOffer(storeCtx, "0.884.8"), { ok: true });
+    const old = replacesOffer(storeCtx, "0.790.0");
+    assert.ok(!old.ok && /0\.791\.0/.test(old.reason));
+    const unparsed = replacesOffer(storeCtx, "weird");
+    assert.ok(!unparsed.ok);
+  });
+
+  it("a field with a clause, or one the lock does not name, is refused with a reason", () => {
+    const r = replacesOffer(notesCtx, "0.884.8");
+    assert.ok(!r.ok);
+    assert.ok(/already has/.test(r.reason));
+  });
+
+  it("an agent class that already has a clause is refused", () => {
+    const l = readRenameLock(LOCK.replace("shop.Cart", "shop.Basket"));
+    const ctx = classifyRename({
+      syntax: scanDeclaration(SRC, at(SRC, "Basket")),
+      lock: l,
+      typeModel: noTm,
+      wire: noWire,
+    });
+    assert.strictEqual(ctx.kind, "agentClass");
+    assert.ok(!replacesOffer(ctx, "0.884.8").ok);
+  });
+
+  it("plain and unknown offer nothing", () => {
+    assert.ok(!replacesOffer({ kind: "plain" }, "0.884.8").ok);
+    assert.ok(!replacesOffer({ kind: "unknown" }, "0.884.8").ok);
+  });
+});
+
+describe("renameContractCore: never names a contract lock (#227)", () => {
+  const names: [string, boolean][] = [
+    ["file:///w/bynk.schema.lock", true],
+    ["file:///w/sub/bynk.deploy.lock", true],
+    ["/w/bynk.schema.lock", true],
+    ["C:\\w\\bynk.deploy.lock", true],
+    ["file:///w/bynk.schema.lock.bak", false],
+    ["file:///w/src/shop.bynk", false],
+    ["file:///w/not-bynk.schema.lock.bynk", false],
+  ];
+  for (const [uri, hit] of names) {
+    it(`${uri} -> ${hit}`, () => assert.strictEqual(touchesContractLock(uri), hit));
+  }
+
+  it("an edit set with a lock in it is refused", () => {
+    assert.strictEqual(editSetAvoidsLocks(["file:///w/src/a.bynk", "file:///w/src/b.bynk"]), true);
+    assert.strictEqual(editSetAvoidsLocks(["file:///w/src/a.bynk", "file:///w/bynk.schema.lock"]), false);
+    assert.strictEqual(editSetAvoidsLocks(["file:///w/bynk.deploy.lock"]), false);
+  });
+
+  it("the module has no way to write: no fs, vscode or child_process import", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const src: string = require("fs").readFileSync(require("path").join(__dirname, "../../../src/renameContractCore.ts"), "utf8");
+    assert.ok(!/^\s*import\b[^;]*from\s+["'](?:vscode|fs|node:|child_process|path)/m.test(src));
+  });
+});
