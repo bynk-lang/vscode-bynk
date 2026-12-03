@@ -217,7 +217,13 @@ describe("Bynk deployment diagram (#265)", () => {
       const pending = show();
       await until(posts, (p) => p.length > before, "the skeleton");
       await until(() => runs().length, (n) => n >= 1, "the plan to start");
-      await vscode.commands.executeCommand("bynk._cancelDeploymentPlan");
+      // The seam says whether a plan was in flight: retry until it was, and insist it cancelled one.
+      const cancelled = await until(
+        () => vscode.commands.executeCommand<boolean>("bynk._cancelDeploymentPlan"),
+        (c) => c === true,
+        "a plan in flight to cancel",
+      );
+      assert.strictEqual(cancelled, true, "the cancel reached a running plan");
       const payload = need(await pending);
       assert.strictEqual(payload.notice?.kind, "cancelled");
       assert.strictEqual(payload.model, undefined);

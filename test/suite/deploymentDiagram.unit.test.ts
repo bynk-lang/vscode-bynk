@@ -356,6 +356,27 @@ const withOrphans = (json: string): string => {
   return JSON.stringify(j);
 };
 
+describe("a requested cancel is a cancel, whatever bynk printed (#219)", () => {
+  // The old plan (no contexts or triggers) would be "too old to draw" if it were read.
+  for (const [what, result] of [
+    ["an old plan and exit 0", { code: 0, stdout: OLD, stderr: "" }],
+    ["a full plan and exit 0", { code: 0, stdout: FULL, stderr: "" }],
+    ["a full plan and a refusing exit", { code: 1, stdout: FULL, stderr: "" }],
+    ["nothing and a signal exit", { code: null, stdout: "", stderr: "" }],
+  ] as const) {
+    it(`gives the cancelled notice for ${what}, never "unavailable"`, () => {
+      const payload = payloadForOutcome(planOutcomeKeepingPlan(result, true), "staging");
+      assert.strictEqual(payload.notice?.kind, "cancelled");
+      assert.strictEqual(payload.model, undefined);
+    });
+  }
+
+  it("still says the old plan is too old when nobody cancelled", () => {
+    const payload = payloadForOutcome(planOutcomeKeepingPlan({ code: 0, stdout: OLD, stderr: "" }, false), "staging");
+    assert.strictEqual(payload.notice?.kind, "unavailable");
+  });
+});
+
 describe("ghosts: the ledger's orphans beside the drawing (#266)", () => {
   it("are placed in a column to the right, never among the Workers, with no edge", async () => {
     const model = modelOf(withOrphans(FULL));

@@ -665,7 +665,12 @@ export function registerDeploymentDiagram(
     vscode.commands.registerCommand("bynk._deploymentPosts", () => [...posts]),
     // The page's postMessage, as the host receives it (a test cannot post from inside a webview).
     vscode.commands.registerCommand("bynk._deploymentPageMessage", (message: unknown) => onPage(message)),
-    vscode.commands.registerCommand("bynk._cancelDeploymentPlan", () => running?.cancel()),
+    // Answers whether a plan was in flight to cancel, so a test waits for that rather than race it.
+    vscode.commands.registerCommand("bynk._cancelDeploymentPlan", (): boolean => {
+      if (!running) return false;
+      running.cancel();
+      return true;
+    }),
   );
 }
 

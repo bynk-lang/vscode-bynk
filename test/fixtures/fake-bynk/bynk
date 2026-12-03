@@ -323,8 +323,14 @@ if (args[0] === "--version") {
       process.exit(Number(process.env.BYNK_FAKE_DEPLOY_EXIT || 0));
     };
     const wait = Number(process.env.BYNK_FAKE_DEPLOY_DELAY_MS || 0);
-    if (wait > 0) setTimeout(print, wait);
-    else print();
+    // A delayed run prints only when the timer fires: nothing else may print or exit
+    // before then (falling through once printed the old plan at once, so a test that
+    // meant to cancel a run in flight raced a process that had already ended).
+    if (wait > 0) {
+      setTimeout(print, wait);
+      return; // the timer keeps the process alive (a CommonJS module may return at top level)
+    }
+    print();
   }
   if (args.includes("--dry-run") && args.includes("json")) {
     // The pinned plan the extension's unit tests read, as the dry run prints it.
@@ -363,8 +369,12 @@ if (args[0] === "--version") {
       process.exit(0);
     };
     const wait = Number(process.env.BYNK_FAKE_REVERT_DELAY_MS || 0);
-    if (wait > 0) setTimeout(out, wait);
-    else out();
+    // As the deploy delay above: wait, and print nothing else meanwhile.
+    if (wait > 0) {
+      setTimeout(out, wait);
+      return; // the timer keeps the process alive (a CommonJS module may return at top level)
+    }
+    out();
   }
   // `run-fails`: a real revert that fails (exit 1, a message on stderr);
   // `run-credentials`: one that finds no credentials (the recorded message).
