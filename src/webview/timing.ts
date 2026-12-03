@@ -14,7 +14,7 @@ import { focusedRef, initTabOrder, restoreFocus, wireInteraction } from "../diag
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { ensureDiagramStyles } from "../diagram/style";
 import { renderTiming, type TimingRender } from "../diagram/timing/render";
-import { SEQUENCE_EXPORT } from "../diagram/export";
+import { TIMING_EXPORT } from "../diagram/export";
 import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import type { CpuNote } from "../cpuNoteCore";
@@ -50,7 +50,7 @@ const actionsBar = buildToolbar({
   mermaid: () => (current ? toMermaidGantt(current.timeline, current.comparison) : null),
   drawing: () => (current ? { drawing: current.drawing, name: `timing-${current.timeline.requestId}` } : null),
   fontFamily,
-  exportKind: SEQUENCE_EXPORT,
+  exportKind: TIMING_EXPORT,
 });
 const pickerBar = document.createElement("div");
 pickerBar.className = "bynk-diagram-actions bynk-timing-bar";

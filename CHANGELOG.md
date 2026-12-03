@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Diagram exports carry their own class** (#280). **Save as SVG** and **Save as PNG** from the architecture, component, state and timing diagrams gave the file's root the sequence diagram's `bynk-seq` class and `data-drawing="sequence"`; each now says what it is (`bynk-struct` or `bynk-timing`, and its own drawing type). No style rule depended on `bynk-seq`, so the saved pictures look as before.
+
 ### Added
 
 - **Migration step: servers without the action** (#228, slice 3). With a `bynk-lsp` older than v0.872.0, which cannot write the step, **Write Migration Step…** now says so and opens a read-only document, `shop.Cart as version 1 stored it`, with the compiler's own list of what changed (from the contract diff) above the shape `bynk.schema.lock` recorded: each field as `name: Kind[Type]`, with `renamed_from` where there is one. It does not diff against your source (the lock records a record or sum type with its names erased, so a textual comparison would report differences that are not there), and it never writes a step itself: a step the extension made up would be a second copy of the compiler's rules. A class the lock does not record, or a lock that cannot be read, says that instead and opens nothing. Two quieter fixes: the extension no longer opens every unit file on each refresh to look for an agent (it reads the file, so the language server is not sent files you did not open), and two overlapping reads of the contract diff can no longer move a class back and announce a state twice.
