@@ -10,7 +10,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { allowLocalWork } from "./virtualWorkspace";
+import { allowLocalWork, isAllVirtual } from "./virtualWorkspace";
 
 import { reportBynkNotFound } from "./doctor";
 import { findExecutable } from "./procCore";
@@ -73,7 +73,7 @@ async function folderHolding(project: string | undefined): Promise<vscode.Worksp
 /** One check task per project in the workspace, a nested one checked by name. A workspace with no
  *  manifest still gets the plain task. */
 async function checkTasks(): Promise<vscode.Task[]> {
-  if (!allowLocalWork(undefined, true)) return [];
+  if (isAllVirtual()) return [];
   const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/node_modules/**");
   const tasks: vscode.Task[] = [];
   for (const manifest of manifests) {

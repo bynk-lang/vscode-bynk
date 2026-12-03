@@ -23,7 +23,7 @@
 import * as os from "node:os";
 
 import * as vscode from "vscode";
-import { allowLocalWork, assertLocalWork } from "./virtualWorkspace";
+import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
@@ -197,6 +197,7 @@ class CheckTool implements vscode.LanguageModelTool<{ file?: string }> {
     options: vscode.LanguageModelToolInvocationOptions<{ file?: string }>,
     token: vscode.CancellationToken,
   ) {
+    if (options.input.file) assertLocalArg(options.input.file);
     const root = options.input.file
       ? await workspaceRootFor(await resolveFile(options.input.file))
       : await activeProjectRoot(true);

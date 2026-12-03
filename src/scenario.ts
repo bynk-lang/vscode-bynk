@@ -798,7 +798,7 @@ export function registerScenario(context: vscode.ExtensionContext, hub: ViewRefr
     registerLocalCommand("bynk.scenario.run", (uri?: unknown, step?: unknown) => run(uri, step)),
     registerLocalCommand("bynk.scenario.runAgainst", runAgainst),
     registerLocalCommand("bynk.scenario.promote", promote),
-    registerLocalCommand("bynk.scenario.showOutput", () => output.show(true)),
+    vscode.commands.registerCommand("bynk.scenario.showOutput", () => output.show(true)),
     // The Send Request panel's "Save to scenario…" (and the tests' seam).
     registerLocalCommand("bynk._scenarioSave", save),
   );

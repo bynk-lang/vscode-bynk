@@ -8,6 +8,7 @@
 // only when the user runs it: never on open, on a hover or on a save.
 
 import * as vscode from "vscode";
+import { isLocalScheme, UNAVAILABLE_MESSAGE } from "./virtualWorkspaceCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, projectNames, runBynk } from "./cli";
@@ -172,6 +173,8 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
     if (nb.metadata?.invalid) return fail("This file is not a Bynk notebook; there is nothing to run.");
     const root = await projectRootFor(nb.uri);
     if (!root) return fail("This notebook is not in a Bynk project (no `bynk.toml` above it). Save it inside the project first.");
+    // #270: a notebook on a virtual folder has no local `bynk` to run its cells.
+    if (!isLocalScheme(root.scheme)) return fail(UNAVAILABLE_MESSAGE);
     const unit = await resolveUnit(nb, cell, root);
     if (!unit) return fail("Choose the unit this cell runs in: a `commons` or `context` of the project, or write `// @unit name` on its first line.");
     if (!isUnitName(unit)) return fail(`\`${unit}\` is not a unit name.`);

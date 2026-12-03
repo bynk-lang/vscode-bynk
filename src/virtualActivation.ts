@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 
 import { registerInlineDocRendering } from "./inlineDocRendering";
 import { registerNotebookSerializer } from "./notebookSerializer";
+import { registerCoreLmTools } from "./lmToolsCore";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { isAllVirtual, registerUnavailableCommands } from "./virtualWorkspace";
 
@@ -19,6 +20,8 @@ export function activateVirtual(context: vscode.ExtensionContext, output: vscode
   const contributed = (context.extension.packageJSON?.contributes?.commands ?? []) as { command: string }[];
   registerInlineDocRendering(context);
   registerPlaygroundCommands(context);
+  // Client-only (the web build registers them too); the manifest contributes them everywhere.
+  registerCoreLmTools(context);
   context.subscriptions.push(
     registerNotebookSerializer(),
     ...registerUnavailableCommands(contributed.map((c) => c.command).filter((c) => !kept.has(c))),
@@ -33,7 +36,8 @@ export function activateVirtual(context: vscode.ExtensionContext, output: vscode
   output.appendLine("[virtual] all workspace folders are virtual; the language server and `bynk` commands are not started");
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
   item.text = "$(info) Bynk: limited";
-  item.tooltip = "Virtual workspace: highlighting and snippets only. Open a local folder for diagnostics, tests and the other Bynk features.";
+  item.name = "Bynk (limited)";
+  item.tooltip = "Virtual workspace: highlighting, snippets, notebook files and the playground only. Open a local folder for diagnostics, tests and the other Bynk features.";
   item.show();
   context.subscriptions.push(item);
 }

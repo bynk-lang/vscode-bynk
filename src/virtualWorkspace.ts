@@ -38,6 +38,13 @@ export function assertLocalWork(target?: vscode.Uri): void {
   if (!result.ok) throw new Error(result.message);
 }
 
+/** `assertLocalWork` for a tool input naming a resource (a `Uri` or a URI string), checked
+ *  before the tool tries to resolve it, so a virtual one is refused with the reason. */
+export function assertLocalArg(arg: unknown): void {
+  const result = checkTarget(targetSchemeOf([arg]), folderSchemes());
+  if (!result.ok) throw new Error(result.message);
+}
+
 /** `vscode.commands.registerCommand` for a command that needs a local folder: the
  *  handler runs only when its target (the first argument's URI, else the active
  *  Bynk file, else the workspace) is local. */

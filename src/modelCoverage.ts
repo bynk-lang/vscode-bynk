@@ -111,7 +111,7 @@ export function registerModelCoverage(context: vscode.ExtensionContext): void {
       (files: CoverageRun["files"], scope = "the whole project", runAt = Date.now()) =>
         modelCoverage.record({}, { files, scope, runAt }),
     ),
-    registerLocalCommand("bynk.clearModelCoverage", () => {
+    vscode.commands.registerCommand("bynk.clearModelCoverage", () => {
       if (!modelCoverage.has) {
         void vscode.window.showInformationMessage("Bynk: there is no coverage on the model views.");
         return;

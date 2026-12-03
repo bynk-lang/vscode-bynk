@@ -18,8 +18,7 @@
 
 import * as vscode from "vscode";
 import { UNAVAILABLE_MESSAGE } from "./virtualWorkspaceCore";
-import { allowLocalWork } from "./virtualWorkspace";
-import { registerLocalCommand } from "./virtualWorkspace";
+import { allowLocalWork, registerLocalCommand } from "./virtualWorkspace";
 
 import { validateFixArgs } from "./applyFixCore";
 

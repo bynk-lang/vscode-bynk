@@ -100,6 +100,7 @@ describe("virtual workspaces (#270)", () => {
           toolInvocationToken: undefined,
         }),
       ),
+      (e: Error) => e.message.includes(UNAVAILABLE_MESSAGE),
     );
     assert.strictEqual(fake.read().length, before);
   });
