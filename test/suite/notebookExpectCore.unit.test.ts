@@ -4,7 +4,7 @@
 
 import * as assert from "assert";
 
-import { NOTHING_LEFT, analyseCell, blankExpects, buildSnippet, rerunNote, decodeExpectFailure, expectDiagnostics, expectJson, expectations, matchFailure, renderExpectations, runWithExpectations, type EvalResult } from "../../src/notebookCore";
+import { NOTHING_LEFT, nativeOutcomes, decodeEval, analyseCell, blankExpects, buildSnippet, rerunNote, decodeExpectFailure, expectDiagnostics, expectJson, expectations, matchFailure, renderExpectations, runWithExpectations, type EvalResult } from "../../src/notebookCore";
 import { handlerSource } from "../../src/notebookHandlerCore";
 
 const CELL = ["let a = discount(2000, 25)", "expect a == 1500", "expect a > 99999", "expect a", "  >= 3", "a"].join("\n");
@@ -237,5 +237,55 @@ describe("expect lines in a handler cell (#209)", () => {
     const es = expectations(src);
     const { text } = handlerSource(blankExpects(src, [es[0]]));
     assert.deepStrictEqual(text.split("\n").slice(0, 4), ["stub Mailer.send(_) returns true", CALL, "", "expect r is Created(_)"]);
+  });
+});
+
+describe("expect lines: a newer bynk eval reports every expect itself", () => {
+  const es = expectations(CELL);
+  // The cell is the whole snippet here: snippet line n is cell line n - 1.
+  const snippet = { origins: CELL.split("\n").map((_, line) => ({ cell: 0, line })) };
+  const native = [
+    { line: 2, text: "expect a == 1500", passed: true },
+    { line: 3, text: "expect a > 99999", passed: false, expected: "a > 99999", actual: "1500 > 99999" },
+    { line: 4, text: "expect a >= 3", passed: true },
+  ];
+
+  it("decodes the expectations array, dropping what is malformed", () => {
+    const r = decodeEval(JSON.stringify({ value: 1500, type: "Int", diagnostics: [], expectations: [...native, { line: "x" }, null] }), "", 0);
+    assert.ok(r.kind === "value");
+    assert.deepStrictEqual(r.expectations, native.map((n) => ({ expected: undefined, actual: undefined, ...n })));
+    assert.strictEqual((decodeEval('{"value":1,"type":"Int","diagnostics":[]}', "", 0) as { expectations?: unknown }).expectations, undefined);
+  });
+  it("takes every outcome from one run, with the values compared", async () => {
+    const calls: number[] = [];
+    const run = await runWithExpectations(es, async (blank) => {
+      calls.push(blank.length);
+      return { result: { ...value(1500), expectations: native } as EvalResult, snippet };
+    }, 0);
+    assert.ok(run !== "cancelled");
+    assert.deepStrictEqual(calls, [0]);
+    assert.strictEqual(rerunNote(run.runs), undefined);
+    assert.deepStrictEqual(run.outcomes.map((o) => o.status), ["passed", "failed", "passed"]);
+    assert.strictEqual(run.outcomes[1].detail, "expected: a > 99999\nactual:   1500 > 99999");
+  });
+  it("never counts an expect the report does not name as passed", () => {
+    const out = nativeOutcomes(es, [{ line: 3, text: "expect a > 99999", passed: false }], snippet.origins);
+    assert.deepStrictEqual(out.map((o) => o.status), ["not-run", "failed", "not-run"]);
+  });
+  it("ignores another cell's line, even with the same number and text", () => {
+    const origins = [{ cell: 0, line: 0 }, { cell: 1, line: 1 }, { cell: 1, line: 2 }, { cell: 1, line: 3 }, { cell: 1, line: 4 }];
+    // Cell 1 (the one run) has the expects; the report's lines 2-4 are its own.
+    const out = nativeOutcomes(es, native, origins, 1);
+    assert.deepStrictEqual(out.map((o) => o.status), ["passed", "failed", "passed"]);
+    // The same report read for cell 0: its line 2 is cell 1's, so line matching fails and only text can place it.
+    const byText = nativeOutcomes(es, native, [{ cell: 1, line: 1 }, { cell: 1, line: 1 }, { cell: 1, line: 2 }, { cell: 1, line: 3 }], 0);
+    assert.deepStrictEqual(byText.map((o) => o.status), ["passed", "failed", "passed"]);
+  });
+  it("falls back to the text when the line does not map, and keeps a failure whose text is formatted differently", () => {
+    const wrongLines = native.map((n) => ({ ...n, line: 99 }));
+    assert.deepStrictEqual(nativeOutcomes(es, wrongLines, snippet.origins).map((o) => o.status), ["passed", "failed", "passed"]);
+    const reworded = [{ line: 3, text: "expect  a>99999", passed: false, expected: "a > 99999", actual: "1500 > 99999" }];
+    const out = nativeOutcomes(es, reworded, snippet.origins);
+    assert.ok(out.some((o) => o.status === "failed"), JSON.stringify(out.map((o) => o.status)));
   });
 });
