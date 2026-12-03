@@ -70,9 +70,26 @@ describe("virtual workspace guard (unit)", () => {
       assert.strictEqual(targetSchemeOf([{ resourceUri: { scheme: "file" } }]), "file");
     });
 
+    it("reads the scheme of a URI string, so a virtual document is refused", () => {
+      assert.strictEqual(targetSchemeOf(["vscode-vfs://github/o/r/a.bynk"]), "vscode-vfs");
+      assert.strictEqual(checkTarget(targetSchemeOf(["vscode-vfs://github/o/r/a.bynk", 3]), ["file"]).ok, false);
+      assert.strictEqual(targetSchemeOf(["github+7b22:/a.bynk"]), "github+7b22");
+    });
+
+    it("reads a `file:` string as local", () => {
+      assert.strictEqual(targetSchemeOf(["file:///work/a.bynk"]), "file");
+      assert.strictEqual(checkTarget(targetSchemeOf(["file:///work/a.bynk"]), ["file", "vscode-vfs"]).ok, true);
+    });
+
+    it("reads a Windows drive path as local", () => {
+      assert.strictEqual(targetSchemeOf(["c:\\work\\a.bynk"]), "file");
+      assert.strictEqual(targetSchemeOf(["C:/work/a.bynk"]), "file");
+    });
+
     it("finds no target in other arguments", () => {
       assert.strictEqual(targetSchemeOf([]), undefined);
       assert.strictEqual(targetSchemeOf(["file"]), undefined);
+      assert.strictEqual(targetSchemeOf(["src/a.bynk"]), undefined);
       assert.strictEqual(targetSchemeOf([null]), undefined);
       assert.strictEqual(targetSchemeOf([{ uri: 3 }]), undefined);
     });

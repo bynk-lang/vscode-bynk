@@ -47,10 +47,17 @@ export function checkTarget(targetScheme: string | undefined, folderSchemes: rea
 }
 
 /** The scheme of the resource a command was invoked on: the first argument when it
- *  is a `Uri`, or a tree node or editor context carrying one as `uri` or
+ *  is a `Uri` or a URI string, or a tree node or editor context carrying one as `uri` or
  *  `resourceUri`. */
 export function targetSchemeOf(args: readonly unknown[]): string | undefined {
   const first = args[0];
+  // A URI string (`uri.toString()`, as several commands take): its scheme. A single
+  // letter before the colon is a Windows drive (`c:\x`), which is a local path.
+  if (typeof first === "string") {
+    const m = /^([a-zA-Z][\w+.-]*):/.exec(first);
+    if (!m) return undefined;
+    return m[1].length === 1 ? "file" : m[1];
+  }
   if (typeof first !== "object" || first === null) return undefined;
   const o = first as { scheme?: unknown; uri?: unknown; resourceUri?: unknown };
   if (typeof o.scheme === "string") return o.scheme;
