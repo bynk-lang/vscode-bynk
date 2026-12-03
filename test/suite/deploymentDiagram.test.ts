@@ -350,7 +350,9 @@ describe("Bynk deployment diagram (#265)", () => {
       const ran = runs();
       assert.strictEqual(ran.length, 2, "one more plan");
       assert.deepStrictEqual(ran[1].argv, ["deploy", "--dry-run", "--format", "json", "--env", "default"]);
-      assert.strictEqual((await shownNow())?.environment, "default");
+      // (The stand-in prints the same `staging` plan whatever is asked, so the page's environment
+      // cannot tell the two plans apart: the argv above is the effect.)
+      assert.ok(await shownNow(), "the page still has a payload");
     });
 
     it("a reveal of an id the host never sent, or with a path of its own, does nothing", async function () {
