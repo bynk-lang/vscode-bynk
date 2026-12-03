@@ -753,9 +753,10 @@ export interface ExpectOutcome {
 /** The outcomes a newer `bynk eval` reported, matched to the cell's `expect`s: by
  *  the line each is on (through the snippet's origins, in this `cell` when it is
  *  given) and its text; then, for what is left, by text alone. The report is meant
- *  to name every `expect`, so one it does not name is `not-run`, never a pass. A
+ *  to name every `expect`, so one it does not name is a failure, never a pass. A
  *  failure still unmatched at the end is given to the first `expect` that has no
- *  outcome, so it is not dropped. */
+ *  outcome, and one with no `expect` left is added as an outcome of its own, so
+ *  it is never dropped and the cell fails. */
 export function nativeOutcomes(expects: readonly Expectation[], native: readonly NativeExpectation[], origins: readonly Origin[], cell?: number): ExpectOutcome[] {
   const same = (m: NativeExpectation, x: Expectation): boolean => squash(withoutComments(m.text)) === squash(withoutComments(x.text));
   const matched = new Map<Expectation, NativeExpectation>();
@@ -777,13 +778,24 @@ export function nativeOutcomes(expects: readonly Expectation[], native: readonly
     const x = expects.find((e) => !matched.has(e));
     if (x) take(x, m);
   }
-  return expects.map<ExpectOutcome>((x) => {
+  const detailOf = (n: NativeExpectation): string => [n.expected !== undefined ? `expected: ${n.expected}` : "", n.actual !== undefined ? `actual:   ${n.actual}` : ""].filter(Boolean).join("\n");
+  const outcomes = expects.map<ExpectOutcome>((x) => {
     const n = matched.get(x);
-    if (!n) return { expectation: x, status: "not-run" };
+    // Fail closed: the report is meant to name every `expect`, and a cell must not pass on one it does not name.
+    if (!n) return { expectation: x, status: "failed", detail: "`bynk eval` did not report this `expect`, so it was not checked." };
     if (n.passed) return { expectation: x, status: "passed" };
-    const detail = [n.expected !== undefined ? `expected: ${n.expected}` : "", n.actual !== undefined ? `actual:   ${n.actual}` : ""].filter(Boolean).join("\n");
+    const detail = detailOf(n);
     return { expectation: x, status: "failed", ...(detail ? { detail } : {}) };
   });
+  // A failure with no `expect` left to take it (more entries than `expect`s, or lines that do not map) is shown as a failure of its own.
+  for (const m of native) {
+    if (used.has(m) || m.passed) continue;
+    const o = origins[m.line - 1];
+    const line = o !== undefined && (cell === undefined || o.cell === cell) ? o.line : Math.max(0, expects[expects.length - 1]?.end ?? 0);
+    const detail = ["reported by `bynk eval` but not matched to an `expect` in this cell", detailOf(m)].filter(Boolean).join("\n");
+    outcomes.push({ expectation: { text: m.text, line, end: line }, status: "failed", detail });
+  }
+  return outcomes;
 }
 
 /** Run a cell until every expectation has an outcome. `attempt` runs the cell

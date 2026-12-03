@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A notebook cell no longer passes on an `expect` the toolchain's report leaves unexplained** (#251). With a newer `bynk eval`, a failed expectation that matches no `expect` in the cell is now shown as a failure of its own and fails the cell, and an `expect` the report does not name fails with a note, instead of reading as a pass. Promoting a queue handler's verdict (`expect result is Ack`) from an expression cell now binds `result`.
+
 ## [0.884.8] - 2026-12-03
 
 Built against `bynk` v0.884.8. Typed HTML highlighting, platform-limit hints, Revert for a deployment, and notebooks that follow the toolchain's newer `bynk eval`.
