@@ -241,6 +241,17 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(check(r, "workerMove").status, "unavailable");
       assert.strictEqual(r.verdict, "blocked");
     });
+    it("names each structured refusal verbatim and blocks (#260)", () => {
+      const refusals = [
+        { code: "bynk.deploy.recreate_needs_yes", message: "would recreate `q`" },
+        { code: "bynk.deploy.pins_unreadable", message: "cannot read pins" },
+      ];
+      const r = evaluateReadiness(input({ plan: { kind: "failed", detail: "ignored", refusals } }));
+      const p = check(r, "plan");
+      assert.strictEqual(p.status, "fail");
+      assert.deepStrictEqual(p.details, refusals.map((e) => `${e.code}: ${e.message}`));
+      assert.strictEqual(r.verdict, "blocked");
+    });
     it("is not checked, and does not block, when the plan was not run", () => {
       const r = evaluateReadiness(input({ plan: { kind: "unavailable", reason: "bynk is not installed" } }));
       assert.deepStrictEqual(["plan", "secrets", "orphans", "workerMove"].map((id) => check(r, id).status), ["unavailable", "unavailable", "unavailable", "unavailable"]);

@@ -29,7 +29,7 @@
 
 import { groupHolding, sameContext, type WorkerGroup } from "./contextNames";
 import { migrationWarnings, migrationWarningText, parseDeployLock } from "./environmentsCore";
-import { type DeployPlan, type DeployTarget, type PlanOutcome } from "./deployPlan";
+import { type DeployPlan, type DeployTarget, entryLine, type PlanOutcome } from "./deployPlan";
 import { escapeHtml } from "./cliCore";
 import { type ClassStatus, contextOf } from "./migrationsCore";
 import type { CdModel } from "./webview/contractDiffTypes";
@@ -328,8 +328,15 @@ function planChecks(input: ReadinessInput): ReadinessCheck[] {
             id: "plan",
             title: planTitle,
             status: "fail",
-            summary: `bynk refuses to plan this deploy: ${firstLine(plan.detail) || "no reason given"}`,
-            details: plan.detail.split("\n").map((l) => l.trim()).filter((l) => l !== "").slice(1, 6),
+            ...(plan.refusals && plan.refusals.length > 0
+              ? {
+                  summary: `bynk refuses this deploy: ${plural(plan.refusals.length, "refusal")}`,
+                  details: plan.refusals.map(entryLine),
+                }
+              : {
+                  summary: `bynk refuses to plan this deploy: ${firstLine(plan.detail) || "no reason given"}`,
+                  details: plan.detail.split("\n").map((l) => l.trim()).filter((l) => l !== "").slice(1, 6),
+                }),
             fix: { target: "plan", label: "Show Deploy Plan" },
           },
       { id: "secrets", title: secretsTitle, status: "unavailable", summary: why, details: [] },

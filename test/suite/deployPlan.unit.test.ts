@@ -245,6 +245,52 @@ describe("planOutcome and settledState", () => {
     assert.strictEqual(planOutcome({ code: 0, stdout: "not json", stderr: "" }, false).kind, "failed");
   });
 
+  describe("a refused plan (#260)", () => {
+    const refusal = { code: "bynk.deploy.recreate_needs_yes", message: "would recreate `q`; pass --yes", override: "--yes" };
+    const warning = { code: "bynk.deploy.account_note", message: "a note" };
+    const full = (extra: object) => JSON.stringify({ ...JSON.parse(FIXTURE), ...extra });
+
+    it("names each refusal verbatim, from a plan with contexts", () => {
+      const second = { code: "bynk.deploy.pins_unreadable", message: "cannot read pins" };
+      const o = planOutcome({ code: 1, stdout: full({ refusals: [refusal, second], warnings: [] }), stderr: "x" }, false);
+      assert.deepStrictEqual(o, {
+        kind: "failed",
+        detail: `${refusal.code}: ${refusal.message}\n${second.code}: ${second.message}`,
+        refusals: [refusal, second],
+      });
+    });
+
+    it("names the refusals of a document with no contexts, and keeps its warnings", () => {
+      const stdout = JSON.stringify({ environment: "staging", refusals: [refusal], warnings: [warning], order: [] });
+      const o = planOutcome({ code: 1, stdout, stderr: "" }, false);
+      assert.strictEqual(o.kind, "failed");
+      if (o.kind === "failed") {
+        assert.deepStrictEqual(o.refusals, [refusal]);
+        assert.deepStrictEqual(o.warnings, [warning]);
+      }
+    });
+
+    it("fails closed when a plan lists refusals but the exit says success", () => {
+      assert.strictEqual(planOutcome({ code: 0, stdout: full({ refusals: [refusal] }), stderr: "" }, false).kind, "failed");
+    });
+
+    it("stays a plain failure for garbage, empty stdout, or a plan without refusals", () => {
+      for (const stdout of ["not json", "", full({}), full({ refusals: [] })]) {
+        assert.deepStrictEqual(planOutcome({ code: 1, stdout, stderr: "bynk: no" }, false), { kind: "failed", detail: "bynk: no" });
+      }
+    });
+
+    it("reads a plan from an older driver (no refusals key) and shows warnings without failing", () => {
+      assert.strictEqual(parseDeployPlan(FIXTURE).refusals, undefined);
+      const o = planOutcome({ code: 0, stdout: full({ refusals: [], warnings: [warning] }), stderr: "warned" }, false);
+      assert.strictEqual(o.kind, "plan");
+      if (o.kind === "plan") {
+        assert.deepStrictEqual(o.plan.warnings, [warning]);
+        assert.strictEqual(o.warnings, "warned");
+      }
+    });
+  });
+
   it("keeps the previous target when a refresh after Choose secrets file… fails", () => {
     const shown = { target: { environment: "staging" } };
     const withSecrets = { target: { environment: "staging", secretsFile: "/tmp/bad.env" } };
