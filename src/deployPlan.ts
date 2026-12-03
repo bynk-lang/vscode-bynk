@@ -9,7 +9,7 @@
 // (DECISION C: only a `--secrets-file` path). `deployArgs` is the one place the
 // argument list is built, so those three rules are enforced, and tested, here.
 
-import { escapeHtml } from "./cliCore";
+import { escapeHtml } from "./escapeHtml";
 import { type BundleSize, parseBundleSize, type WorkerSize } from "./workerSizeCore";
 
 export interface PlanKv {
@@ -20,11 +20,24 @@ export interface PlanKv {
 export interface PlanQueue {
   action: string;
   queue: string;
+  /** `consume` or `produce` (bynk v0.874.0 and later): one entry per queue, and
+   *  a queue the Worker both consumes and sends to reads `consume`. Absent from
+   *  an older plan, where it is not guessed. */
+  role?: string;
+}
+/** One of event delivery's own queues (bynk #3898): `role` is `event delivery`
+ *  or `event dead letters`. */
+export interface PlanEventQueue {
+  action: string;
+  queue: string;
+  role: string;
 }
 export interface PlanDurableObject {
   class: string;
   storage: string;
   reconciledBy: string;
+  /** The `@jurisdiction` the class is pushed under, when it has one. */
+  jurisdiction?: string;
 }
 /** `declared` (required: an actor's auth secret), `read` (read, but optional),
  *  `supplied` (named by the user), `managed` (an edge key `bynk` mints). */
@@ -32,10 +45,39 @@ export interface PlanSecret {
   name: string;
   origin: string;
   action: string;
+  /** What the run does if a `keep` secret turns out to be missing (`mint`). The
+   *  plan has no value field, and neither does this type: names only. */
+  onMissing?: string;
 }
 export interface PlanForeignService {
   binding: string;
   worker: string;
+}
+/** What makes a Worker run (bynk v0.874.0 and later, #3786). `routes` and
+ *  `customDomains` are filled only from a `[deploy.workers.<key>]` group's own
+ *  entry, so an ungrouped context reports none. `workersDev` is absent when the
+ *  config leaves it to Wrangler's default: three states, not two. */
+export interface PlanTriggers {
+  crons: string[];
+  routes: string[];
+  customDomains: string[];
+  workersDev?: boolean;
+  /** The queues the Worker consumes, as their account names. */
+  queueConsumers: string[];
+}
+/** A binding of a kind the extension does not model first-class (`r2`, `d1`,
+ *  `vectorize`, `hyperdrive`, `ratelimits`, `datasets`, `stored_secrets`,
+ *  `ai_search`, `mtls_certificates`, `containers`, or one a later compiler adds):
+ *  its list's name, what it is called, its action, and the plan's own other text
+ *  fields flattened. A field that could hold a secret value is never copied. */
+export interface PlanOtherBinding {
+  /** The plan's list name, such as `r2`. */
+  kind: string;
+  name: string;
+  action?: string;
+  /** Compiler-supplied free text: escape it (`escapeHtml`, or `textContent`)
+   *  wherever it is drawn, never put it in markup as it is. */
+  detail: string;
 }
 export interface ContextPlan {
   worker: string;
@@ -50,17 +92,36 @@ export interface ContextPlan {
   secretsComplete: boolean;
   bindsTo: string[];
   foreignServices: PlanForeignService[];
-  /** The contexts the Worker holds (bynk v0.884.8 and later). */
+  /** The contexts the Worker holds (bynk v0.874.0 and later, #3786). */
   contexts?: string[];
-  /** The bundle `bynk` measured for the Worker (bynk v0.884.8 and later, #226);
+  /** What makes the Worker run (bynk v0.874.0 and later); absent from an older plan. */
+  triggers?: PlanTriggers;
+  /** Event delivery's own queues, when the Worker has any (bynk #3898). */
+  eventQueues?: PlanEventQueue[];
+  /** Bindings of kinds not modelled above, when there are any. */
+  otherBindings?: PlanOtherBinding[];
+  /** The bundle `bynk` measured for the Worker (bynk v0.870.0 and later, #3792);
    *  absent when the toolchain does not report it, `wrangler` could not bundle
    *  the Worker, or what it sent was malformed. */
   size?: BundleSize;
+}
+/** An orphan of a kind beyond `kv`, `workers` and `queues` (`r2`, `vectorize`,
+ *  `d1`, `hyperdrive`, and later ones): reported only, like every orphan. */
+export interface PlanOtherOrphan {
+  kind: string;
+  worker: string;
+  binding?: string;
+  /** Compiler-supplied free text: escape it wherever it is drawn. */
+  detail: string;
 }
 export interface PlanOrphans {
   kv: { worker: string; binding?: string }[];
   workers: string[];
   queues: string[];
+  /** Orphans of the other kinds, when there are any. */
+  other?: PlanOtherOrphan[];
+  /** An orphaned Worker group's members, by its script name, when the plan says. */
+  workerContexts?: Record<string, string[]>;
 }
 /** One refusal or warning of a plan (bynk #3797): a stable `code`, the human
  *  `message`, and the flag that overrides a refusal, when one does. Both text
@@ -79,6 +140,9 @@ export interface DeployPlan {
   /** Absent from a driver that predates #3797: read as empty. */
   refusals?: PlanEntry[];
   warnings?: PlanEntry[];
+  /** The fraction of requests the environment's Workers record a trace for
+   *  (`trace_sample`, bynk #3790); absent unless above zero. */
+  traceSample?: number;
 }
 
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
@@ -98,6 +162,136 @@ export function parsePlanEntries(v: unknown): PlanEntry[] {
   });
 }
 
+/** The lists of a Worker's plan entry that are bindings of a kind this module
+ *  does not model first-class: kept as `otherBindings`, never dropped. */
+export const OTHER_BINDING_LISTS: readonly string[] = [
+  "r2",
+  "vectorize",
+  "d1",
+  "hyperdrive",
+  "ratelimits",
+  "datasets",
+  "stored_secrets",
+  "ai_search",
+  "mtls_certificates",
+  "containers",
+];
+/** Every other key of a Worker's plan entry that is modelled above, or is
+ *  advisory text and not a binding, so it must not read as one. The golden
+ *  test over the compiler's `every_kind` plan fails when the compiler adds a key
+ *  in none of these lists, so that a new kind is looked at, not silently drawn. */
+export const PLAN_CONTEXT_KEYS: readonly string[] = [
+  "worker",
+  "contexts",
+  "triggers",
+  "size",
+  "kv",
+  "queues",
+  "event_queues",
+  "durable_objects",
+  "secrets",
+  "secrets_complete",
+  "action",
+  "binds_to",
+  "foreign_services",
+  // Advisory lists about a push, not bindings.
+  "durable_objects_renamed",
+  "durable_objects_deleted",
+  "durable_objects_jurisdiction_changed",
+  "consumer_detaches",
+  "email_addresses",
+  "removed_email_addresses",
+  "email_unclaimed",
+  "email_left_in_place",
+];
+const ORPHAN_KEYS = ["kv", "workers", "queues", "worker_contexts"];
+/** A field whose name says it may hold a secret: never copied into a detail line,
+ *  though no list the compiler sends carries one (`Hyperdrive` is "never the
+ *  connection string"). */
+const SECRETISH = /(^|_)(value|values|token|password|passwd|credentials?|connection_string|api_key|private_key)$/i;
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** One list entry as a line of text: its scalar fields and lists of strings as
+ *  `key value`, in the plan's order, leaving out `skip` and any secret-like field. */
+function detailOf(r: Record<string, unknown>, skip: readonly string[]): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(r)) {
+    if (skip.includes(k) || SECRETISH.test(k)) continue;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") parts.push(`${k} ${String(v)}`);
+    else if (Array.isArray(v) && v.every((x) => typeof x === "string") && v.length > 0) parts.push(`${k} ${v.join(", ")}`);
+  }
+  return parts.join(", ");
+}
+
+/** What a list entry is called: its binding, else its class, else its name. */
+const nameOf = (r: Record<string, unknown>): string => str(r.binding) || str(r.class) || str(r.name);
+
+/** The bindings of a Worker's entry that are of a kind not modelled first-class:
+ *  the known lists, then any other list of objects the entry carries, so a kind a
+ *  later compiler adds is kept as `other`. */
+function otherBindingsOf(r: Record<string, unknown>): PlanOtherBinding[] {
+  const out: PlanOtherBinding[] = [];
+  const keys = Object.keys(r).filter((k) => OTHER_BINDING_LISTS.includes(k) || !PLAN_CONTEXT_KEYS.includes(k));
+  for (const kind of keys) {
+    const list = r[kind];
+    if (!Array.isArray(list)) continue;
+    const known = OTHER_BINDING_LISTS.includes(kind);
+    for (const item of list) {
+      if (!isObj(item)) continue;
+      // An unknown list is a binding only if its entries name one (`binding` or
+      // `class`): an advisory list of another shape (`{from, to, …}`) would be a
+      // nameless chip. It stays out of the bindings; the golden test is how a new
+      // kind is noticed.
+      if (!known && typeof item.binding !== "string" && typeof item.class !== "string") continue;
+      const action = typeof item.action === "string" ? item.action : undefined;
+      out.push({ kind, name: nameOf(item), ...(action !== undefined ? { action } : {}), detail: detailOf(item, ["binding", "class", "action"]) });
+    }
+  }
+  return out;
+}
+
+function parseTriggers(v: unknown): PlanTriggers | undefined {
+  if (!isObj(v)) return undefined;
+  const strings = (x: unknown): string[] => arr(x).filter((s): s is string => typeof s === "string");
+  return {
+    crons: strings(v.crons),
+    routes: strings(v.routes),
+    customDomains: strings(v.custom_domains),
+    ...(typeof v.workers_dev === "boolean" ? { workersDev: v.workers_dev } : {}),
+    queueConsumers: strings(v.queue_consumers),
+  };
+}
+
+function parseOrphans(v: unknown): PlanOrphans {
+  const orphans = rec(v);
+  const other: PlanOtherOrphan[] = [];
+  for (const kind of Object.keys(orphans).filter((k) => !ORPHAN_KEYS.includes(k))) {
+    for (const item of arr(orphans[kind])) {
+      if (!isObj(item)) continue;
+      other.push({
+        kind,
+        worker: str(item.worker),
+        ...(typeof item.binding === "string" ? { binding: item.binding } : {}),
+        detail: detailOf(item, ["worker", "binding"]),
+      });
+    }
+  }
+  const wc = rec(orphans.worker_contexts);
+  const workerContexts: Record<string, string[]> = {};
+  for (const [w, members] of Object.entries(wc)) workerContexts[w] = arr(members).filter((m): m is string => typeof m === "string");
+  return {
+    kv: arr(orphans.kv).map((k) => {
+      const r = rec(k);
+      return typeof r.binding === "string" ? { worker: str(r.worker), binding: r.binding } : { worker: str(r.worker) };
+    }),
+    workers: arr(orphans.workers).map((w) => str(w)),
+    queues: arr(orphans.queues).map((q) => str(q)),
+    ...(other.length > 0 ? { other } : {}),
+    ...(Object.keys(workerContexts).length > 0 ? { workerContexts } : {}),
+  };
+}
+
 /** Parse the dry-run plan. Lenient: unknown fields are ignored and a missing
  *  list reads as empty, so a driver that adds to the plan does not break the
  *  view. Throws only when the text is not a JSON object with `contexts`. */
@@ -105,28 +299,29 @@ export function parseDeployPlan(text: string): DeployPlan {
   const raw = JSON.parse(text) as unknown;
   const o = rec(raw);
   if (!Array.isArray(o.contexts)) throw new Error("not a `bynk deploy` plan (no `contexts`)");
-  const orphans = rec(o.orphans);
   const refusals = parsePlanEntries(o.refusals);
   const warnings = parsePlanEntries(o.warnings);
+  const traceSample = typeof o.trace_sample === "number" && Number.isFinite(o.trace_sample) && o.trace_sample > 0 ? o.trace_sample : undefined;
   return {
+    ...(traceSample !== undefined ? { traceSample } : {}),
     ...(refusals.length > 0 ? { refusals } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
     environment: str(o.environment, "default"),
     order: arr(o.order).map((w) => str(w)),
-    orphans: {
-      kv: arr(orphans.kv).map((k) => {
-        const r = rec(k);
-        return typeof r.binding === "string"
-          ? { worker: str(r.worker), binding: r.binding }
-          : { worker: str(r.worker) };
-      }),
-      workers: arr(orphans.workers).map((w) => str(w)),
-      queues: arr(orphans.queues).map((q) => str(q)),
-    },
+    orphans: parseOrphans(o.orphans),
     contexts: o.contexts.map((c): ContextPlan => {
       const r = rec(c);
       const size = parseBundleSize(r.size);
+      const triggers = parseTriggers(r.triggers);
+      const other = otherBindingsOf(r);
+      const eventQueues = arr(r.event_queues).map((q): PlanEventQueue => {
+        const x = rec(q);
+        return { action: str(x.action), queue: str(x.queue), role: str(x.role) };
+      });
       return {
+        ...(triggers ? { triggers } : {}),
+        ...(eventQueues.length > 0 ? { eventQueues } : {}),
+        ...(other.length > 0 ? { otherBindings: other } : {}),
         ...(Array.isArray(r.contexts) ? { contexts: r.contexts.filter((x): x is string => typeof x === "string") } : {}),
         ...(size ? { size } : {}),
         worker: str(r.worker),
@@ -137,15 +332,29 @@ export function parseDeployPlan(text: string): DeployPlan {
         }),
         queues: arr(r.queues).map((q) => {
           const x = rec(q);
-          return { action: str(x.action), queue: str(x.queue) };
+          return typeof x.role === "string"
+            ? { action: str(x.action), queue: str(x.queue), role: x.role }
+            : { action: str(x.action), queue: str(x.queue) };
         }),
         durableObjects: arr(r.durable_objects).map((d) => {
           const x = rec(d);
-          return { class: str(x.class), storage: str(x.storage), reconciledBy: str(x.reconciled_by) };
+          return {
+            class: str(x.class),
+            storage: str(x.storage),
+            reconciledBy: str(x.reconciled_by),
+            ...(typeof x.jurisdiction === "string" ? { jurisdiction: x.jurisdiction } : {}),
+          };
         }),
+        // Names only: a secret is read field by field, so a value the plan never
+        // carries could not reach the model even if a later compiler added one.
         secrets: arr(r.secrets).map((s) => {
           const x = rec(s);
-          return { name: str(x.name), origin: str(x.origin), action: str(x.action) };
+          return {
+            name: str(x.name),
+            origin: str(x.origin),
+            action: str(x.action),
+            ...(typeof x.on_missing === "string" ? { onMissing: x.on_missing } : {}),
+          };
         }),
         secretsComplete: r.secrets_complete !== false,
         bindsTo: arr(r.binds_to).map((w) => str(w)),
@@ -155,6 +364,34 @@ export function parseDeployPlan(text: string): DeployPlan {
         }),
       };
     }),
+  };
+}
+
+/** What a plan's keys say the `bynk` that printed it could report, read from
+ *  the presence of the keys and never from a version number, so a custom
+ *  `bynk.bynkPath` is judged by what it printed. */
+export interface PlanCapabilities {
+  /** Every Worker lists its `contexts`. */
+  members: boolean;
+  /** Every Worker has a `triggers` object. */
+  triggers: boolean;
+  /** Every queue entry has a `role`. A plan with no queue entry carries no
+   *  evidence either way, so it reads as `members`: both arrived together. */
+  queueRoles: boolean;
+  /** At least one Worker has a `size`. Absent too when Wrangler could not
+   *  bundle, so this is "no size to show", not proof of an old `bynk`. */
+  size: boolean;
+}
+
+export function planCapabilities(plan: DeployPlan): PlanCapabilities {
+  const cs = plan.contexts;
+  const members = cs.length > 0 && cs.every((c) => c.contexts !== undefined);
+  const queues = cs.flatMap((c) => c.queues);
+  return {
+    members,
+    triggers: cs.length > 0 && cs.every((c) => c.triggers !== undefined),
+    queueRoles: queues.length > 0 ? queues.every((q) => q.role !== undefined) : members,
+    size: cs.some((c) => c.size !== undefined),
   };
 }
 
@@ -316,6 +553,34 @@ export function planOutcome(
     };
   }
   return { kind: "failed", detail: result.stderr || result.stdout };
+}
+
+/** What a dry run came to, for a caller that wants to draw a refused plan. It is
+ *  `planOutcome`'s answer, except that a refused run whose stdout also carries a
+ *  full plan
+ *  is `plan-refused`: the same `detail`, `refusals` and `warnings` as the
+ *  `failed` it would have been, and the parsed `plan` beside them. Never a `plan`:
+ *  a refused plan is not one to deploy. A caller that does not draw (Deploy…,
+ *  the readiness check) keeps calling `planOutcome`, whose answer is unchanged. */
+export type PlanRunOutcome =
+  | PlanOutcome
+  | { kind: "plan-refused"; plan: DeployPlan; detail: string; refusals: PlanEntry[]; warnings?: PlanEntry[] };
+
+/** NOTE: bynk v0.884.8's `--dry-run` never prints a full plan beside a refusal
+ *  (its one plan-time refusal is made only on a real deploy), so `plan-refused`
+ *  is for a future driver, or a real-deploy one. Today a refused dry run is the
+ *  minimal document and comes back `failed`, exactly as from `planOutcome`. */
+export function planOutcomeKeepingPlan(
+  result: { code: number | null; stdout: string; stderr: string },
+  cancelled: boolean,
+): PlanRunOutcome {
+  const o = planOutcome(result, cancelled);
+  if (o.kind !== "failed" || !o.refusals) return o;
+  try {
+    return { ...o, kind: "plan-refused", refusals: o.refusals, plan: parseDeployPlan(result.stdout) };
+  } catch {
+    return o; // a refusal document with no plan (the minimal shape)
+  }
 }
 
 /** The view's state after an attempt: the attempted target only when it
