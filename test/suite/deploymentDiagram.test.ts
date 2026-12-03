@@ -262,12 +262,17 @@ describe("Bynk deployment diagram (#265)", () => {
       assert.strictEqual(runs().length, planned, "an edit planned nothing");
       assert.ok((await posts()).some((p) => p.stale));
     } finally {
+      // Putting the file back is a source change too, and its watcher event can arrive
+      // late. Wait until the host has counted it, so it cannot land after the next plan
+      // starts and (rightly) mark that plan stale, in this test or the next.
+      const counted = await vscode.commands.executeCommand<number>("bynk._deploymentSourceEvents");
       fs.writeFileSync(file, original);
+      await until(
+        () => vscode.commands.executeCommand<number>("bynk._deploymentSourceEvents"),
+        (n) => n > counted,
+        "the host to see the file put back",
+      );
     }
-    // Putting the file back is a source change too, and its watcher event can arrive
-    // late: let it land before the next plan starts, or it would (rightly) mark that
-    // plan stale, in this test or the next.
-    await new Promise((r) => setTimeout(r, 1500));
     need(await show());
     assert.strictEqual((await current())?.stale, undefined, "a new plan clears it");
   });

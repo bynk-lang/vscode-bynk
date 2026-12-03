@@ -85,6 +85,8 @@ export function registerDeploymentDiagram(
   let overlayTimer: ReturnType<typeof setTimeout> | undefined;
   let watchers: vscode.Disposable[] = [];
   const posts: PostSummary[] = [];
+  /** Source-file changes that marked the plan stale, counted for the test seam. */
+  let sourceEvents = 0;
   /** What Refresh re-plans: held by the host, never read from the page. */
   let target: { root: vscode.Uri; environment: string } | undefined;
   let output: vscode.OutputChannel | undefined;
@@ -155,6 +157,7 @@ export function registerDeploymentDiagram(
       const w = vscode.workspace.createFileSystemWatcher(glob);
       const onSource = (uri: vscode.Uri): void => {
         if (!inProject(uri) || !marksStale(uri.fsPath, isPlanLockEvent())) return;
+        sourceEvents++;
         lastEditAt = Date.now();
         present();
         refreshOverlay(false); // a source edit also moves drift: the overlay, not a plan
@@ -354,6 +357,7 @@ export function registerDeploymentDiagram(
     // Test seams (not in package.json): the shape of each post, in order, and the
     // cancel the progress notification's button makes (the test API cannot press it).
     vscode.commands.registerCommand("bynk._deploymentPosts", () => [...posts]),
+    vscode.commands.registerCommand("bynk._deploymentSourceEvents", () => sourceEvents),
     vscode.commands.registerCommand("bynk._cancelDeploymentPlan", () => running?.cancel()),
   );
 }
