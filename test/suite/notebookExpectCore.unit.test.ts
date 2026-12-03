@@ -261,17 +261,31 @@ describe("expect lines: a newer bynk eval reports every expect itself", () => {
     const run = await runWithExpectations(es, async (blank) => {
       calls.push(blank.length);
       return { result: { ...value(1500), expectations: native } as EvalResult, snippet };
-    });
+    }, 0);
     assert.ok(run !== "cancelled");
     assert.deepStrictEqual(calls, [0]);
     assert.strictEqual(rerunNote(run.runs), undefined);
     assert.deepStrictEqual(run.outcomes.map((o) => o.status), ["passed", "failed", "passed"]);
     assert.strictEqual(run.outcomes[1].detail, "expected: a > 99999\nactual:   1500 > 99999");
   });
-  it("counts an expect the report does not mention as passed, and ignores other cells' lines", () => {
-    const out = nativeOutcomes(es, [{ line: 3, text: "expect a > 99999", passed: false }], snippet.origins.map((o) => ({ ...o, cell: 0 })));
+  it("never counts an expect the report does not name as passed", () => {
+    const out = nativeOutcomes(es, [{ line: 3, text: "expect a > 99999", passed: false }], snippet.origins);
+    assert.deepStrictEqual(out.map((o) => o.status), ["not-run", "failed", "not-run"]);
+  });
+  it("ignores another cell's line, even with the same number and text", () => {
+    const origins = [{ cell: 0, line: 0 }, { cell: 1, line: 1 }, { cell: 1, line: 2 }, { cell: 1, line: 3 }, { cell: 1, line: 4 }];
+    // Cell 1 (the one run) has the expects; the report's lines 2-4 are its own.
+    const out = nativeOutcomes(es, native, origins, 1);
     assert.deepStrictEqual(out.map((o) => o.status), ["passed", "failed", "passed"]);
-    const shifted = nativeOutcomes(es, [{ line: 2, text: "expect a == 1500", passed: false }], [{ cell: 1, line: 9 }, { cell: 1, line: 9 }]);
-    assert.deepStrictEqual(shifted.map((o) => o.status), ["passed", "passed", "passed"]);
+    // The same report read for cell 0: its line 2 is cell 1's, so line matching fails and only text can place it.
+    const byText = nativeOutcomes(es, native, [{ cell: 1, line: 1 }, { cell: 1, line: 1 }, { cell: 1, line: 2 }, { cell: 1, line: 3 }], 0);
+    assert.deepStrictEqual(byText.map((o) => o.status), ["passed", "failed", "passed"]);
+  });
+  it("falls back to the text when the line does not map, and keeps a failure whose text is formatted differently", () => {
+    const wrongLines = native.map((n) => ({ ...n, line: 99 }));
+    assert.deepStrictEqual(nativeOutcomes(es, wrongLines, snippet.origins).map((o) => o.status), ["passed", "failed", "passed"]);
+    const reworded = [{ line: 3, text: "expect  a>99999", passed: false, expected: "a > 99999", actual: "1500 > 99999" }];
+    const out = nativeOutcomes(es, reworded, snippet.origins);
+    assert.ok(out.some((o) => o.status === "failed"), JSON.stringify(out.map((o) => o.status)));
   });
 });

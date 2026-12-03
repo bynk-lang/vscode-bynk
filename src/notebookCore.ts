@@ -681,6 +681,12 @@ export function placeDiagnostics(diagnostics: readonly EvalDiagnostic[], origins
 // expectation and the value, a cell with a failure is run again with the failed
 // `expect` blanked out (its lines kept, so every other line stays where it was)
 // until a run completes: one call per failure, plus one.
+//
+// A newer `bynk eval` (v0.884.8 is one) runs every `expect` and says so in the
+// result: `expectations: [{ line, col, text, passed, expected?, actual? }]`, `line`
+// being the snippet's, and the value comes back with them. `nativeOutcomes` reads
+// that, with no re-run; the blank-and-rerun path above remains for a toolchain
+// that has no such field (`bynkServerMinVersion` is older than it).
 
 export interface Expectation {
   /** The statement as written. */
@@ -744,15 +750,37 @@ export interface ExpectOutcome {
   detail?: string;
 }
 
-/** The outcomes a newer `bynk eval` reported, matched to the cell's `expect`s by
- *  the line each is on (through the snippet's origins) and its text. One the
- *  report does not mention ran with the rest of a completed run: it passed. */
-export function nativeOutcomes(expects: readonly Expectation[], native: readonly NativeExpectation[], origins: readonly Origin[]): ExpectOutcome[] {
+/** The outcomes a newer `bynk eval` reported, matched to the cell's `expect`s: by
+ *  the line each is on (through the snippet's origins, in this `cell` when it is
+ *  given) and its text; then, for what is left, by text alone. The report is meant
+ *  to name every `expect`, so one it does not name is `not-run`, never a pass. A
+ *  failure still unmatched at the end is given to the first `expect` that has no
+ *  outcome, so it is not dropped. */
+export function nativeOutcomes(expects: readonly Expectation[], native: readonly NativeExpectation[], origins: readonly Origin[], cell?: number): ExpectOutcome[] {
+  const same = (m: NativeExpectation, x: Expectation): boolean => squash(withoutComments(m.text)) === squash(withoutComments(x.text));
+  const matched = new Map<Expectation, NativeExpectation>();
   const used = new Set<NativeExpectation>();
+  const take = (x: Expectation, m: NativeExpectation | undefined): void => {
+    if (!m) return;
+    matched.set(x, m);
+    used.add(m);
+  };
+  for (const x of expects) {
+    take(x, native.find((m) => {
+      const o = origins[m.line - 1];
+      return !used.has(m) && o !== undefined && o.line === x.line && (cell === undefined || o.cell === cell) && same(m, x);
+    }));
+  }
+  for (const x of expects) if (!matched.has(x)) take(x, native.find((m) => !used.has(m) && same(m, x)));
+  for (const m of native) {
+    if (used.has(m) || m.passed) continue;
+    const x = expects.find((e) => !matched.has(e));
+    if (x) take(x, m);
+  }
   return expects.map<ExpectOutcome>((x) => {
-    const n = native.find((m) => !used.has(m) && origins[m.line - 1]?.line === x.line && squash(withoutComments(m.text)) === squash(withoutComments(x.text)));
-    if (n) used.add(n);
-    if (!n || n.passed) return { expectation: x, status: "passed" };
+    const n = matched.get(x);
+    if (!n) return { expectation: x, status: "not-run" };
+    if (n.passed) return { expectation: x, status: "passed" };
     const detail = [n.expected !== undefined ? `expected: ${n.expected}` : "", n.actual !== undefined ? `actual:   ${n.actual}` : ""].filter(Boolean).join("\n");
     return { expectation: x, status: "failed", ...(detail ? { detail } : {}) };
   });
@@ -770,6 +798,7 @@ export function nativeOutcomes(expects: readonly Expectation[], native: readonly
 export async function runWithExpectations<R extends { result: EvalResult; snippet?: { origins: readonly Origin[] } }>(
   expects: readonly Expectation[],
   attempt: (blank: readonly Expectation[]) => Promise<R | "cancelled">,
+  cell?: number,
 ): Promise<{ last: R; outcomes: ExpectOutcome[]; runs: number } | "cancelled"> {
   const failed = new Map<Expectation, string>();
   const passed = new Set<Expectation>();
@@ -781,7 +810,7 @@ export async function runWithExpectations<R extends { result: EvalResult; snippe
     const res = r.result;
     // A newer `bynk eval` runs every `expect` and says which failed: no re-runs.
     if (res.kind === "value" && res.expectations && r.snippet) {
-      return { last: r, outcomes: nativeOutcomes(expects, res.expectations, r.snippet.origins), runs: round + 1 };
+      return { last: r, outcomes: nativeOutcomes(expects, res.expectations, r.snippet.origins, cell), runs: round + 1 };
     }
     const failure = res.kind === "error" && res.errorKind === "runtime" ? decodeExpectFailure(res.message) : undefined;
     const e = failure ? matchFailure(failure, expects.filter((x) => !failed.has(x)), after) : undefined;

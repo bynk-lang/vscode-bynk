@@ -216,7 +216,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
       const seconds = Math.max(1, Math.floor(limit - (Date.now() - startedAt) / 1000));
       const evaluated = await evaluate(evalArgs({ root: root.fsPath, unit, snippet: snippet.text, sourcesStdin: hasBuffers, timeoutSeconds: seconds }), root.fsPath, hasBuffers ? JSON.stringify(buffers) : undefined, execution.token, seconds);
       return evaluated === "cancelled" ? evaluated : { result: evaluated, snippet };
-    });
+    }, index);
     if (run === "cancelled") {
       // The user stopped it: not a failure to show as an error.
       execution.end(undefined, Date.now());
@@ -322,7 +322,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
       const done = evaluated as EvalResult;
       const unshowable = observed.value !== undefined && done.kind === "error" && done.errorKind === "runtime" ? noWireShape(done.message) : undefined;
       return { result: unshowable !== undefined ? ({ kind: "value", value: NO_VALUE, type: unshowable, diagnostics: done.diagnostics } as EvalResult) : done, snippet, observed };
-    });
+    }, index);
     if (run === "cancelled") {
       execution.end(undefined, Date.now());
       return;

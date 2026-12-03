@@ -79,6 +79,9 @@ describe("promote: a cell as a case (#210)", () => {
   it("offers a queue verdict a newer `bynk eval` shows as a variant to match, not a record to read", () => {
     const p = plan([code("outbox.message(job)", { kind: "value", value: { variant: "Ack" }, type: "QueueResult" })], 0);
     assert.deepStrictEqual(p.offers.map((o) => o.line), ["expect result is Ack"]);
+    // The call is not bound by the cell: ticking the offer binds it, or `result` would be undefined.
+    assert.strictEqual(renderCase(p, "sent", new Set()), '\tcase "sent" {\n\t\toutbox.message(job)\n\t}');
+    assert.strictEqual(renderCase(p, "sent", all(p)), '\tcase "sent" {\n\t\tlet result = outbox.message(job)\n\t\texpect result is Ack\n\t}');
   });
   it("carries an expression's value as an offer, bound to `result` only when one is ticked", () => {
     const cells = [code("discount(2000, 25)", { kind: "value", value: 1500, type: "Int" })];
