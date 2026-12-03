@@ -15,6 +15,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 
 import { applyDocument, placeHandlers, type RunSink } from "../../src/testing";
+import { failureMessages } from "../../src/testReport";
 import { caseKey, planRun, type JsonCase, type TestRun } from "../../src/testPlan";
 import { FAKE_BYNK, useFakeBynk, type FakeLogEntry } from "./fakeBynk";
 import { truthy, waitFor } from "./util";
@@ -306,6 +307,34 @@ describe("a failed case names the declaration behind it (#2272)", () => {
   it("adds nothing to a case that no declaration refused", () => {
     const seen = messagesOf([{ name: FAILING, outcome: "fail", message: "boom" }]);
     assert.deepStrictEqual(seen.map((s) => s.text), ["boom"]);
+  });
+});
+
+describe("a failed case carries the tested value (#243)", () => {
+  /** The `TestMessage`s `failureMessages` builds for one failing record. */
+  function build(c: Record<string, unknown>) {
+    return failureMessages(vscode.Uri.file(os.tmpdir()), { name: FAILING, outcome: "fail", message: "expect r is Ok(_)", ...c } as JsonCase);
+  }
+
+  it("sets actualOutput to the whole value, and no expectedOutput", () => {
+    const long = `Some("${"x".repeat(2100)}")`;
+    const [first] = build({ actual: long });
+    assert.strictEqual(first.actualOutput, long);
+    assert.strictEqual(first.expectedOutput, undefined);
+    assert.strictEqual(first.message, "expect r is Ok(_)");
+  });
+
+  it("behaves as before when the record has no `actual`", () => {
+    const messages = build({});
+    assert.strictEqual(messages.length, 1);
+    assert.strictEqual(messages[0].actualOutput, undefined);
+    assert.strictEqual(messages[0].expectedOutput, undefined);
+  });
+
+  it("ignores an `actual` of the wrong type", () => {
+    const [first] = build({ actual: { tag: "Err" } });
+    assert.strictEqual(first.actualOutput, undefined);
+    assert.strictEqual(first.message, "expect r is Ok(_)");
   });
 });
 
