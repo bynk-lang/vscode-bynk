@@ -51,7 +51,10 @@ const DESKTOP_BUDGETS = {
   // 1040 KiB (was 1032): the diagram's hooks for #222 and #226 (#268) add ~5.5 KiB of host
   // logic (the versions overlay, the revert action's guards, and the revert preset
   // validation that closes a gap in `bynk.revert`); main was 1031 KiB.
-  "extension.js": 1040 * 1024,
+  // 1056 KiB (was 1040): contract-aware rename (#227, slice 1) adds ~13 KiB of host logic
+  // (the classifier and lock reader from slice 0 now reach the bundle, the modal copy, the
+  // rename middleware); main was 1038 KiB.
+  "extension.js": 1056 * 1024,
   total: 3584 * 1024,
 };
 

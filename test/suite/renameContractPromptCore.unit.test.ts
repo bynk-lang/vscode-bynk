@@ -1,0 +1,127 @@
+// #227 slice 1: the modal copy, the budget and the typeModel read.
+
+import * as assert from "assert";
+import { classifyRename, readRenameLock, scanDeclaration, replacesOffer, type RenameContext } from "../../src/renameContractCore";
+import {
+  ANYWAY_TITLE,
+  CANCEL_TITLE,
+  CLASSIFY_BUDGET_MS,
+  REPLACES_TITLE,
+  afterMessage,
+  boundaryOf,
+  modalSpec,
+  replacesClause,
+  withBudget,
+} from "../../src/renameContractPromptCore";
+
+const LOCK = `version = 2
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+`;
+const SRC = `context shop
+
+agent Cart {
+  key id: String
+  store owner: Cell[String]
+}
+`;
+const lock = readRenameLock(LOCK);
+const ctx = (needle: string): RenameContext =>
+  classifyRename({ syntax: scanDeclaration(SRC, SRC.indexOf(needle)), lock, typeModel: { status: "missing" }, wire: { status: "missing" } });
+
+describe("renameContractPromptCore: the modal (#227)", () => {
+  it("an agent class with replaces: Rename with replaces is first, no explicit Cancel item", () => {
+    const c = ctx("Cart {");
+    const spec = modalSpec(c, replacesOffer(c, "0.884.8"), "Basket");
+    assert.ok(spec);
+    assert.deepStrictEqual(spec.items.map((i) => i.title), [REPLACES_TITLE, ANYWAY_TITLE]);
+    assert.strictEqual(spec.message, 'Rename "Cart" to "Basket"?');
+    assert.match(spec.detail, /bynk\.agent\.class_conflict/);
+    assert.match(spec.detail, /writes "replaces Cart"/);
+  });
+
+  it("a field cannot write replaces yet: Cancel is first and is the close affordance", () => {
+    const c = ctx("owner:");
+    const spec = modalSpec(c, { ok: false, reason: "adding a replaces clause to a field is not available yet." }, "ownerName");
+    assert.ok(spec);
+    assert.deepStrictEqual(spec.items.map((i) => i.title), [CANCEL_TITLE, ANYWAY_TITLE]);
+    assert.strictEqual(spec.items[0].isCloseAffordance, true);
+    assert.strictEqual(spec.items[0].choice, "cancel");
+    assert.match(spec.detail, /not offered: adding a replaces clause/);
+    assert.match(spec.detail, /bynk\.agent\.non_additive_state_change/);
+  });
+
+  it("wire and event positions name their consequence", () => {
+    const wire = modalSpec({ kind: "field", owner: "Address", name: "street", where: ["wire"], hasReplaces: false, lockRecordsField: false, declRange: { start: 0, end: 1 } }, { ok: false, reason: "x" }, "road");
+    assert.match(wire!.detail, /on the wire \(type Address\)/);
+    assert.match(wire!.detail, /Callers:/);
+    const event = modalSpec({ kind: "field", owner: "Sent", name: "orderId", where: ["event", "locked"], hasReplaces: false, lockRecordsField: true, declRange: { start: 0, end: 1 } }, { ok: false, reason: "x" }, "id");
+    assert.match(event!.detail, /locked event Sent/);
+    assert.match(event!.detail, /bynk\.event\.non_additive_schema_change/);
+  });
+
+  it("plain and unknown raise no modal", () => {
+    assert.strictEqual(modalSpec({ kind: "plain" }, { ok: true }, "x"), undefined);
+    assert.strictEqual(modalSpec({ kind: "unknown" }, { ok: true }, "x"), undefined);
+  });
+
+  it("the message after the edit ends with Show Contract Diff and never mentions Undo", () => {
+    for (const m of [afterMessage("replaces", "Cart", "Basket"), afterMessage("anyway", "Cart", "Basket")]) {
+      assert.ok(m && /Show Contract Diff/.test(m) && !/undo/i.test(m));
+    }
+    assert.strictEqual(afterMessage("cancel", "Cart", "Basket"), undefined);
+  });
+
+  it("the clause text", () => assert.strictEqual(replacesClause("Cart"), " replaces Cart"));
+});
+
+describe("renameContractPromptCore: the budget (#227, Q11)", () => {
+  it("is 1.5 s", () => assert.strictEqual(CLASSIFY_BUDGET_MS, 1500));
+  it("returns the value in time", async () => {
+    assert.deepStrictEqual(await withBudget(Promise.resolve(7), 50), { ok: true, value: 7 });
+  });
+  it("a slow answer is a timeout, not an exception", async () => {
+    const slow = new Promise<number>((r) => setTimeout(() => r(1), 200));
+    assert.deepStrictEqual(await withBudget(slow, 20), { ok: false, reason: "timeout" });
+  });
+  it("a rejection is `failed`, not an exception", async () => {
+    assert.deepStrictEqual(await withBudget(Promise.reject(new Error("x")), 50), { ok: false, reason: "failed" });
+  });
+});
+
+describe("renameContractPromptCore: typeModel's answer (#227)", () => {
+  const model = {
+    types: [
+      { unit: "shop", name: "Address", boundary: { wire: true, store: [] } },
+      { unit: "shop", name: "Sent", boundary: { wire: false, locked: "event", store: ["Cart"] } },
+      { unit: "other", name: "Address", boundary: { wire: false, store: [] } },
+    ],
+  };
+  it("finds the owning type by unit and name", () => {
+    assert.deepStrictEqual(boundaryOf(model, "shop", "Address"), { status: "ok", boundary: { wire: true, store: [] } });
+    assert.deepStrictEqual(boundaryOf(model, "shop", "Sent"), { status: "ok", boundary: { wire: false, locked: "event", store: ["Cart"] } });
+    assert.deepStrictEqual(boundaryOf(model, "other", "Address"), { status: "ok", boundary: { wire: false, store: [] } });
+  });
+  for (const [label, m, unit, name] of [
+    ["a type the model does not hold", model, "shop", "Nope"],
+    ["null", null, "shop", "Address"],
+    ["a reply that is not the shape", { types: "x" }, "shop", "Address"],
+    ["a type with no boundary", { types: [{ unit: "shop", name: "Address" }] }, "shop", "Address"],
+  ] as const) {
+    it(`${label} is failed (unknown, so plain)`, () => {
+      assert.deepStrictEqual(boundaryOf(m, unit, name), { status: "failed" });
+    });
+  }
+});

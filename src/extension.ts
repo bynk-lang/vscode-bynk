@@ -41,6 +41,7 @@ import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";
 import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
+import { provideContractAwareRename } from "./renameContract";
 import { registerDeploymentDiagram } from "./deploymentDiagram";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
@@ -325,6 +326,16 @@ async function startServerNow(
       // whose arguments must be real VS Code instances; the server sends them
       // as plain LSP JSON, so re-hydrate them client-side.
       provideCodeLenses,
+      // #227: a rename of a locked agent class, or of a stored, locked or wire
+      // field, is put to the user; everything else is the server's edit as is.
+      provideRenameEdits: (document, position, newName, token, next) =>
+        provideContractAwareRename(
+          { client: () => client, hub: () => viewRefresh, log: (line) => output.appendLine(line) },
+          document,
+          position,
+          newName,
+          () => next(document, position, newName, token),
+        ),
       // #2093: every publish follows a committed analysis round — the moment
       // the model requests (served from that round) can see an edit. The
       // live views re-pull on it while a save/edit has them armed.

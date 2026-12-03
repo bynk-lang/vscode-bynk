@@ -1,0 +1,3 @@
+commons c {
+  fn f() -> Int { 1 }
+}

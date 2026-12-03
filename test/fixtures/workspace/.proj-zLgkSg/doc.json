@@ -1,0 +1,1 @@
+{"passed":1,"failed":0,"suites":[{"name":"shared","kind":"unit","cases":[{"name":"same name","outcome":"pass","tier":"unit","location":{"path":"src/alpha.bynk","line":2,"col":1}}]}]}
