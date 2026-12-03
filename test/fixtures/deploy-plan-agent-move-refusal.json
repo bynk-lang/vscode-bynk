@@ -1,0 +1,24 @@
+{
+  "environment": "default",
+  "refusals": [
+    {
+      "code": "bynk.deploy.agent_move_refused",
+      "message": "context `shop.orders` moved from Worker `acme-core` to `shop-orders` and holds agents (Counter) whose state would be lost",
+      "reason": "not_accepted",
+      "context": "shop.orders",
+      "agents": ["Counter"],
+      "from": "acme-core",
+      "to": "shop-orders",
+      "override": "--move-agent shop.orders"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "bynk.deploy.agent_starts_fresh",
+      "message": "context `shop.orders` starts with fresh agent state",
+      "context": "shop.orders",
+      "from": "acme-core"
+    }
+  ],
+  "order": []
+}
