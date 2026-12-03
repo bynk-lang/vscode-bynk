@@ -39,6 +39,7 @@ import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";
 import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
+import { registerDeploymentDiagram } from "./deploymentDiagram";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
@@ -139,6 +140,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // on edit, follow the cursor where handler-scoped, restore after a reload.
   // #218: the request timing diagram, a plain panel over the trace store.
   registerRequestTiming(context);
+  registerDeploymentDiagram(context);
   const liveViews: Record<string, LivePanel<unknown>> = {
     bynkSequenceDiagram: registerSequenceDiagram(context, viewRefresh) as LivePanel<unknown>,
     bynkDocumentation: registerDocumentationView(context, viewRefresh) as LivePanel<unknown>,
