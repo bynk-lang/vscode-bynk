@@ -1,0 +1,217 @@
+// The pure half of Bynk: Show Deployment Diagram (#265, slice 2 of #219): what a
+// plan run comes to as a page view, the guards on what the page may post, and the
+// payload the host embeds. No `vscode` import and no Node import (the web bundle
+// can carry it, though the web build offers no diagram).
+//
+// Every string in the payload is the compiler's or the project's own (names,
+// `detail`, refusal text). The page reaches the DOM through text nodes only;
+// nothing here builds markup.
+
+import type { DeployPlan, PlanEntry, PlanRunOutcome } from "./deployPlan";
+import { buildDeploymentModel, diagramUnavailableMessage, type DeploymentModel } from "./deploymentCore";
+import type { WorkerGroup } from "./workerGroups";
+
+export type NoticeKind = "planning" | "unavailable" | "refused" | "failed" | "cancelled" | "untrusted";
+
+/** A message the page shows in place of a drawing (or, for `refused`, above the
+ *  refusals it lists). Never a blank panel. */
+export interface DeploymentNotice {
+  kind: NoticeKind;
+  title: string;
+  text: string;
+}
+
+export interface DeploymentPayload {
+  environment: string;
+  /** The model to draw; absent when there is nothing to draw (see `notice`). */
+  model?: DeploymentModel;
+  notice?: DeploymentNotice;
+  /** The plan's refusals, verbatim: a banner above the drawing, or the whole
+   *  view when the run was refused with no plan. */
+  refusals: PlanEntry[];
+  warnings: PlanEntry[];
+  /** What `bynk` printed on stderr beside a plan (a Worker it could not bundle,
+   *  say), trimmed and clipped: the page lists it under Warnings. */
+  stderr?: string;
+}
+
+/** Longest text the page is handed for one entry; the rest is cut, so a hostile
+ *  or runaway plan cannot make the payload unbounded. */
+export const MAX_TEXT = 4000;
+/** Most refusals or warnings carried; `more` says how many were dropped. */
+export const MAX_ENTRIES = 50;
+
+export const clip = (s: string, max = MAX_TEXT): string => (s.length <= max ? s : `${s.slice(0, max - 1)}…`);
+
+function boundedEntries(list: readonly PlanEntry[]): PlanEntry[] {
+  return list.slice(0, MAX_ENTRIES).map((e) => ({
+    code: clip(e.code, 200),
+    message: clip(e.message),
+    ...(e.override !== undefined ? { override: clip(e.override, 200) } : {}),
+  }));
+}
+
+const entriesOf = (list: readonly PlanEntry[] | undefined): PlanEntry[] => boundedEntries(list ?? []);
+
+export function untrustedPayload(environment: string): DeploymentPayload {
+  return {
+    environment,
+    refusals: [],
+    warnings: [],
+    notice: {
+      kind: "untrusted",
+      title: "Trust this workspace first",
+      text: "Show Deployment Diagram compiles and bundles your project, so it runs only in a trusted workspace. Nothing was run.",
+    },
+  };
+}
+
+export function planningPayload(environment: string): DeploymentPayload {
+  return {
+    environment,
+    refusals: [],
+    warnings: [],
+    notice: {
+      kind: "planning",
+      title: "Planning…",
+      text: "bynk builds the project and, where Wrangler is installed, bundles each Worker to measure it. This can take a while.",
+    },
+  };
+}
+
+export function cancelledPayload(environment: string): DeploymentPayload {
+  return {
+    environment,
+    refusals: [],
+    warnings: [],
+    notice: { kind: "cancelled", title: "The plan was cancelled", text: "Nothing was drawn. Refresh to plan again." },
+  };
+}
+
+/** The run did not finish: `bynk` could not be started, or the run threw. */
+export function failedPayload(environment: string, text: string, missing = false): DeploymentPayload {
+  return {
+    environment,
+    refusals: [],
+    warnings: [],
+    notice: {
+      kind: "failed",
+      title: missing ? "bynk could not be run" : "The plan could not be made",
+      // A missing bynk's own message already says how to install or point at one.
+      text: clip(text),
+    },
+  };
+}
+
+/** What a plan run comes to, as the page's view. `found` is the `bynk` version
+ *  when the caller knows it (it is not asked for: no spawn only for that). */
+export function payloadForOutcome(
+  outcome: PlanRunOutcome,
+  environment: string,
+  groups: readonly WorkerGroup[] = [],
+  found?: string,
+  /** The run's stderr, shown beside a drawn plan. */
+  stderr?: string,
+): DeploymentPayload {
+  switch (outcome.kind) {
+    case "cancelled":
+      return cancelledPayload(environment);
+    case "failed": {
+      const refusals = entriesOf(outcome.refusals);
+      if (refusals.length > 0) {
+        return {
+          environment,
+          refusals,
+          warnings: entriesOf(outcome.warnings),
+          notice: {
+            kind: "refused",
+            title: "bynk refused this deploy plan",
+            text: "There is no plan to draw. Each refusal is the compiler's own text.",
+          },
+        };
+      }
+      return failedPayload(environment, outcome.detail.trim() || "bynk printed nothing. Check the bynk toolchain with Bynk: Doctor.");
+    }
+    case "plan":
+    case "plan-refused": {
+      const plan: DeployPlan = outcome.plan;
+      const notes = clip((stderr ?? (outcome.kind === "plan" ? outcome.warnings : "")).trim());
+      const withNotes = notes ? { stderr: notes } : {};
+      const model = buildDeploymentModel(plan, groups);
+      const unavailable = diagramUnavailableMessage(model.capabilities, found);
+      if (unavailable) {
+        // An older bynk: nothing partial is drawn, and a refusal it carried is still shown.
+        return {
+          environment: model.environment || environment,
+          refusals: entriesOf(model.refusals),
+          warnings: entriesOf(model.warnings),
+          ...withNotes,
+          notice: { kind: "unavailable", title: "This bynk is too old to draw the deployment", text: unavailable },
+        };
+      }
+      return {
+        environment: model.environment || environment,
+        model,
+        refusals: entriesOf(model.refusals),
+        warnings: entriesOf(model.warnings),
+        ...withNotes,
+        ...(outcome.kind === "plan-refused"
+          ? {
+              notice: {
+                kind: "refused" as const,
+                title: "bynk refused this deploy plan",
+                text: "The plan is drawn as the compiler printed it, but a deploy would be refused.",
+              },
+            }
+          : {}),
+      };
+    }
+  }
+}
+
+// ---- Messages from the page: default deny -----------------------------------
+
+/** What the host does for a message from the page. */
+export type PageAction = { kind: "refresh" } | { kind: "pageError"; text: string };
+
+/** The one place that says what the page may ask for in this slice: `refresh`
+ *  (which carries no payload; any field it comes with is ignored) and
+ *  `pageError` (logged, truncated, never acted on). Anything else, including
+ *  the messages later slices add (`selectEnvironment`, `reveal`, `copyText`,
+ *  `saveFile`, `highlight`, `action`), is dropped. */
+export function pageAction(message: unknown): PageAction | undefined {
+  if (typeof message !== "object" || message === null || Array.isArray(message)) return undefined;
+  const m = message as { type?: unknown; message?: unknown };
+  if (m.type === "refresh") return { kind: "refresh" };
+  if (m.type === "error" && typeof m.message === "string") {
+    return { kind: "pageError", text: pageErrorLine(m.message) };
+  }
+  return undefined;
+}
+
+/** A page's error text as one short line for the output channel. */
+export function pageErrorLine(text: string): string {
+  const oneLine = text.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  return oneLine.length <= 300 ? oneLine : `${oneLine.slice(0, 299)}…`;
+}
+
+/** Decides whether a `refresh` may start a plan now, so one never starts while
+ *  another runs and an untrusted workspace never starts one. */
+export class RefreshGate {
+  private running = false;
+  /** Start `fn` when allowed; `"busy"` or `"untrusted"` says why not. */
+  async run(trusted: () => boolean, fn: () => Promise<void>): Promise<"ran" | "busy" | "untrusted"> {
+    if (!trusted()) return "untrusted";
+    if (this.running) return "busy";
+    this.running = true;
+    try {
+      await fn();
+    } finally {
+      this.running = false;
+    }
+    return "ran";
+  }
+  get busy(): boolean {
+    return this.running;
+  }
+}

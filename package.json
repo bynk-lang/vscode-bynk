@@ -597,6 +597,12 @@
         "icon": "$(graph-line)"
       },
       {
+        "command": "bynk.showDeploymentDiagram",
+        "title": "Show Deployment Diagram",
+        "category": "Bynk",
+        "icon": "$(server-environment)"
+      },
+      {
         "command": "bynk.showDocumentation",
         "title": "Show Documentation",
         "category": "Bynk",
@@ -1142,6 +1148,10 @@
         },
         {
           "command": "bynk.showRequestTiming",
+          "when": "!isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.showDeploymentDiagram",
           "when": "!isWeb && !virtualWorkspace"
         },
         {

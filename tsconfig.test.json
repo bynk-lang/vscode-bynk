@@ -33,6 +33,7 @@
     "src/logChannelWindow.ts",
     "src/deployPlan.ts",
     "src/deploymentCore.ts",
+    "src/deploymentDiagramCore.ts",
     "src/deployReadinessCore.ts",
     "src/dependenciesCore.ts",
     "src/migrationsCore.ts",
@@ -70,7 +71,8 @@
     "src/webview/sendRequest.ts",
     "src/webview/live.ts",
     "src/webview/main.ts",
-    "src/webview/timing.ts"
+    "src/webview/timing.ts",
+    "src/webview/deployment.ts"
   ],
   // A fixture project's adapter binding module is data for the web suite, not
   // test code (it imports the emitted runtime, which isn't here).

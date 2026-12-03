@@ -342,7 +342,7 @@ function openBynkTerminal(name: string, root: vscode.Uri, args: string[]): void 
 
 /** Environments recorded in `bynk.deploy.lock` (`default` always first), then
  *  "New environment…". `undefined` when cancelled. */
-async function pickEnvironment(
+export async function pickEnvironment(
   root: vscode.Uri,
   opts: { placeHolder?: string; recordedOnly?: boolean } = {},
 ): Promise<string | undefined> {

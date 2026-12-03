@@ -170,6 +170,26 @@ body.vscode-high-contrast .bynk-diagram .bynk-head-box,
 body.vscode-high-contrast .bynk-diagram .bynk-note-box,
 body.vscode-high-contrast .bynk-diagram .bynk-frag-box { stroke: var(--vscode-contrastBorder); }
 
+
+/* #265: the deployment diagram. A new Worker has a dashed border and a "+" in
+   its text, so the action is never colour alone. */
+.bynk-diagram .bynk-dnode-box { fill: var(--vscode-editor-background); stroke: var(--vscode-editor-foreground); stroke-width: 1.5; }
+.bynk-diagram .bynk-dnode--new > .bynk-dnode-box { stroke-dasharray: 6 3; }
+.bynk-diagram .bynk-dcontext-box { fill: var(--vscode-editor-inactiveSelectionBackground); stroke: var(--vscode-panel-border, var(--vscode-editor-foreground)); }
+.bynk-diagram .bynk-dchip-box { fill: var(--vscode-textCodeBlock-background, var(--vscode-editor-background)); stroke: var(--vscode-panel-border, var(--vscode-editor-foreground)); }
+.bynk-diagram .bynk-dtrigger-box { fill: none; stroke: var(--vscode-charts-purple, var(--vscode-editor-foreground)); }
+.bynk-diagram .bynk-dchip--secret > .bynk-dchip-box { stroke-dasharray: 3 2; }
+.bynk-diagram .bynk-dchip--other > .bynk-dchip-box { stroke-dasharray: 1 2; }
+.bynk-diagram .bynk-dcontext-text,
+.bynk-diagram .bynk-dchip-text { font-size: 11px; }
+.bynk-diagram .bynk-dsection { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; fill: var(--vscode-descriptionForeground); }
+.bynk-diagram .bynk-dnote { font-size: 11px; font-style: italic; fill: var(--vscode-editorWarning-foreground, var(--vscode-descriptionForeground)); }
+.bynk-diagram .bynk-dbadge-dot { fill: var(--vscode-badge-background); }
+.bynk-diagram .bynk-dbadge-text { font-size: 11px; font-weight: 600; fill: var(--vscode-badge-foreground); }
+.bynk-diagram .bynk-dedge-line { fill: none; stroke: var(--vscode-editor-foreground); stroke-width: 1.2; }
+.bynk-diagram .bynk-dedge--queue .bynk-dedge-line { stroke-dasharray: 6 4; }
+.bynk-diagram .bynk-dedge-label-bg { fill: var(--vscode-editor-background); }
+
 `;
 
 /** The drawing's interactive rules: pointer, hover, focus and the cursor's

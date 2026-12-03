@@ -313,6 +313,13 @@ if (args[0] === "--version") {
     process.stderr.write(fs.readFileSync(require("path").join(__dirname, "..", "deploy-plan-agent-move.stderr.txt"), "utf8"));
     process.exit(1);
   }
+  if (args.includes("--dry-run") && args.includes("json") && process.env.BYNK_FAKE_DEPLOY_PLAN) {
+    // `BYNK_FAKE_DEPLOY_PLAN=<file in test/fixtures>`: print that document (a v0.884.8
+    // plan, a refusal document, …) and exit `BYNK_FAKE_DEPLOY_EXIT` (default 0), as a
+    // refused dry run does (non-zero with the document on stdout).
+    process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", process.env.BYNK_FAKE_DEPLOY_PLAN), "utf8"));
+    process.exit(Number(process.env.BYNK_FAKE_DEPLOY_EXIT || 0));
+  }
   if (args.includes("--dry-run") && args.includes("json")) {
     // The pinned plan the extension's unit tests read, as the dry run prints it.
     process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", "deploy-plan.json"), "utf8"));
