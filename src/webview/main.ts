@@ -26,10 +26,11 @@ import { elementAt, renderSequence, type SequenceRender } from "../diagram/seque
 import { ensureDiagramStyles } from "../diagram/style";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
-import { type LiveView, startLiveView, type VsCodeApi } from "./live";
+import { type LiveView, loadPageState, savePageState, startLiveView, type VsCodeApi } from "./live";
 import { sequenceCoverage, tallyText } from "../modelCoverageCore";
 import { applyCoverageMarks, coverageBar } from "./coverageMarks";
 import { toMermaid } from "./mermaid-gen";
+import { hasShortLabels } from "../sequenceLabelCore";
 import { compareTraces, formatMs, type Mark, overlayTrace, type StepView, type TraceView } from "../requestTraceCore";
 import type { Position, Range, RevealMessage, SequencePayload } from "./types";
 
@@ -75,6 +76,18 @@ let showCoverage = true;
 /** The toggle and legend above the diagram; rebuilt on each render. */
 const covBar = document.createElement("div");
 
+const FULL_LABELS_TIP =
+  "Label each message with its source text, not the short form (parameter names for long arguments). Also what Copy as Mermaid writes.";
+
+/** #208: whether messages show their source text, not the short labels. Kept
+ *  in the webview's state, so it survives a reload and a live update. */
+let fullLabels = loadFullLabels();
+
+function loadFullLabels(): boolean {
+  const page = loadPageState(vscodeApi) as { fullLabels?: unknown } | null | undefined;
+  return page?.fullLabels === true;
+}
+
 const viewport = new DiagramViewport(document);
 const actionsBar = buildActions();
 const traceBar = document.createElement("div");
@@ -98,16 +111,47 @@ function buildActions(): HTMLElement {
   return buildToolbar({
     viewport,
     post,
-    mermaid: () => (payload ? toMermaid(payload.model).text : null),
+    mermaid: () => (payload ? toMermaid(payload.model, { fullLabels }).text : null),
     drawing: () => (current ? { drawing: current.drawing, name: fileName() } : null),
     fontFamily,
     // Model-diagrams slice 5: up a level, to the handler's context.
     extra: [
+      fullLabelsButton(),
       toolbarButton("Components", "Show the component view of this handler's context", "bynk-open-component", () => {
         if (payload) post({ type: "openComponent", uri: payload.uri });
       }),
     ],
   });
+}
+
+/** #208: the toggle between the short labels (parameter names for complex
+ *  arguments) and each message's source text. It also decides what Copy as
+ *  Mermaid writes. */
+function fullLabelsButton(): HTMLButtonElement {
+  const button = toolbarButton(
+    "Show full labels",
+    FULL_LABELS_TIP,
+    "bynk-full-labels",
+    () => {
+      fullLabels = !fullLabels;
+      button.setAttribute("aria-pressed", String(fullLabels));
+      savePageState(vscodeApi, { fullLabels });
+      live?.rerender();
+    },
+  );
+  button.setAttribute("aria-pressed", String(fullLabels));
+  return button;
+}
+
+/** Disabled, not hidden, when nothing has a short form (a server older than
+ *  bynk-lsp v0.884.8, or a handler with no long arguments), so the toolbar
+ *  does not move. */
+function updateFullLabelsButton(p: SequencePayload): void {
+  const button = document.getElementById("bynk-full-labels") as HTMLButtonElement | null;
+  if (!button) return;
+  const enabled = hasShortLabels(p.model.messages);
+  button.disabled = !enabled;
+  button.title = enabled ? FULL_LABELS_TIP : "Every label is already its source text here. Short labels need bynk-lsp v0.884.8 or later.";
 }
 
 /** The diagram's file name: the handler's entry lifeline. */
@@ -400,7 +444,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
   const font = fontFamily();
   let result: SequenceRender;
   try {
-    result = renderSequence(next.model, { measure: measurerFor(font), fontFamily: font, overrides });
+    result = renderSequence(next.model, { measure: measurerFor(font), fontFamily: font, overrides, fullLabels });
   } catch (err) {
     current = undefined;
     root.textContent = `Failed to render diagram: ${String(err)}`;
@@ -450,6 +494,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
   }
   initTabOrder(viewport.element);
   restoreFocus(viewport.element, keep);
+  updateFullLabelsButton(next);
   renderTraceBar();
   applyOverlay();
   renderTraceDetails();
