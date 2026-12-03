@@ -54,7 +54,7 @@ export function emptyLock(state: Exclude<LockState, "ok">): RenameLock {
 
 /** Quoted or bare TOML key segments in a table header, split on the dots that
  *  are outside quotes. A quoted key such as `"shop.Cart"` stays whole. */
-function splitHeader(header: string): string[] | undefined {
+export function splitHeader(header: string): string[] | undefined {
   const out: string[] = [];
   let i = 0;
   while (i < header.length) {
