@@ -26,8 +26,11 @@ export interface OffsetRange {
 // --- Evidence: the lock (signal L) ------------------------------------------
 
 /** What `bynk.schema.lock` records for one agent class or event. `fields` holds
- *  the field names its array tables list; it is empty when the entry lists none
- *  (then the entry's presence is the only evidence we have). */
+ *  the field names the lock records *now*: an event's `fields`, and an agent's
+ *  store fields in the shape whose `version` equals the entry's own `version`
+ *  (the current shape; older shapes are history and list names that may since
+ *  have been renamed away). It is empty when the entry lists none, and then the
+ *  entry's presence is the only evidence: the field is NOT counted as recorded. */
 export interface LockEntry {
   fields: string[];
 }
@@ -77,17 +80,45 @@ function splitHeader(header: string): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+/** One agent's shapes while the lock is read: `version` is the entry's, each
+ *  shape has its own. */
+interface AgentRead {
+  version?: number;
+  shapes: { version?: number; fields: string[] }[];
+}
+
+type Mode =
+  | { m: "top" }
+  | { m: "none" }
+  | { m: "event"; key: string }
+  | { m: "agent"; key: string }
+  | { m: "shape"; key: string }
+  | { m: "agentField"; key: string };
+
 /** Parse the `agents.*` and `events.*` entries of `bynk.schema.lock`, read-only.
- *  A deliberately small TOML reader: tables `[agents."<unit>.<Class>"]` and
- *  `[events."<unit>.<Event>"]`, and any array table under one of them
- *  (`[[events."…".fields]]`) whose `name = "…"` line names a field. Everything
- *  else in the lock is skipped. Text that has no `version` line or an unclosed
- *  table header is `unreadable`, so a half-written lock never reads as "empty
- *  and therefore plain" by accident of parsing, and never as "locked". */
+ *
+ *  The shape is the compiler's own, from the lock's serialiser at v0.884.8
+ *  (`bynk-project/src/schema_registry.rs`, `SchemaRegistry`, `serialize` at
+ *  line 511, `toml::to_string_pretty`): a top-level integer `version`
+ *  (`parse` rejects a document without one as corrupt), then
+ *  - `[events."<unit>.<Event>"]` (`EventEntry`: `schema`) with
+ *    `[[events."…".fields]]` (`FieldShape`: `name`, `type`, `default`);
+ *  - `[agents."<unit>.<Class>"]` (`AgentEntry`: `version`, `floor`,
+ *    `renamed_from`) with `[[agents."…".shapes]]` (`AgentShape`: `version`,
+ *    `additive`) and `[[agents."…".shapes.fields]]` (`StoreShape`: `name`,
+ *    `kind`, `type`, `refinement`).
+ *  A `name` is read only under those two array tables. `….paths` tables
+ *  (`PathShape`) and every other table (`orders`, `analytics`, `renamed_from`)
+ *  are skipped. An agent's recorded fields are those of the shape whose
+ *  `version` is the entry's current `version`.
+ *
+ *  Text with no top-level integer `version`, or an unclosed table header, is
+ *  `unreadable`, so a half-written lock never reads as "locked". */
 export function readRenameLock(text: string | undefined): RenameLock {
   if (text === undefined) return emptyLock("absent");
   const lock: RenameLock = { state: "ok", agents: new Map(), events: new Map() };
-  let current: LockEntry | undefined;
+  const agentReads = new Map<string, AgentRead>();
+  let mode: Mode = { m: "top" };
   let sawVersion = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -101,22 +132,53 @@ export function readRenameLock(text: string | undefined): RenameLock {
       if (closeAt < open) return emptyLock("unreadable");
       const segs = splitHeader(line.slice(open, closeAt));
       if (!segs) return emptyLock("unreadable");
-      current = undefined;
-      const table = segs[0];
-      if ((table === "agents" || table === "events") && segs.length >= 2) {
-        const map = table === "agents" ? lock.agents : lock.events;
-        // Only the entry's own table creates it; a stray sub-table must not
-        // invent a locked symbol.
-        if (segs.length === 2 && !array && !map.has(segs[1])) map.set(segs[1], { fields: [] });
-        current = map.get(segs[1]);
+      mode = { m: "none" };
+      const [table, key, sub, subsub] = [segs[0], segs[1], segs[2], segs[3]];
+      if (table === "events" && key !== undefined) {
+        if (segs.length === 2 && !array) {
+          if (!lock.events.has(key)) lock.events.set(key, { fields: [] });
+          mode = { m: "event", key };
+        } else if (segs.length === 3 && array && sub === "fields" && lock.events.has(key)) {
+          mode = { m: "event", key };
+        }
+      } else if (table === "agents" && key !== undefined) {
+        if (segs.length === 2 && !array) {
+          if (!lock.agents.has(key)) lock.agents.set(key, { fields: [] });
+          if (!agentReads.has(key)) agentReads.set(key, { shapes: [] });
+          mode = { m: "agent", key };
+        } else if (agentReads.has(key) && array && segs.length === 3 && sub === "shapes") {
+          agentReads.get(key)!.shapes.push({ fields: [] });
+          mode = { m: "shape", key };
+        } else if (agentReads.has(key) && array && segs.length === 4 && sub === "shapes" && subsub === "fields") {
+          if (agentReads.get(key)!.shapes.length > 0) mode = { m: "agentField", key };
+        }
       }
       continue;
     }
-    if (!sawVersion && /^version\s*=/.test(line)) sawVersion = true;
-    const m = /^name\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(line);
-    if (m && current) current.fields.push(m[1]);
+    if (mode.m === "top") {
+      if (/^version\s*=\s*\d+\s*(?:#.*)?$/.test(line)) sawVersion = true;
+      continue;
+    }
+    const ver = /^version\s*=\s*(\d+)\s*(?:#.*)?$/.exec(line);
+    if (ver && mode.m === "agent") agentReads.get(mode.key)!.version = Number(ver[1]);
+    else if (ver && mode.m === "shape") {
+      const shapes = agentReads.get(mode.key)!.shapes;
+      shapes[shapes.length - 1].version = Number(ver[1]);
+    }
+    const nm = /^name\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(line);
+    if (!nm) continue;
+    if (mode.m === "event") lock.events.get(mode.key)!.fields.push(nm[1]);
+    else if (mode.m === "agentField") {
+      const shapes = agentReads.get(mode.key)!.shapes;
+      shapes[shapes.length - 1].fields.push(nm[1]);
+    }
   }
-  return sawVersion ? lock : emptyLock("unreadable");
+  if (!sawVersion) return emptyLock("unreadable");
+  for (const [key, read] of agentReads) {
+    const current = read.version === undefined ? undefined : read.shapes.find((sh) => sh.version === read.version);
+    lock.agents.get(key)!.fields = current ? current.fields : [];
+  }
+  return lock;
 }
 
 // --- Evidence: the declaration (signal S) -----------------------------------
@@ -267,8 +329,8 @@ export type RenameContext =
        *  falls back to Rename anyway). */
       hasReplaces: boolean;
       /** Whether the lock records this field by name, which `replaces` needs
-       *  (`bynk.field.replaces_unknown`). `true` where the lock lists no field
-       *  names for the entry and the entry alone is the evidence. */
+       *  (`bynk.field.replaces_unknown`). `false` unless the lock lists the field
+       *  by name: an entry with no listed fields does not record it. */
       lockRecordsField: boolean;
       declRange: OffsetRange;
     }
@@ -309,7 +371,7 @@ export function classifyRename(input: ClassifyInput): RenameContext {
         name: syntax.name,
         where: [store ? "store" : "event", "locked"],
         hasReplaces: syntax.hasReplaces,
-        lockRecordsField: entry.fields.length === 0 || entry.fields.includes(syntax.name),
+        lockRecordsField: entry.fields.includes(syntax.name),
         declRange: syntax.range,
       };
     }
@@ -336,21 +398,15 @@ export function classifyRename(input: ClassifyInput): RenameContext {
         name: syntax.name,
         where,
         hasReplaces: syntax.hasReplaces,
-        // A record field's `replaces` is checked against the lock record of the
-        // event or agent that carries it, which only the lock can confirm.
-        lockRecordsField: recordFieldInLock(lock, syntax.name),
+        // Warn-only for now: `replaces` is checked against the lock entry of the
+        // event or agent that carries this record, and tying a record to that
+        // entry (through `typeModel.boundary`) is slice 2's work. A field of the
+        // same name elsewhere in the lock says nothing about this record.
+        lockRecordsField: false,
         declRange: syntax.range,
       };
     }
   }
-}
-
-function recordFieldInLock(lock: RenameLock, name: string): boolean {
-  if (lock.state !== "ok") return false;
-  for (const m of [lock.events, lock.agents]) {
-    for (const e of m.values()) if (e.fields.includes(name)) return true;
-  }
-  return false;
 }
 
 /** Whether classifying this declaration could need a `typeModel` (or

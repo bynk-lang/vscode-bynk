@@ -26,18 +26,14 @@ import {
   type WireAnswer,
 } from "../../src/renameContractCore";
 
+// Copied from the compiler's own fixtures (bynk-lang/bynk at tag v0.884.8, f49a27d):
+// the agent half from `bynk-tests/tests/fixtures/explain/bynk.field.replaces_unknown/good/bynk.schema.lock`
+// (class `shop.Cart`, one store field `owner`, one shape at version 1), and the
+// event half from `bynk-tests/tests/fixtures/positive/2613_recursive_types_at_boundary/src/bynk.schema.lock`
+// (`[events."…"]` with `[[events."…".fields]]`), with the event renamed to
+// `shop.ShipmentSent` and its field to `orderId`. The writer is
+// `bynk-project/src/schema_registry.rs` (`SchemaRegistry`, `serialize`).
 const LOCK = `version = 2
-
-[agents]
-
-[agents."shop.Cart"]
-schema = 1
-
-[[agents."shop.Cart".fields]]
-name = "owner"
-type = "String"
-
-[events]
 
 [events."shop.ShipmentSent"]
 schema = 1
@@ -46,6 +42,66 @@ schema = 1
 name = "orderId"
 type = "String"
 default = false
+
+[agents."shop.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "owner"
+type = "String"
+`;
+
+// An agent that has been renamed-through: two shapes, the first (history) holds
+// `customer`, the current one (version 2) holds `owner` with a `renamed_from`
+// and an unrelated `name` in a table the reader must skip. The shape follows the
+// compiler's `AgentEntry`/`AgentShape`/`StoreShape` (schema_registry.rs:316-366).
+const HISTORY_LOCK = `version = 2
+
+[agents."shop.Cart"]
+version = 2
+floor = 1
+renamed_from = ["Cart0"]
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "customer"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.Cart".shapes]]
+version = 2
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+renamed_from = ["customer"]
+
+[orders."shop.Thing"]
+kind = "record"
+
+[[orders."shop.Thing".members]]
+name = "ordered"
+
+[agents."shop.Cart".other]
+name = "stray"
 `;
 
 const SRC = `context shop
@@ -118,6 +174,20 @@ describe("renameContractCore: lock reader (#227)", () => {
       assert.strictEqual(l.agents.size + l.events.size, 0, "nothing is locked from a lock we cannot read");
     });
   }
+
+  it("an agent's recorded fields are its current shape's, not history, paths or other tables", () => {
+    const l = readRenameLock(HISTORY_LOCK);
+    assert.deepStrictEqual(l.agents.get("shop.Cart")?.fields, ["owner"]);
+  });
+
+  it("a lock whose version line is not an integer is unreadable", () => {
+    assert.strictEqual(readRenameLock(`version = "2"\n[events."a.E"]\n`).state, "unreadable");
+  });
+
+  it("an agent with no shape at its current version records no field", () => {
+    const l = readRenameLock(`version = 2\n[agents."a.A"]\nversion = 3\n[[agents."a.A".shapes]]\nversion = 1\n[[agents."a.A".shapes.fields]]\nname = "x"\n`);
+    assert.deepStrictEqual(l.agents.get("a.A")?.fields, []);
+  });
 
   it("a stray sub-table does not invent a locked symbol", () => {
     const l = readRenameLock(`version = 2\n[[agents."shop.Ghost".fields]]\nname = "x"\n`);
@@ -239,6 +309,21 @@ describe("renameContractCore: decision table (#227, design 4.2)", () => {
   it("a non-candidate pays nothing", () => {
     assert.strictEqual(isCandidate(other), false);
     for (const s of [agent, store, event, record]) assert.strictEqual(isCandidate(s), true);
+  });
+
+  it("an entry that lists no field names records no field (fail closed)", () => {
+    const empty = readRenameLock(`version = 2\n[agents."shop.Cart"]\nversion = 1\nfloor = 1\n`);
+    const c = classifyRename({ syntax: store, lock: empty, typeModel: noTm, wire: noWire });
+    assert.ok(c.kind === "field" && !c.lockRecordsField, "still a contract field (the modal warns)");
+    assert.ok(!replacesOffer(c, "0.884.8").ok);
+  });
+
+  it("a record field never offers replaces, even if a same-named field is locked elsewhere", () => {
+    const sameName = readRenameLock(LOCK.replace('name = "orderId"', 'name = "street"'));
+    const c = classifyRename({ syntax: record, lock: sameName, typeModel: tmWire, wire: noWire });
+    assert.ok(c.kind === "field" && c.lockRecordsField === false);
+    const offer = replacesOffer(c, "0.884.8");
+    assert.ok(!offer.ok);
   });
 
   it("a locked field records whether the lock names it", () => {
