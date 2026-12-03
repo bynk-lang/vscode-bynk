@@ -67,6 +67,9 @@ export interface StructNode {
   current?: boolean;
   /** How it differs from the other revision, on a model diff's drawing. */
   diff?: DiffMark;
+  /** #217: how much of its source the last coverage run executed, on the
+   *  architecture map. Drawn as a class and a word on its accessible name. */
+  coverage?: "covered" | "partial" | "uncovered";
   /** More to say in its tooltip, under its description. */
   note?: string;
 }

@@ -17,6 +17,7 @@
 // `consumes` edges and the platform wiring (from `capabilities`), without
 // actors or events.
 
+import type { ArchCoverageView } from "../../architectureCoverageCore";
 import type { ArchLoc, ArchMember, ArchModel, ArchNode } from "../../webview/architectureTypes";
 import { type ArchMarks, edgeKey, MARK_SIGN, memberKey } from "../../webview/diffMarks";
 import type { StructDiagram, StructEdge, StructEdgeKind, StructNode } from "./ir";
@@ -33,6 +34,14 @@ export interface ArchitectureOptions {
   /** Whether elements open their source. `false` between two revisions of a
    *  model diff, where nothing is in the working tree. */
   linked?: boolean;
+  /** #217: the last coverage run projected onto the units' members
+   *  (`projectArchitectureCoverage`). A marked service or agent is drawn with
+   *  its mark and its count; a collapsed unit carries a summary. Absent when
+   *  there is no run, or the reader hid it. */
+  coverage?: ArchCoverageView;
+  /** The tooltip line under a covered element: what the mark means (line-level
+   *  and whole-run, ADR 0514) and the stale warning. */
+  coverageNote?: string;
 }
 
 export const ids = {
@@ -84,33 +93,50 @@ function leaf(id: string, kind: StructNode["kind"], name: string, stereotype: st
   return { ref: { id, loc }, kind, name, stereotype, detail, children: [], expandable: false, expanded: false, cycle: false };
 }
 
-function unitNode(n: ArchNode, expanded: boolean): StructNode {
+function unitNode(n: ArchNode, expanded: boolean, cov?: ArchCoverageView, covNote?: string): StructNode {
   const kind = n.kind === "Adapter" ? "adapter" : "context";
+  const covered = (node: StructNode): StructNode => {
+    const mark = cov?.marks[node.ref.id];
+    if (!cov || !mark) return node;
+    node.coverage = mark;
+    if (covNote) node.note = covNote;
+    return node;
+  };
   const children: StructNode[] = expanded
     ? [
         ...n.services.map((s) =>
-          leaf(
-            ids.service(n.name, s.name),
-            "service",
-            s.name,
-            s.protocol && s.protocol !== "call" ? `${s.protocol} service` : "service",
-            s.loc,
-            plural(s.handlerCount, "handler"),
+          covered(
+            leaf(
+              ids.service(n.name, s.name),
+              "service",
+              s.name,
+              s.protocol && s.protocol !== "call" ? `${s.protocol} service` : "service",
+              s.loc,
+              cov?.details[ids.service(n.name, s.name)] ?? plural(s.handlerCount, "handler"),
+            ),
           ),
         ),
-        ...n.agents.map((a) => leaf(ids.agent(n.name, a.name), "agent", a.name, "agent", a.loc, plural(a.handlerCount, "handler"))),
+        ...n.agents.map((a) =>
+          covered(
+            leaf(ids.agent(n.name, a.name), "agent", a.name, "agent", a.loc, cov?.details[ids.agent(n.name, a.name)] ?? plural(a.handlerCount, "handler")),
+          ),
+        ),
         ...n.capabilities
           .filter((c) => c.local)
           .map((c) => leaf(ids.capability(n.name, c.name), "capability", c.name, "capability", c.loc)),
         ...n.providers.map((p) => leaf(ids.provider(n.name, p.capability), "provider", `${p.capability} = ${p.providerName}`, "provider", p.loc)),
       ]
     : [];
-  return {
+  // A collapsed unit says how much of what it holds ran; an open one shows its
+  // members' marks instead, and carries none of its own.
+  const unitSummary = !expanded ? cov?.unitSummaries[n.name] : undefined;
+  const unitDetail = unitSummary ? [summary(n), unitSummary].filter(Boolean).join(" · ") : summary(n);
+  const node: StructNode = {
     ref: { id: ids.unit(n.name), loc: n.loc },
     kind,
     name: n.name,
     stereotype: kind,
-    detail: expanded ? null : summary(n),
+    detail: expanded ? null : unitDetail,
     children,
     expandable: memberCount(n) > 0,
     expanded: expanded && memberCount(n) > 0,
@@ -118,6 +144,7 @@ function unitNode(n: ArchNode, expanded: boolean): StructNode {
     // Model-diagrams slice 5: a unit's ↗ opens its component view.
     opens: true,
   };
+  return expanded && memberCount(n) > 0 ? node : covered(node);
 }
 
 /** The node a member's edges attach to: the member when its unit is open,
@@ -234,7 +261,7 @@ export function toArchitectureDiagram(model: ArchModel, opts: ArchitectureOption
   const units = new Set(model.nodes.map((n) => n.name));
   const cycles = consumesCycles(model);
   const inside: StructNode[] = model.nodes.map((n) => {
-    const node = unitNode(n, opts.expanded.has(n.name));
+    const node = unitNode(n, opts.expanded.has(n.name), opts.coverage, opts.coverageNote);
     node.cycle = cycles.units.has(n.name);
     return node;
   });

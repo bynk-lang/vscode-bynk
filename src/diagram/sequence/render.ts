@@ -138,9 +138,9 @@ export function calleesOf(diagram: SequenceDiagram): Map<string, { uri: string; 
  *  over the default folds. */
 export function renderSequence(
   model: SequenceModel,
-  opts: { measure: TextMeasurer; fontFamily: string; overrides?: ReadonlyMap<string, boolean> },
+  opts: { measure: TextMeasurer; fontFamily: string; overrides?: ReadonlyMap<string, boolean>; fullLabels?: boolean },
 ): SequenceRender {
-  const diagram = toSequenceDiagram(model);
+  const diagram = toSequenceDiagram(model, { fullLabels: opts.fullLabels === true });
   const folded = foldedSet(diagram, opts.overrides ?? new Map());
   const scene = layoutSequence(diagram, opts.measure, { folded });
   const entry = diagram.lifelines.find((l) => l.kind === "entry");

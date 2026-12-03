@@ -5,6 +5,7 @@
 // stands for something in the model carries `data-bynk-ref`; those with a
 // source are focusable buttons (the shared interaction layer, `../interact.ts`).
 
+import { MARK_WORD as MODEL_MARK_WORD } from "../../modelCoverageCore";
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
 import type { StructEdge, StructItem, StructNode, StructRef } from "./ir";
@@ -23,6 +24,8 @@ const EDGE_WORD: Record<StructEdge["kind"], string> = {
 };
 
 const MARK_WORD = { added: "added", changed: "changed", removed: "removed" } as const;
+
+const COVERAGE_WORD = MODEL_MARK_WORD;
 
 function identify(el: SVGElement, ref: StructRef, description: string, note?: string): void {
   el.setAttribute("data-bynk-ref", ref.id);
@@ -46,8 +49,9 @@ function describe(n: StructNode): string {
   const cycle = n.cycle ? ", on a consumes cycle" : "";
   const dimmed = n.dimmed ? ", unreachable from the initial state" : "";
   const diff = n.diff ? `, ${MARK_WORD[n.diff]}` : "";
+  const cov = n.coverage ? `, ${COVERAGE_WORD[n.coverage]}` : "";
   const current = n.current ? ", the live instance's current state" : "";
-  return `${what}${extra}${folded}${cycle}${dimmed}${diff}${current}`;
+  return `${what}${extra}${folded}${cycle}${dimmed}${diff}${cov}${current}`;
 }
 
 export interface StructDrawOptions {
@@ -104,6 +108,7 @@ function drawNode(p: PlacedStructNode, parent: Element): void {
       n.dimmed ? "bynk-dimmed" : "",
       n.current ? "bynk-current" : "",
       n.diff ? `bynk-diff-${n.diff}` : "",
+      n.coverage ? `bynk-cov-${n.coverage}` : "",
     ].filter(Boolean).join(" "),
   }, parent);
   if (n.kind === "initial") {
