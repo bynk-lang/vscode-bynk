@@ -28,7 +28,7 @@ Built against `bynk` v0.884.8. Typed HTML highlighting, platform-limit hints, Re
 
 ### Fixed
 
-- **A `hint` from `bynk eval` is no longer an error.** A cell whose run reported a hint (for example `bynk.http.body_cap_defaulted`) was shown as failing. Hints are information.
+- **A `hint` from `bynk eval` is no longer an error** (#251). A cell whose run reported a hint (for example `bynk.http.body_cap_defaulted`) was shown as failing. Hints are information.
 
 ## [0.639.5] - 2026-11-19
 
