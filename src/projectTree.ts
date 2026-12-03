@@ -40,7 +40,7 @@ import {
   type ClassStatus,
 } from "./migrationsCore";
 import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import { type PendingClass, pendingClasses, pendingLabel, runWriteStep, type StepHost } from "./migrationStep";
+import { type PendingClass, pendingClasses, pendingLabel, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
 import { clearProjectRoots, projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
@@ -728,6 +728,10 @@ export function registerProjectTree(
     // The live views' trigger (#2093): saves by default, `bynk.views.refresh`,
     // and changes made outside the editor.
     hub.onDidRefresh((keys) => provider.invalidate(keys)),
+    // #228: a class's step being accepted, or recorded by a build, is announced once,
+    // whether or not the State Migrations node is open. A refresh fires on a save and on
+    // a change to `bynk.schema.lock`.
+    hub.onDidRefresh(() => void trackSteps(provider.stepHost())),
     hub.onDidStartClient(() => {
       provider.resetRetries();
       provider.invalidate();

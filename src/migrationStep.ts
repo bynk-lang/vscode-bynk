@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 
 import { requestContractDiff } from "./contractDiff";
 import {
+  acceptedMessage,
   declaresAgent,
   explainNoStep,
   findAgentName,
@@ -21,6 +22,8 @@ import {
   pickRefusalMessage,
   pickStepAction,
   readLockedShape,
+  StepTracker,
+  stepFromOf,
   stateLabel,
   classifyStep,
   writtenMessage,
@@ -42,15 +45,19 @@ export interface StepHost {
   roots(): vscode.Uri[];
 }
 
-/** A class the State Migrations node shows as waiting on a step. */
+/** A class the State Migrations node shows as waiting on a step or on a build. */
 export interface PendingClass {
   root: vscode.Uri;
   /** `<unit>.<Agent>`, the lock's key. */
   cls: string;
   unit: string;
   name: string;
-  state: Extract<StepState, { state: "needs" | "incomplete" }>;
+  state: Extract<StepState, { state: "needs" | "incomplete" | "accepted" }>;
 }
+
+/** What each class was last seen as, per project, so "accepted" and "recorded" are
+ *  announced once (4.4). Module state: one set of messages, however many views ask. */
+const tracker = new StepTracker();
 
 async function textDocument(uri: vscode.Uri): Promise<vscode.TextDocument | undefined> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
@@ -97,12 +104,16 @@ async function readLock(root: vscode.Uri): Promise<string | undefined> {
   }
 }
 
-/** The pending classes of the project at `root`: the compiler's own `bynk/contractDiff`
- *  agent rows, each read together with the agent's file (a parse error, a step that
- *  exists) and the lock's version. Goes through the hub's cache under the same key as
- *  the Contract Diff view, so the tree adds no request of its own beyond the one the
- *  cache makes for a refresh. No client, no answer or a failed request is no rows:
- *  unknown is never guessed. */
+/** The classes of the project at `root` that wait on a step or on a build: the
+ *  compiler's own `bynk/contractDiff` agent rows, each read together with the agent's
+ *  file (a parse error, a step that exists) and the lock's version. It also keeps the
+ *  last state of every class it has seen, and announces the two events a user waits
+ *  on, once each: the step accepted (the row turned `compatible`, carried by a step)
+ *  and the step recorded (the lock moved past the version the step was written from).
+ *  Goes through the hub's cache under the same key as the Contract Diff view, so it
+ *  adds no request of its own beyond the one the cache makes for a refresh. No client,
+ *  no answer or a failed request is no rows and no announcement: unknown is never
+ *  guessed. */
 export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = false): Promise<PendingClass[]> {
   const client = host.hub.getClient();
   const file = host.projectFile(root);
@@ -110,28 +121,63 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
   let changes: CdChange[];
   try {
     const model = await requestContractDiff(client, host.hub, file, fresh);
-    changes = (model?.changes ?? []).filter((c) => c.kind === "agent");
+    if (!model) return [];
+    changes = model.changes.filter((c) => c.kind === "agent");
   } catch {
     return [];
   }
-  if (changes.length === 0) return [];
   const lockText = await readLock(root);
+  const prefix = `${root.toString()}|`;
   const out: PendingClass[] = [];
-  for (const c of changes) {
-    const cls = `${c.unit}.${c.name}`;
-    const located = await locate(host, root, c.unit, c.name);
+  const evaluated: { key: string; cls: string; unit: string; name: string; state: StepState }[] = [];
+
+  const read = async (unit: string, name: string, row: CdChange | undefined, stepFrom: number | undefined): Promise<StepState> => {
+    const cls = `${unit}.${name}`;
+    const located = await locate(host, root, unit, name);
     const text = located?.doc.getText();
     const lock = readLockedShape(lockText, cls);
-    const state = classifyStep({
-      row: { class: c.class, lockedVersion: c.lockedVersion, detail: c.detail, hasLoc: c.loc !== null },
+    const lockVersion = lock.state === "ok" ? lock.version : undefined;
+    const from = row?.lockedVersion ?? stepFrom;
+    return classifyStep({
+      row: row ? { class: row.class, lockedVersion: row.lockedVersion, detail: row.detail, hasLoc: row.loc !== null } : undefined,
       parseError: located ? hasParseError(located.uri) : false,
-      declaresClass: text !== undefined && declaresAgent(text, c.name),
-      hasStep: text !== undefined && hasMigrateStep(text, c.lockedVersion),
-      lockVersion: lock.state === "ok" ? lock.version : undefined,
+      declaresClass: text !== undefined && declaresAgent(text, name),
+      hasStep: text !== undefined && from !== undefined && hasMigrateStep(text, from),
+      lockVersion,
+      stepFrom,
     });
-    if (state.state === "needs" || state.state === "incomplete") out.push({ root, cls, unit: c.unit, name: c.name, state });
+  };
+
+  for (const c of changes) {
+    const key = `${prefix}${c.unit}.${c.name}`;
+    evaluated.push({ key, cls: `${c.unit}.${c.name}`, unit: c.unit, name: c.name, state: await read(c.unit, c.name, c, stepFromOf(tracker.last(key))) });
+  }
+  // A class that was waiting and has no row now: the lock may have moved past its step.
+  for (const key of tracker.keys().filter((k) => k.startsWith(prefix))) {
+    const cls = key.slice(prefix.length);
+    if (evaluated.some((e) => e.key === key)) continue;
+    const stepFrom = stepFromOf(tracker.last(key));
+    const dot = cls.lastIndexOf(".");
+    if (stepFrom === undefined || dot < 1) continue;
+    const unit = cls.slice(0, dot);
+    const name = cls.slice(dot + 1);
+    evaluated.push({ key, cls, unit, name, state: await read(unit, name, undefined, stepFrom) });
+  }
+  for (const e of evaluated) {
+    const message = tracker.update(e.key, e.cls, e.state);
+    if (message) void vscode.window.showInformationMessage(`Bynk: ${message}`);
+    if (e.state.state === "needs" || e.state.state === "incomplete" || e.state.state === "accepted") {
+      out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: e.state });
+    }
   }
   return out;
+}
+
+/** Look at every project's classes, so a state change is announced even while the
+ *  State Migrations node is collapsed. Run on each refresh the hub fires (a save, a
+ *  change to `bynk.schema.lock`): the contract diff it reads is the cached one. */
+export async function trackSteps(host: StepHost): Promise<void> {
+  for (const root of host.roots()) await pendingClasses(host, root);
 }
 
 /** The tree row's words for a pending class (one wording, so label, tooltip and the
@@ -222,6 +268,11 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
     return false;
   }
   const pending = (await pendingClasses(host, root)).find((p) => p.cls === cls);
+  if (pending?.state.state === "accepted") {
+    // Nothing to write: the check accepts the step, and only a build records it.
+    void vscode.window.showInformationMessage(`Bynk: ${acceptedMessage(cls, pending.state.from)}`);
+    return false;
+  }
   const expectedFrom = pending?.state.from;
   let result: Attempt = { kind: "retry" };
   for (let round = 0; round < 2 && result.kind === "retry"; round++) {
@@ -257,7 +308,7 @@ export async function runWriteStep(host: StepHost, arg?: unknown, cls?: unknown)
   const node = arg as { type?: string; root?: vscode.Uri; cls?: string } | undefined;
   if (node?.type === "migrationPending" && node.root && node.cls) return writeStep(host, node.root, node.cls);
   const all: PendingClass[] = [];
-  for (const root of host.roots()) all.push(...(await pendingClasses(host, root)));
+  for (const root of host.roots()) all.push(...(await pendingClasses(host, root)).filter((p) => p.state.state !== "accepted"));
   if (all.length === 0) {
     void vscode.window.showInformationMessage("Bynk: no agent class needs a migration step.");
     return false;

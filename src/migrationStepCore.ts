@@ -121,11 +121,57 @@ export function accessibleLabel(cls: string, s: StepState): string | undefined {
 }
 
 /** Whether a change from `prev` to `next` is worth announcing. `unknown` never is,
- *  and the same state twice is not either (once per class, not per round). */
+ *  and the same state twice is not either (once per class, not per round). With no
+ *  previous state (the first look at a class) nothing is announced: the row says it. */
 export function announces(prev: StepState | undefined, next: StepState): boolean {
+  if (prev === undefined) return false;
   if (next.state === "unknown" || next.state === "none" || next.state === "removed") return false;
-  if (prev && prev.state === next.state) return false;
+  if (prev.state === next.state) return false;
   return next.state === "accepted" || next.state === "recorded";
+}
+
+/** The version a step was written from, while the class is waiting on a build. */
+export function stepFromOf(s: StepState | undefined): number | undefined {
+  return s && (s.state === "needs" || s.state === "incomplete" || s.state === "accepted") ? s.from : undefined;
+}
+
+/** The message for the step the check has accepted: the lock still says version N,
+ *  and only a build records N+1, which the extension does not run (design Q5). */
+export function acceptedMessage(cls: string, from: number): string {
+  return `${cls}: the migration step is accepted. Build the project (bynk compile) to record version ${from + 1}.`;
+}
+
+/** The message for a step the lock now records. */
+export function recordedMessage(cls: string, version: number): string {
+  return `${cls}: the migration step is recorded; the class is now at version ${version}.`;
+}
+
+/** What each class was last seen as, so the two events a user waits on are announced
+ *  once, not on every round. `unknown` keeps the previous state. */
+export class StepTracker {
+  private readonly seen = new Map<string, StepState>();
+
+  /** The last state, for the `stepFrom` of a class whose row has gone. */
+  last(key: string): StepState | undefined {
+    return this.seen.get(key);
+  }
+
+  /** Keys the tracker holds. */
+  keys(): string[] {
+    return [...this.seen.keys()];
+  }
+
+  /** Record a class's new state and return the message to show, if any. Synchronous,
+   *  so two concurrent reads of the same answer announce once. */
+  update(key: string, cls: string, next: StepState): string | undefined {
+    const prev = this.seen.get(key);
+    if (next.state === "unknown") return undefined;
+    this.seen.set(key, next);
+    if (!announces(prev, next)) return undefined;
+    if (next.state === "accepted") return acceptedMessage(cls, next.from);
+    if (next.state === "recorded") return recordedMessage(cls, next.version);
+    return undefined;
+  }
 }
 
 // --- The server's action (4.1, 4.2) ------------------------------------------

@@ -6,7 +6,11 @@
 import * as assert from "assert";
 import {
   accessibleLabel,
+  acceptedMessage,
   announces,
+  recordedMessage,
+  StepTracker,
+  stepFromOf,
   blankNonCode,
   classifyStep,
   declaresAgent,
@@ -404,5 +408,59 @@ describe("migrationStepCore: finding the agent and wording a refusal", () => {
       assert.ok(pickRefusalMessage(r).endsWith("nothing was written."), r);
     }
     assert.ok(pickRefusalMessage("names-lock").includes("lock"));
+  });
+});
+
+describe("migrationStepCore: announcing accepted and recorded once", () => {
+  const needs: StepState = { state: "needs", from: 1 };
+  const incomplete: StepState = { state: "incomplete", from: 1, parseError: true };
+  const accepted: StepState = { state: "accepted", from: 1 };
+  const recorded: StepState = { state: "recorded", version: 2 };
+
+  it("announces nothing the first time a class is seen, whatever its state", () => {
+    for (const s of [needs, incomplete, accepted, recorded, { state: "none" } as StepState]) {
+      assert.strictEqual(new StepTracker().update("k", "shop.Cart", s), undefined, s.state);
+    }
+  });
+
+  it("announces accepted once, then recorded once, and never repeats a state", () => {
+    const t = new StepTracker();
+    assert.strictEqual(t.update("k", "shop.Cart", needs), undefined);
+    assert.strictEqual(t.update("k", "shop.Cart", incomplete), undefined);
+    assert.strictEqual(t.update("k", "shop.Cart", accepted), acceptedMessage("shop.Cart", 1));
+    assert.strictEqual(t.update("k", "shop.Cart", accepted), undefined, "not again on the next round");
+    assert.strictEqual(t.update("k", "shop.Cart", recorded), recordedMessage("shop.Cart", 2));
+    assert.strictEqual(t.update("k", "shop.Cart", recorded), undefined);
+  });
+
+  it("an unknown answer keeps the previous state, so it neither announces nor loses the step", () => {
+    const t = new StepTracker();
+    t.update("k", "shop.Cart", incomplete);
+    assert.strictEqual(t.update("k", "shop.Cart", { state: "unknown" }), undefined);
+    assert.deepStrictEqual(t.last("k"), incomplete);
+    assert.strictEqual(t.update("k", "shop.Cart", accepted), acceptedMessage("shop.Cart", 1), "the later answer is still the first accepted");
+  });
+
+  it("a class that returns to needing a step is announced again when it is next accepted", () => {
+    const t = new StepTracker();
+    t.update("k", "shop.Cart", needs);
+    t.update("k", "shop.Cart", accepted);
+    t.update("k", "shop.Cart", recorded);
+    assert.strictEqual(t.update("k", "shop.Cart", { state: "needs", from: 2 }), undefined);
+    assert.strictEqual(t.update("k", "shop.Cart", { state: "accepted", from: 2 }), acceptedMessage("shop.Cart", 2));
+  });
+
+  it("keeps classes apart and reports the version a waiting class was written from", () => {
+    const t = new StepTracker();
+    t.update("a", "shop.A", needs);
+    t.update("b", "shop.B", { state: "needs", from: 4 });
+    assert.strictEqual(t.update("a", "shop.A", accepted), acceptedMessage("shop.A", 1));
+    assert.strictEqual(t.update("b", "shop.B", { state: "incomplete", from: 4, parseError: false }), undefined);
+    assert.deepStrictEqual([stepFromOf(t.last("a")), stepFromOf(t.last("b")), stepFromOf(recorded), stepFromOf(undefined)], [1, 4, undefined, undefined]);
+  });
+
+  it("words the two messages, naming the command and the new version", () => {
+    assert.strictEqual(acceptedMessage("shop.Cart", 1), "shop.Cart: the migration step is accepted. Build the project (bynk compile) to record version 2.");
+    assert.strictEqual(recordedMessage("shop.Cart", 2), "shop.Cart: the migration step is recorded; the class is now at version 2.");
   });
 });

@@ -5,7 +5,9 @@
 // class from the compiler's contract diff (measured states of design note 4.3).
 
 import * as assert from "assert";
+import { spawnSync } from "child_process";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import * as vscode from "vscode";
@@ -129,6 +131,22 @@ describe("Write Migration Step (#228)", () => {
     return (model?.changes ?? []).filter((c) => c.kind === "agent");
   }
 
+  /** The server answers code-action requests for the agent: it offers the step. The first
+   *  request after the server starts can fail, so a test that writes a step waits for this. */
+  async function serverOffersStep(uri: vscode.Uri): Promise<void> {
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const at = doc.positionAt(doc.getText().indexOf("agent Cart") + "agent ".length + 1);
+    await waitFor(
+      async () => {
+        const actions = (await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>("vscode.executeCodeActionProvider", uri, new vscode.Range(at, at), vscode.CodeActionKind.QuickFix.value)) ?? [];
+        return actions.some((a) => a.title === "Add migration from version 1");
+      },
+      (b) => b === true,
+      "the server to offer the migration step",
+      60_000,
+    );
+  }
+
   /** The pending rows of this project's State Migrations node. */
   async function pendingRows(dir: string): Promise<Entry[]> {
     const tree = (await vscode.commands.executeCommand<Entry[]>("bynk._projectTreeSnapshot", 4, true)) ?? [];
@@ -154,6 +172,11 @@ describe("Write Migration Step (#228)", () => {
   // Each test's project is removed after it, so the next test's tree holds only its own.
   afterEach(async () => {
     restore();
+    // Unsaved edits of this test must not outlive it: revert every dirty document, then close.
+    for (const d of vscode.workspace.textDocuments.filter((x) => x.isDirty)) {
+      await vscode.window.showTextDocument(d);
+      await vscode.commands.executeCommand("workbench.action.files.revert");
+    }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     for (const d of dirs.splice(0)) {
       try {
@@ -162,6 +185,7 @@ describe("Write Migration Step (#228)", () => {
         /* best-effort */
       }
     }
+    await vscode.commands.executeCommand("bynk._projectTreeSnapshot", 1, true);
   });
 
   it("writes the server's step, selects the first hole, says the file will not parse, and leaves the lock byte-identical", async function () {
@@ -192,6 +216,7 @@ describe("Write Migration Step (#228)", () => {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     await doc.save();
@@ -212,6 +237,7 @@ describe("Write Migration Step (#228)", () => {
     this.timeout(180_000);
     const { root, uri } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     const rows = await waitFor(() => pendingRows(root.fsPath), (r) => r.length > 0, "the pending row", 60_000);
     assert.deepStrictEqual(rows.map((r) => [r.label, r.description]), [["shop.Cart", "needs a migration step from version 1"]]);
   });
@@ -220,6 +246,7 @@ describe("Write Migration Step (#228)", () => {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     await doc.save();
@@ -231,10 +258,11 @@ describe("Write Migration Step (#228)", () => {
     assert.deepStrictEqual(seen.infos, ["Bynk: The file has syntax errors, so the server cannot plan the step. Fix them first."]);
   });
 
-  it("negative control: once the holes are filled the file parses, a step from 1 exists, and a second run writes nothing and says so", async function () {
+  it("once the holes are filled the step is accepted: a second run writes nothing and says what is left (a build)", async function () {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     const edit = new vscode.WorkspaceEdit();
@@ -243,11 +271,13 @@ describe("Write Migration Step (#228)", () => {
     assert.ok(await vscode.workspace.applyEdit(edit));
     await doc.save();
     await waitFor(() => agentRows(uri), (r) => r.length > 0 && r[0].class === "compatible" && r[0].detail.includes("carried by a `migrate` step"), "the accepted row", 60_000);
+    // The extension has seen the accepted state (the tree says so) before the command runs.
+    await waitFor(() => pendingRows(root.fsPath), (r) => r.some((x) => x.description === "step accepted: build to record version 2"), "the accepted row", 60_000);
     const after = doc.getText();
     const seen = stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false);
     assert.strictEqual(doc.getText(), after, "nothing was written");
-    assert.deepStrictEqual(seen.infos, ["Bynk: The class already has a migrate from 1 step. Finish it."]);
+    assert.deepStrictEqual(seen.infos, ["Bynk: shop.Cart: the migration step is accepted. Build the project (bynk compile) to record version 2."]);
   });
 
   it("negative control: a step whose old type does not match the lock stays incomplete, with the compiler's own diagnostic", async function () {
@@ -279,6 +309,14 @@ agent Cart {
     assert.ok(diag.length > 0);
     const rows = await waitFor(() => pendingRows(root.fsPath), (r) => r.length > 0, "the pending row", 60_000);
     assert.deepStrictEqual(rows.map((r) => [r.label, r.description]), [["shop.Cart", "migration step from 1 is incomplete"]]);
+    // The server offers no step for it, so the command says one exists and what the compiler says is wrong.
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const before = doc.getText();
+    const seen = stubMessages();
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false);
+    assert.strictEqual(doc.getText(), before, "nothing was written");
+    assert.strictEqual(seen.infos.length, 1, JSON.stringify(seen));
+    assert.ok(seen.infos[0].startsWith("Bynk: The class already has a migrate from 1 step. Finish it: "), seen.infos[0]);
   });
 
   it("negative control: a class the lock does not record gets no step and the message says so", async function () {
@@ -306,6 +344,7 @@ agent Cart {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     const before = doc.getText();
     const seen = stubMessages();
     commands.executeCommand = (id: string, ...args: unknown[]) =>
@@ -314,6 +353,64 @@ agent Cart {
     restore();
     assert.strictEqual(doc.getText(), before, "nothing was written");
     assert.deepStrictEqual(seen.infos, ["Bynk: The language server did not answer, so nothing was written."]);
+  });
+
+  it("accepted, then recorded: each is announced once, the row says what is left, and the extension never writes the lock", async function () {
+    this.timeout(240_000);
+    const { dir, root, uri, doc, lockPath } = await project({ src: RETYPED, lock: LOCK });
+    await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
+    const lockBefore = fs.readFileSync(lockPath);
+    const seen = stubMessages();
+    const accepted = "Bynk: shop.Cart: the migration step is accepted. Build the project (bynk compile) to record version 2.";
+    const recorded = "Bynk: shop.Cart: the migration step is recorded; the class is now at version 2.";
+
+    // The step is written: incomplete, with the hole. Nothing is announced yet.
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
+    await doc.save();
+    await waitFor(() => agentRows(uri), (r) => r.length > 0 && r[0].detail.includes("no longer declared"), "the parse-error state", 60_000);
+    assert.ok(!seen.infos.includes(accepted), "not accepted while a hole is open");
+
+    // The hole is filled and saved: the check accepts the step (3).
+    const edit = new vscode.WorkspaceEdit();
+    const hole = doc.getText().indexOf("owner := _") + "owner := ".length;
+    edit.replace(uri, new vscode.Range(doc.positionAt(hole), doc.positionAt(hole + 1)), "0");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await doc.save();
+    await waitFor(() => agentRows(uri), (r) => r.length > 0 && r[0].class === "compatible" && r[0].detail.includes("carried by a `migrate` step"), "the accepted row", 60_000);
+    await waitFor(() => seen.infos.includes(accepted), (b) => b === true, "the accepted message", 60_000);
+    const rows = await waitFor(() => pendingRows(root.fsPath), (r) => r.length > 0, "the accepted row in the tree", 60_000);
+    assert.deepStrictEqual(rows.map((r) => [r.label, r.description]), [["shop.Cart", "step accepted: build to record version 2"]]);
+    assert.ok(fs.readFileSync(lockPath).equals(lockBefore), "the lock is still version 1, byte-identical: only a build records it");
+    // A further round with nothing new does not announce it again.
+    await vscode.commands.executeCommand("bynk._projectTreeSnapshot", 4, true);
+    await doc.save();
+    assert.strictEqual(seen.infos.filter((m) => m === accepted).length, 1, "announced once");
+    // Run Write Migration Step on the accepted class: it says what is left and writes nothing.
+    const text = doc.getText();
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false);
+    assert.strictEqual(doc.getText(), text);
+
+    // The build (4): the test, not the extension, runs `bynk compile` on a copy of the project.
+    const copy = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bynk-ms-")));
+    try {
+      fs.cpSync(dir, copy, { recursive: true });
+      const r = spawnSync("bynk", ["compile", "--output", path.join(copy, "out"), copy], {
+        encoding: "utf8",
+        env: { ...process.env, BYNK_NO_INSTALL: "1" },
+      });
+      assert.strictEqual(r.status, 0, `the build ran:\n${r.stderr}`);
+      const built = fs.readFileSync(path.join(copy, "bynk.schema.lock"), "utf8");
+      assert.ok(/\[agents\."shop\.Cart"\]\nversion = 2\n/.test(built), built);
+      assert.ok(fs.readFileSync(lockPath).equals(lockBefore), "the original's lock is untouched by the copy's build");
+      // The lock the build wrote is put in the original, as a build there would have.
+      fs.writeFileSync(lockPath, built);
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+    await waitFor(() => seen.infos.includes(recorded), (b) => b === true, "the recorded message", 60_000);
+    assert.strictEqual(seen.infos.filter((m) => m === recorded).length, 1, "announced once");
+    await waitFor(() => pendingRows(root.fsPath), (r) => r.length === 0, "no pending row once recorded", 60_000);
   });
 
   it("a class in both lists (clean on disk, retyped in the unsaved buffer) is shown once, as the pending row", async function () {
@@ -355,6 +452,7 @@ agent Cart {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     const ws = vscode.workspace as unknown as Record<string, unknown>;
     const realApply = ws.applyEdit as (e: vscode.WorkspaceEdit) => Thenable<boolean>;
     const requested = { actions: 0 };
@@ -381,6 +479,7 @@ agent Cart {
     this.timeout(180_000);
     const { root, uri, doc } = await project({ src: RETYPED, lock: LOCK });
     await waitFor(() => agentRows(uri), (r) => r.some((x) => x.class === "breaking"), "a breaking agent row", 60_000);
+    await serverOffersStep(uri);
     const ws = vscode.workspace as unknown as Record<string, unknown>;
     const realApply = ws.applyEdit;
     const before = doc.getText();
