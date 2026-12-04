@@ -139,6 +139,19 @@ export interface ArchHandlerUses {
   /** Model-diagrams slice 5: the services and agents it calls. Absent from
    *  older servers. */
   calls?: ArchCall[];
+  /** #225 (bynk-lang/bynk#3804): capability write sites: KV puts, queue sends and event
+   *  emissions, each with the type of the value as source text where the server gives it. */
+  writes?: ArchWrite[];
+}
+
+/** #225: one write site of a handler. The strings come off the wire and are checked before use. */
+export interface ArchWrite {
+  kind: string;
+  capability?: unknown;
+  queue?: unknown;
+  event?: unknown;
+  valueType?: unknown;
+  loc: ArchLoc;
 }
 
 /** Model-diagrams slice 5: one service or agent a handler calls, at its first
