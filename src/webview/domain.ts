@@ -9,7 +9,7 @@
 // - Units open in place (the fold toggle, or Space on one); which are open is kept across live
 //   updates. Everything starts folded, and an expansion that would draw more types than the cap
 //   asks first (and asks again when a later one goes well past what was accepted).
-// - Filters (#220, slice 3): by unit, boundary types only, one mark, and the neighbourhood of a type
+// - Filters (#220, slice 3): by unit, boundary types only, by mark, and the neighbourhood of a type
 //   (1 to 3 hops, either direction). A filtered view shows what matched, every unit open. The page
 //   owns this state; it is kept across live updates and checked against each new model. The command
 //   run with the cursor in a type opens on that type's neighbourhood.
@@ -202,6 +202,8 @@ filtersBar.setAttribute("aria-label", "Filters");
 function change(next: Partial<ViewState>): void {
   view = { ...view, ...next };
   filterNote = undefined;
+  // A fold the reader was asked about is about a view they have just left.
+  pending = undefined;
   live?.rerender();
 }
 
@@ -327,10 +329,11 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   if (next.at && next.at.seq !== appliedCursor) {
     appliedCursor = next.at.seq;
     const id = typeAt(model, next.at.uri, { line: next.at.line, character: next.at.character });
-    if (id) {
-      view = { ...view, focus: { id, hops: MIN_HOPS, direction: "both" } };
-      filterNote = undefined;
-    }
+    // On a type: its neighbourhood, with the other filters cleared (they could hide the very type the
+    // reader asked about). Outside every type: the diagram is left whole, so any earlier focus goes.
+    view = id ? { ...EMPTY_VIEW, focus: { id, hops: MIN_HOPS, direction: "both" } } : { ...view, focus: null };
+    pending = undefined;
+    filterNote = undefined;
   }
 
   ensureDiagramStyles(document);
@@ -355,7 +358,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
         live?.rerender();
       }),
     );
-  } else if (pending) {
+  } else if (pending && !active) {
     const unit = pending;
     const count = visibleTypeCount(filtered, new Set(expanded).add(unit));
     above.append(

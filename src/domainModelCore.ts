@@ -3,6 +3,7 @@
 // Mermaid export and the cursor entry point will all read. Pure: no `vscode`, no Node,
 // so the web build and the page can import it.
 //
+import { lowerDriveLetter } from "./driveLetter";
 import type { CursorHint, DomainPayload } from "./webview/domainTypes";
 
 // Nothing here guesses. A fact the answer lacks (a field's target type, a
@@ -409,16 +410,19 @@ export function neighbourhood(model: DomainModel, id: string, hops: number, dire
   return distance;
 }
 
-/** Whether two document URIs name the same file, tolerating the encodings two producers of a `file:` URI
- *  differ in (`%3A` for the colon of a drive, a different case of the escape digits). */
+/** Whether two document URIs name the same file, tolerating how two producers of a `file:` URI differ:
+ *  `%3A` for the colon of a drive, and the case of the drive letter (`c` from `Uri.toString()`, `C` from a
+ *  server that builds the URI from a path; the same rule `tailProblemsCore.canonicalPath` applies). */
 export function sameUri(a: string, b: string): boolean {
   if (a === b) return true;
   const norm = (u: string): string => {
+    let s: string;
     try {
-      return decodeURIComponent(u);
+      s = decodeURIComponent(u);
     } catch {
-      return u;
+      s = u;
     }
+    return s.startsWith("file:///") ? `file:///${lowerDriveLetter(s.slice(8))}` : s;
   };
   return norm(a) === norm(b);
 }

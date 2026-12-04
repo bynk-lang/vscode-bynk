@@ -376,6 +376,15 @@ describe("the type under the cursor (#220)", () => {
     assert.strictEqual(typeAt(REAL_MODEL, "file:///PROJECT/src/shop/orders%2Ebynk", state.start), "shop.orders.State");
   });
 
+  it("tolerates the case of a Windows drive letter, as tailProblemsCore.canonicalPath does for a path", () => {
+    assert.ok(sameUri("file:///C:/p/a.bynk", "file:///c%3A/p/a.bynk"));
+    assert.ok(sameUri("file:///c:/p/a.bynk", "file:///C%3A/p/a.bynk"));
+    assert.ok(!sameUri("file:///C:/p/a.bynk", "file:///c:/p/A.bynk"), "the rest of the path stays case-sensitive");
+    assert.ok(!sameUri("file:///C/p/a.bynk", "file:///c/p/a.bynk"), "a directory called C is not a drive");
+    const win = modelOf(answer(entry("a.B", { extent: { uri: "file:///C:/p/a.bynk", range: { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } } } })));
+    assert.strictEqual(typeAt(win, "file:///c%3A/p/a.bynk", { line: 1, character: 1 }), "a.B");
+  });
+
   it("a type with no location is never under the cursor", () => {
     const nowhere = modelOf(answer(entry("a.B", { loc: { uri: "https://x", range: loc().range }, extent: { uri: "https://x", range: loc().range } })));
     assert.strictEqual(typeAt(nowhere, "file:///p/a.bynk", { line: 0, character: 1 }), undefined);
@@ -483,10 +492,12 @@ describe("a remembered view, read back (#220)", () => {
 });
 
 describe("the core stays free of the editor and Node (#220)", () => {
-  it("imports nothing but a type", () => {
+  it("imports nothing but a type and the drive-letter rule", () => {
     const text = fs.readFileSync(path.resolve(__dirname, "../../../src/domainModelCore.ts"), "utf8");
     const imports = text.match(/^\s*import\s.*$/gm) ?? [];
-    assert.deepStrictEqual(imports, ['import type { CursorHint, DomainPayload } from "./webview/domainTypes";']);
+    // A type, and the Node-free drive-letter rule (`driveLetter.ts` imports nothing itself).
+    assert.deepStrictEqual(imports, ['import { lowerDriveLetter } from "./driveLetter";', 'import type { CursorHint, DomainPayload } from "./webview/domainTypes";']);
+    assert.ok(!/^\s*import\s/m.test(fs.readFileSync(path.resolve(__dirname, "../../../src/driveLetter.ts"), "utf8")), "driveLetter.ts has no import");
     assert.ok(!/require\(|process\.|Buffer/.test(text));
   });
 });

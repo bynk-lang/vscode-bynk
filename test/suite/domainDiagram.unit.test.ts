@@ -501,6 +501,37 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
   });
 
+  it("the command's cursor clears the filters that would hide its type; outside every type it clears an earlier focus", async () => {
+    const stateAt = (REAL as { types: { id: string; extent: { range: { start: { line: number } } } }[] }).types.find((t) => t.id === "shop.orders.State")!.extent.range.start;
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-filter-stored");
+    await until(() => has("t:shop.orders.Order"));
+    assert.ok(!has("t:shop.orders.State"), "the mark filter hides State");
+    await update({ kind: "answer", answer: REAL, at: { uri: orders, line: stateAt.line, character: 2, seq: 1 } });
+    await until(() => has("t:shop.orders.State"));
+    assert.strictEqual(dom.document.getElementById("bynk-filter-stored")?.getAttribute("aria-pressed"), "false");
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
+    await update({ kind: "answer", answer: REAL, at: { uri: orders, line: 0, character: 0, seq: 2 } });
+    await until(() => (q(".bynk-focus-row") as HTMLElement).hidden);
+    assert.ok(has("u:shop.orders"), "whole again");
+  });
+
+  it("a filter pressed while a fold is being asked about drops the question", async () => {
+    const wire = entry("s.X", { boundary: { wire: true, store: [] } });
+    const big = Array.from({ length: TYPE_CAP + 5 }, (_, i) => entry(`big.T${String(i).padStart(4, "0")}`));
+    await start({ kind: "answer", answer: answer(...big, wire) });
+    click(q('[data-bynk-fold-toggle="u:big"]') as Element);
+    await until(() => dom.root.textContent?.includes("Opening big would draw"));
+    press("bynk-filter-boundary");
+    await until(() => has("t:s.X"));
+    assert.ok(!dom.root.textContent?.includes("Opening big would draw"), "no stale question");
+    assert.ok(![...dom.root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Draw ")));
+    press("bynk-filter-boundary");
+    await until(() => !!q('[data-bynk-fold-toggle="u:big"]'));
+    assert.ok(!dom.root.textContent?.includes("Opening big would draw"), "and none comes back");
+    assert.ok(!q(".bynk-snode--record") || !has("t:big.T0000"), "big stays closed");
+  });
+
   it("a command run outside any type leaves the diagram whole", async () => {
     await start({ kind: "answer", answer: REAL, at: { uri: orders, line: 0, character: 0, seq: 1 } });
     assert.ok(has("u:shop.orders") && !has("t:shop.orders.State"));
