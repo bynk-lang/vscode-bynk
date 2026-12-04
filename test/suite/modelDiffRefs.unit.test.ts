@@ -190,20 +190,21 @@ describe("a pull request shape the extension no longer has (#155)", () => {
 });
 
 describe("chooseProject: which project Compare Model is about", () => {
-  it("takes the active editor's project first", () => {
-    assert.deepStrictEqual(chooseProject("a", "b", ["a", "b"]), { root: "a" });
+  it("takes the active Bynk editor's project first", () => {
+    assert.deepStrictEqual(chooseProject({ editor: "a", last: "b", fallback: "c", projects: ["a", "b"] }), { root: "a" });
   });
-  it("falls back to the project last served while a webview has the focus", () => {
-    assert.deepStrictEqual(chooseProject(undefined, "b", ["a", "b"]), { root: "b" });
+  it("takes the project last served before the workspace's own fallback, while a webview has the focus", () => {
+    assert.deepStrictEqual(chooseProject({ last: "b", fallback: "c", projects: ["c"] }), { root: "b" });
   });
-  it("ignores a last project that is no longer in the workspace", () => {
-    assert.deepStrictEqual(chooseProject(undefined, "gone", ["a"]), { root: "a" });
+  it("keeps a last project that is outside the workspace's projects", () => {
+    assert.deepStrictEqual(chooseProject({ last: "/tmp/repo", projects: ["/ws"] }), { root: "/tmp/repo" });
   });
-  it("takes the workspace's only project", () => {
-    assert.deepStrictEqual(chooseProject(undefined, undefined, ["a"]), { root: "a" });
+  it("then the workspace's fallback, then its only project", () => {
+    assert.deepStrictEqual(chooseProject({ fallback: "c", projects: ["a", "b"] }), { root: "c" });
+    assert.deepStrictEqual(chooseProject({ projects: ["a"] }), { root: "a" });
   });
   it("says so when it cannot choose", () => {
-    assert.deepStrictEqual(chooseProject(undefined, undefined, ["a", "b"]), { why: "ambiguous" });
-    assert.deepStrictEqual(chooseProject(undefined, undefined, []), { why: "none" });
+    assert.deepStrictEqual(chooseProject({ projects: ["a", "b"] }), { why: "ambiguous" });
+    assert.deepStrictEqual(chooseProject({ projects: [] }), { why: "none" });
   });
 });

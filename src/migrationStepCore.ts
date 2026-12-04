@@ -562,3 +562,9 @@ export function lockedShapeDocument(cls: string, shape: Extract<LockedShape, { s
   head.push("The lock records a record or sum type structurally, with its names erased, so this is not diffed against your source.");
   return head.join("\n") + "\n";
 }
+
+/** The message to show for `cls`, unless the command reporting on `quietFor` is about
+ *  to say it itself. Only that class is muted: another class's announcement still fires. */
+export function announcementFor(message: string | undefined, cls: string, quietFor: string | undefined): string | undefined {
+  return cls === quietFor ? undefined : message;
+}

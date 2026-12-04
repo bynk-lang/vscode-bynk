@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import { requestContractDiff } from "./contractDiff";
 import {
   acceptedMessage,
+  announcementFor,
   CODE_ACTION_RETRY_MS,
   declaresAgent,
   explainNoStep,
@@ -127,7 +128,7 @@ async function readLock(root: vscode.Uri): Promise<string | undefined> {
  *  adds no request of its own beyond the one the cache makes for a refresh. No client,
  *  no answer or a failed request is no rows and no announcement: unknown is never
  *  guessed. */
-export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = false, quiet = false): Promise<PendingClass[]> {
+export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = false, quietFor?: string): Promise<PendingClass[]> {
   const client = host.hub.getClient();
   const file = host.projectFile(root);
   if (!client || !file) return [];
@@ -182,8 +183,8 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
   }
   const current = newestRead.get(rootKey) === seq;
   for (const e of evaluated) {
-    const message = current ? tracker.update(e.key, e.cls, e.state) : undefined;
-    if (message && !quiet) void vscode.window.showInformationMessage(`Bynk: ${message}`);
+    const message = announcementFor(current ? tracker.update(e.key, e.cls, e.state) : undefined, e.cls, quietFor);
+    if (message) void vscode.window.showInformationMessage(`Bynk: ${message}`);
     if (e.state.state === "needs" || e.state.state === "incomplete" || e.state.state === "accepted") {
       out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: e.state, detail: e.detail });
     }
@@ -335,9 +336,10 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
     void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     return false;
   }
-  // Quiet: when this read is the first to see the class accepted, the tracker would
-  // announce it and the line below would announce it again. The command says it once.
-  const pending = (await pendingClasses(host, root, false, true)).find((p) => p.cls === cls);
+  // Quiet for this class only: when this read is the first to see it accepted, the
+  // tracker would announce it and the line below would announce it again. Another
+  // class's announcement still fires.
+  const pending = (await pendingClasses(host, root, false, cls)).find((p) => p.cls === cls);
   if (pending?.state.state === "accepted") {
     // Nothing to write: the check accepts the step, and only a build records it.
     void vscode.window.showInformationMessage(`Bynk: ${acceptedMessage(cls, pending.state.from)}`);
