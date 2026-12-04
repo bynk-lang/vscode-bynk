@@ -384,3 +384,18 @@ describe("showTimingArgs (a key must not be a bare first argument)", () => {
     assert.deepStrictEqual(showTimingArgs({ id: "" }), { id: undefined, compareId: undefined });
   });
 });
+
+describe("a callee joined by source-qualified key (#224)", () => {
+  it("nests under its call although the step names the raw request id", () => {
+    const callee = view({ id: "dev:c1", context: "other", route: "POST /authorise", durationMs: 2, steps: [step({ target: "Db.query", ms: 1 })] });
+    const root = view({
+      id: "dev:r1",
+      durationMs: 3,
+      steps: [step({ kind: "call", target: "other.authorise", ms: 2, request: "c1" })],
+      callees: { 0: { id: "dev:c1", context: "other", route: "POST /authorise", status: 200, durationMs: 2 } },
+    });
+    const t = buildTimeline({ trace: root, nested: { "dev:c1": callee } });
+    assert.strictEqual(t.unjoined, 0);
+    assert.ok(t.rows.some((r) => r.label === "POST /authorise"), "the callee has its own row");
+  });
+});

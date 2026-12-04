@@ -231,7 +231,8 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
         ...(calleeInfo ? { callee: calleeInfo.id } : {}),
       });
       if (step.kind === "call" && step.request !== undefined) {
-        const calleeTrace = source.nested[step.request];
+        // `nested` is keyed by source-qualified key, not by the raw request id the step names.
+        const calleeTrace = calleeInfo ? source.nested[calleeInfo.id] : undefined;
         if (calleeTrace && !used.has(calleeTrace.id)) {
           nestedAt.set(i, place(calleeTrace, pos.start, depth + 2, `${rowKey}#${i}:${calleeTrace.id}`));
         } else if (!calleeTrace) {
