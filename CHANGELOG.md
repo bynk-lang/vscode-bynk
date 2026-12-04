@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- **Pinned server moved to `bynk` v0.902.18** (#302). With it: F2 on a `store` field of an agent now renames the declaration and every use (bynk-lang/bynk#4980); because the field is locked, you are asked first (**Rename anyway** or Cancel; **Rename with replaces** on a `store` field comes later), where `bynk-lsp` v0.884.8 refused with "can't be renamed". The contract-aware rename now asks the server whether `bynk.schema.lock` records a symbol (`bynk/lockedSymbol`) and whether it parses `replaces` (`experimental.fieldReplaces`) instead of reading the lock itself (bynk-lang/bynk#4967, #4968). `bynk deploy --dry-run --format json` now reports a Worker's static assets (bynk-lang/bynk#4965, #4976); the extension does not show them yet. `bynk/agentShape` and structured `data` on `bynk.agent.non_additive_state_change` (bynk-lang/bynk#4983, #4984) are available for the migration-step work (#228, slice 4); nothing reads them yet. `bynkServerMinVersion` is unchanged (v0.434.0).
+
 ### Added
 
 - **Migration step: servers without the action** (#228, slice 3). With a `bynk-lsp` older than v0.872.0, which cannot write the step, **Write Migration Step…** now says so and opens a read-only document, `shop.Cart as version 1 stored it`, with the compiler's own list of what changed (from the contract diff) above the shape `bynk.schema.lock` recorded: each field as `name: Kind[Type]`, with `renamed_from` where there is one. It does not diff against your source (the lock records a record or sum type with its names erased, so a textual comparison would report differences that are not there), and it never writes a step itself: a step the extension made up would be a second copy of the compiler's rules. A class the lock does not record, or a lock that cannot be read, says that instead and opens nothing. Two quieter fixes: the extension no longer opens every unit file on each refresh to look for an agent (it reads the file, so the language server is not sent files you did not open), and two overlapping reads of the contract diff can no longer move a class back and announce a state twice.

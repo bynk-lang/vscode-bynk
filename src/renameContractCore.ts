@@ -630,8 +630,9 @@ export function replacesOffer(ctx: RenameContext, serverVersion: string | undefi
  *  version), a lock that records the old name, and a declaration whose
  *  single-line shape the insertion recognises; `insertion` is `undefined` when
  *  the declaration could not be read. A field stored by an agent is not offered:
- *  the server does not rename a `store` field at v0.884.8 (bynk-lang/bynk#4980),
- *  so one is not reached through F2, and the rule keeps it so if it ever is. */
+ *  a server before v0.902.16 does not rename a `store` field (bynk-lang/bynk#4980),
+ *  and from there one is reached through F2 with the warn-only modal: `replaces`
+ *  on a `store` field is a follow-up to #227, so it stays unoffered. */
 export function fieldOffer(
   ctx: RenameContext,
   serverVersion: string | undefined,
