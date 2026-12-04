@@ -1,7 +1,7 @@
 // #227 slice 1: the modal copy, the budget and the typeModel read.
 
 import * as assert from "assert";
-import { classifyRename, readRenameLock, scanDeclaration, replacesOffer, type RenameContext } from "../../src/renameContractCore";
+import { classifyRename, readLockedSymbol, scanDeclaration, replacesOffer, type RenameContext } from "../../src/renameContractCore";
 import {
   ANYWAY_TITLE,
   CANCEL_TITLE,
@@ -15,22 +15,6 @@ import {
   withBudget,
 } from "../../src/renameContractPromptCore";
 
-const LOCK = `version = 2
-
-[agents."shop.Cart"]
-version = 1
-floor = 1
-
-[[agents."shop.Cart".shapes]]
-version = 1
-additive = false
-
-[[agents."shop.Cart".shapes.fields]]
-name = "owner"
-kind = "Cell"
-type = "String"
-refinement = "String"
-`;
 const SRC = `context shop
 
 agent Cart {
@@ -38,14 +22,18 @@ agent Cart {
   store owner: Cell[String]
 }
 `;
-const lock = readRenameLock(LOCK);
-const ctx = (needle: string): RenameContext =>
-  classifyRename({ syntax: scanDeclaration(SRC, SRC.indexOf(needle)), lock, typeModel: { status: "missing" }, wire: { status: "missing" } });
+// What the server's `bynk/lockedSymbol` says when the lock records class `shop.Cart` and its store field `owner`.
+const ctx = (needle: string): RenameContext => {
+  const syntax = scanDeclaration(SRC, SRC.indexOf(needle));
+  const kind = syntax.kind === "agent" ? "agent" : "storeField";
+  const lockedSymbol = readLockedSymbol({ lock: "read", recorded: true, kind, name: syntax.kind === "other" ? "" : syntax.name, renamedFrom: [] });
+  return classifyRename({ syntax, lockedSymbol, typeModel: { status: "missing" }, wire: { status: "missing" } });
+};
 
 describe("renameContractPromptCore: the modal (#227)", () => {
   it("an agent class with replaces: Rename with replaces is first, no explicit Cancel item", () => {
     const c = ctx("Cart {");
-    const spec = modalSpec(c, replacesOffer(c, "0.884.8"), "Basket");
+    const spec = modalSpec(c, replacesOffer(c, true), "Basket");
     assert.ok(spec);
     assert.deepStrictEqual(spec.items.map((i) => i.title), [REPLACES_TITLE, ANYWAY_TITLE]);
     assert.strictEqual(spec.message, 'Rename "Cart" to "Basket"?');

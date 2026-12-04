@@ -3,7 +3,7 @@
 // compiler's own `bynk/contractDiff` row and the diagnostics on the agent's file,
 // the picker for the server's **Add migration from version N** action and its edit
 // guards, the finder for the `_` holes in the new block, the messages, and a
-// read-only reader for the locked shape. No UI, no request, no `vscode` import and
+// read-only reader for the lock's recorded version. No UI, no request, no `vscode` import and
 // no Node import, so it is unit-tested and the web bundle could carry it.
 //
 // The rules that shape it. The step's text is the server's; nothing here writes
@@ -12,7 +12,7 @@
 // refuses any edit that names `bynk.schema.lock` or `bynk.deploy.lock`, and the
 // lock reader only reads.
 
-import { editSetAvoidsLocks, parseServerVersion, splitHeader } from "./renameContractCore";
+import { editSetAvoidsLocks } from "./renameContractCore";
 
 // --- The states of a class (4.3, 4.4) ---------------------------------------
 
@@ -352,21 +352,7 @@ export function findAgentName(text: string, name: string): { start: number; end:
  *  who clicks the row early would otherwise be told it "did not answer". */
 export const CODE_ACTION_RETRY_MS = 500;
 
-/** The version at which the server learned to write the step (bynk-lang/bynk#3794). */
-export const STEP_ACTION_MIN_VERSION = "0.872.0";
-
-/** Whether the server is known to be older than the action. An unreadable version is
- *  not "old": the request is made and its answer decides. */
-export function serverLacksStepAction(serverVersion: string | undefined): boolean {
-  const v = parseServerVersion(serverVersion);
-  const m = parseServerVersion(STEP_ACTION_MIN_VERSION)!;
-  if (!v) return false;
-  for (let i = 0; i < 3; i++) if (v[i] !== m[i]) return v[i] < m[i];
-  return false;
-}
-
 export type NoStepReason =
-  | { why: "old-server" }
   | { why: "parse-errors" }
   | { why: "unrecorded"; cls: string }
   | { why: "step-exists"; from: number; errors: string[] }
@@ -375,7 +361,6 @@ export type NoStepReason =
   | { why: "unknown" };
 
 export interface NoStepInput {
-  serverVersion?: string;
   parseError: boolean;
   /** Whether the lock records the class (`undefined`: the lock could not be read). */
   lockRecords?: boolean;
@@ -385,11 +370,10 @@ export interface NoStepInput {
   requestFailed: boolean;
 }
 
-/** Why the server offered no step, in the order of 4.2: the server's age, parse
- *  errors in the agent's file, whether the lock records the class, whether a step
+/** Why the server offered no step, in the order of 4.2: parse errors in the
+ *  agent's file, whether the lock records the class, whether a step
  *  already exists, and last the request failing. When none can be told, `unknown`. */
 export function explainNoStep(i: NoStepInput): NoStepReason {
-  if (serverLacksStepAction(i.serverVersion)) return { why: "old-server" };
   if (i.parseError) return { why: "parse-errors" };
   if (i.lockRecords === false) return { why: "unrecorded", cls: i.cls };
   if (i.stepFrom !== undefined) return { why: "step-exists", from: i.stepFrom, errors: i.stepErrors };
@@ -400,8 +384,6 @@ export function explainNoStep(i: NoStepInput): NoStepReason {
 /** The sentence for a reason the command wrote nothing. */
 export function noStepMessage(r: NoStepReason): string {
   switch (r.why) {
-    case "old-server":
-      return `This language server cannot write the step (needs bynk v${STEP_ACTION_MIN_VERSION} or later).`;
     case "parse-errors":
       return "The file has syntax errors, so the server cannot plan the step. Fix them first.";
     case "unrecorded":
@@ -443,52 +425,57 @@ export function writtenMessage(holes: number): string {
   return `Step written. Fill the \`_\` holes (${n}); the file will not parse until then.`;
 }
 
-// --- The locked shape (4.8) ---------------------------------------------------
-
-export interface LockedField {
-  name: string;
-  kind?: string;
-  type?: string;
-  refinement?: string;
-  renamedFrom: string[];
-}
+// --- The locked version (4.8) ------------------------------------------------
 
 export type LockedShape =
   | { state: "absent" | "unreadable" }
   /** The lock is readable and does not record the class. */
   | { state: "unrecorded" }
-  | { state: "ok"; version: number; fields: LockedField[] };
+  | { state: "ok"; version: number };
 
-interface ShapeRead {
-  version?: number;
-  fields: LockedField[];
-}
-
-function unquote(raw: string): string | undefined {
-  const m = /^"((?:[^"\\]|\\.)*)"$/.exec(raw);
-  return m ? m[1].replace(/\\(["\\])/g, "$1") : undefined;
-}
-
-function strings(raw: string): string[] | undefined {
-  const m = /^\[(.*)\]$/.exec(raw);
-  if (!m) return undefined;
+/** Quoted or bare TOML key segments in a table header, split on the dots that
+ *  are outside quotes. A quoted key such as `"shop.Cart"` stays whole. */
+function splitHeader(header: string): string[] | undefined {
   const out: string[] = [];
-  for (const part of m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)) out.push(part[1].replace(/\\(["\\])/g, "$1"));
-  return out;
+  let i = 0;
+  while (i < header.length) {
+    while (i < header.length && header[i] === " ") i++;
+    if (i >= header.length) break;
+    let seg = "";
+    if (header[i] === '"') {
+      i++;
+      while (i < header.length && header[i] !== '"') {
+        if (header[i] === "\\" && i + 1 < header.length) i++;
+        seg += header[i++];
+      }
+      if (i >= header.length) return undefined; // unterminated quote
+      i++;
+    } else {
+      while (i < header.length && header[i] !== "." && header[i] !== " ") seg += header[i++];
+    }
+    out.push(seg);
+    while (i < header.length && header[i] === " ") i++;
+    if (i < header.length) {
+      if (header[i] !== ".") return undefined;
+      i++;
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
-/** The shape the lock records for `unit.Class` at the class's current version, read
- *  read-only: the fields' `name`, `kind`, `type`, `refinement` and `renamed_from`.
- *  The same TOML subset as `readRenameLock` (the compiler's own serialiser at
- *  v0.884.8); text with no top-level integer `version` or an unclosed header is
- *  `unreadable`. A class the lock does not name, or whose current-version shape is
- *  missing, is `unrecorded`: nothing is stored to migrate from. */
+/** The version the lock records for `unit.Class`, read-only: the class's own
+ *  `version`, present only when a shape at that version is recorded. The
+ *  extension reads it to tell a recorded step from a waiting one (the compiler's
+ *  serialiser at v0.884.8); text with no top-level integer `version` or an
+ *  unclosed header is `unreadable`. A class the lock does not name, or whose
+ *  current-version shape is missing, is `unrecorded`: nothing is stored to
+ *  migrate from. */
 export function readLockedShape(text: string | undefined, key: string): LockedShape {
   if (text === undefined) return { state: "absent" };
   let entryVersion: number | undefined;
   let named = false;
-  const shapes: ShapeRead[] = [];
-  let mode: "top" | "none" | "agent" | "shape" | "field" = "top";
+  const shapeVersions: number[] = [];
+  let mode: "top" | "none" | "agent" | "shape" = "top";
   let sawVersion = false;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -507,11 +494,7 @@ export function readLockedShape(text: string | undefined, key: string): LockedSh
           named = true;
           mode = "agent";
         } else if (named && array && segs.length === 3 && segs[2] === "shapes") {
-          shapes.push({ fields: [] });
           mode = "shape";
-        } else if (named && array && segs.length === 4 && segs[2] === "shapes" && segs[3] === "fields" && shapes.length > 0) {
-          shapes[shapes.length - 1].fields.push({ name: "", renamedFrom: [] });
-          mode = "field";
         }
       }
       continue;
@@ -520,45 +503,17 @@ export function readLockedShape(text: string | undefined, key: string): LockedSh
       if (/^version\s*=\s*\d+\s*(?:#.*)?$/.test(line)) sawVersion = true;
       continue;
     }
-    if (mode === "none") continue;
-    const kv = /^([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (mode !== "agent" && mode !== "shape") continue;
+    const kv = /^version\s*=\s*(.*?)\s*$/.exec(line);
     if (!kv) continue;
-    const value = kv[2].replace(/\s+#.*$/, "");
-    if (kv[1] === "version") {
-      const n = /^\d+$/.test(value) ? Number(value) : undefined;
-      if (n === undefined) continue;
-      if (mode === "agent") entryVersion = n;
-      else if (mode === "shape") shapes[shapes.length - 1].version = n;
-    } else if (mode === "field") {
-      const f = shapes[shapes.length - 1].fields.slice(-1)[0];
-      if (kv[1] === "renamed_from") f.renamedFrom = strings(value) ?? [];
-      else if (kv[1] === "name" || kv[1] === "kind" || kv[1] === "type" || kv[1] === "refinement") {
-        const s = unquote(value);
-        if (s !== undefined) (f as unknown as Record<string, string>)[kv[1]] = s;
-      }
-    }
+    const value = kv[1].replace(/\s+#.*$/, "");
+    const n = /^\d+$/.test(value) ? Number(value) : undefined;
+    if (n === undefined) continue;
+    if (mode === "agent") entryVersion = n;
+    else shapeVersions.push(n);
   }
   if (!sawVersion) return { state: "unreadable" };
   if (!named || entryVersion === undefined) return { state: "unrecorded" };
-  const current = shapes.find((s) => s.version === entryVersion);
-  if (!current) return { state: "unrecorded" };
-  return { state: "ok", version: entryVersion, fields: current.fields.filter((f) => f.name !== "") };
-}
-
-/** One field as the document lists it: `name: Kind[Type]`, with ` (was a, b)` where
- *  the lock records a `renamed_from`. */
-export function lockedFieldLine(f: LockedField): string {
-  const shape = f.kind && f.type ? `${f.kind}[${f.type}]` : (f.type ?? f.kind ?? "?");
-  return `${f.name}: ${shape}${f.renamedFrom.length > 0 ? ` (was ${f.renamedFrom.join(", ")})` : ""}`;
-}
-
-/** The read-only document for a server without the action: the diagnostic's own list
- *  of what changed, then the locked shape. It does not claim to diff against the
- *  source (a record or sum is recorded with its names erased). */
-export function lockedShapeDocument(cls: string, shape: Extract<LockedShape, { state: "ok" }>, changed: string): string {
-  const head = [`${cls} as version ${shape.version} stored it`, ""];
-  if (changed.trim() !== "") head.push("What the compiler says changed:", `  ${changed.trim()}`, "");
-  head.push("Locked shape (bynk.schema.lock):", ...shape.fields.map((f) => `  ${lockedFieldLine(f)}`), "");
-  head.push("The lock records a record or sum type structurally, with its names erased, so this is not diffed against your source.");
-  return head.join("\n") + "\n";
+  if (!shapeVersions.includes(entryVersion)) return { state: "unrecorded" };
+  return { state: "ok", version: entryVersion };
 }

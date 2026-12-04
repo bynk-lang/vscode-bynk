@@ -71,23 +71,20 @@ describe("migrationRenameCore: readNonAdditiveData", () => {
 });
 
 describe("migrationRenameCore: renameOffer", () => {
-  const v = "0.902.18";
-  it("offers the one rename", () => assert.deepStrictEqual(renameOffer(data(), "shop.cart.Cart", true, v), { ok: true, from: "owner", to: "ownerName" }));
-  it("offers on the reported version when the flag is absent", () => assert.strictEqual(renameOffer(data(), "shop.cart.Cart", undefined, v).ok, true));
-  const refusals: [string, NonAdditiveData | undefined, string, boolean | undefined, string | undefined][] = [
-    ["no data", undefined, "shop.cart.Cart", true, v],
-    ["data for another class", data(), "shop.cart.Other", true, v],
-    ["an ambiguous hint", data({ renameHints: [], renameAmbiguous: true }), "shop.cart.Cart", true, v],
-    ["no hint", data({ renameHints: [] }), "shop.cart.Cart", true, v],
-    ["two hints", data({ renameHints: [{ from: "owner", to: "a" }, { from: "owner", to: "b" }] }), "shop.cart.Cart", true, v],
-    ["an old name that was not removed", data({ removed: [{ name: "other" }] }), "shop.cart.Cart", true, v],
-    ["a new name that is also removed", data({ removed: [{ name: "owner" }, { name: "ownerName" }] }), "shop.cart.Cart", true, v],
-    ["identical names", data({ renameHints: [{ from: "owner", to: "owner" }] }), "shop.cart.Cart", true, v],
-    ["a name that is not an identifier", data({ renameHints: [{ from: "owner", to: "a b" }] }), "shop.cart.Cart", true, v],
-    ["a server that does not parse the clause", data(), "shop.cart.Cart", undefined, "0.700.0"],
-    ["a server of unknown version", data(), "shop.cart.Cart", undefined, undefined],
+  it("offers the one rename", () => assert.deepStrictEqual(renameOffer(data(), "shop.cart.Cart", true), { ok: true, from: "owner", to: "ownerName" }));
+  const refusals: [string, NonAdditiveData | undefined, string, boolean | undefined][] = [
+    ["no data", undefined, "shop.cart.Cart", true],
+    ["data for another class", data(), "shop.cart.Other", true],
+    ["an ambiguous hint", data({ renameHints: [], renameAmbiguous: true }), "shop.cart.Cart", true],
+    ["no hint", data({ renameHints: [] }), "shop.cart.Cart", true],
+    ["two hints", data({ renameHints: [{ from: "owner", to: "a" }, { from: "owner", to: "b" }] }), "shop.cart.Cart", true],
+    ["an old name that was not removed", data({ removed: [{ name: "other" }] }), "shop.cart.Cart", true],
+    ["a new name that is also removed", data({ removed: [{ name: "owner" }, { name: "ownerName" }] }), "shop.cart.Cart", true],
+    ["identical names", data({ renameHints: [{ from: "owner", to: "owner" }] }), "shop.cart.Cart", true],
+    ["a name that is not an identifier", data({ renameHints: [{ from: "owner", to: "a b" }] }), "shop.cart.Cart", true],
+    ["a server that does not say it parses the clause", data(), "shop.cart.Cart", undefined],
   ];
-  for (const [what, d, cls, flag, ver] of refusals) it(`refuses ${what}`, () => assert.strictEqual(renameOffer(d, cls, flag, ver).ok, false));
+  for (const [what, d, cls, flag] of refusals) it(`refuses ${what}`, () => assert.strictEqual(renameOffer(d, cls, flag).ok, false));
 });
 
 const SRC = `context shop.cart

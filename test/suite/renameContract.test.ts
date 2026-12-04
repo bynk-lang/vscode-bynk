@@ -541,11 +541,10 @@ describe("contract-aware rename (#227)", () => {
       assert.match(doc.getText(), /^ {2}store ownerName: Cache\[String, String\] @ttl\(5\.minutes\) replaces owner$/m);
     });
 
-    it("refusals: no flag, no lockedSymbol, not recorded, an existing clause; each is Cancel first, with its reason, and applies nothing", async function () {
+    it("refusals: no flag, not recorded, an existing clause; each is Cancel first, with its reason, and applies nothing", async function () {
       this.timeout(240_000);
       const cases: [string, string | null, ReturnType<typeof client>, RegExp, string?][] = [
         ["no fieldReplaces flag", null, client({ lockedSymbol: true }, stored), /experimental\.fieldReplaces/],
-        ["no lockedSymbol (the lock reader decides)", LOCK, client({ fieldReplaces: true }, null), /bynk\/lockedSymbol/],
         ["not recorded", null, client({ lockedSymbol: true, fieldReplaces: true }, { ...stored, recorded: false }), /does not record/],
         ["an existing clause", null, client({ lockedSymbol: true, fieldReplaces: true }, stored), /already has/, SRC.replace("store owner: Cell[String]", "store owner: Cell[String] replaces before")],
       ];
@@ -621,6 +620,40 @@ describe("contract-aware rename (#227)", () => {
     assert.match(doc.getText(), /Basket\("k"\)/);
   });
 
+  /** Deps whose client advertises `bynk/lockedSymbol` and answers that the lock records class `Cart`. */
+  function lockedClassDeps() {
+    const recorded = { lock: "read", recorded: true, kind: "agent", name: "Cart", renamedFrom: [] };
+    return {
+      client: () =>
+        ({
+          initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: { experimental: { lockedSymbol: true } } },
+          sendRequest: async () => recorded,
+        }) as never,
+      hub: () => undefined,
+      log: () => undefined,
+    };
+  }
+
+  it("a server that does not advertise lockedSymbol fails closed: its rename, no modal, and the log says it needs a newer bynk", async function () {
+    this.timeout(120_000);
+    const { uri, doc } = await project({});
+    const at0 = at(doc, "Cart {");
+    const range = new vscode.Range(at0, at0.translate(0, 4));
+    const logs: string[] = [];
+    const deps = {
+      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
+      hub: () => undefined,
+      log: (l: string) => void logs.push(l),
+    };
+    const stub = stubModal(() => "Rename anyway");
+    const serverEdit = new vscode.WorkspaceEdit();
+    serverEdit.replace(uri, range, "Basket");
+    const edit = await provideContractAwareRename(deps, doc, at0, "Basket", new vscode.CancellationTokenSource().token, () => serverEdit);
+    assert.ok(edit && edit.size > 0, "the server's edit comes back");
+    assert.strictEqual(stub.modals.length, 0, "no modal: nothing says the lock records the class");
+    assert.ok(logs.some((l) => /needs a newer bynk/.test(l)), logs.join("\n"));
+  });
+
   it("a cancelled request raises no modal and returns no edit, however late the cancel comes", async function () {
     this.timeout(120_000);
     const { uri, doc } = await project({});
@@ -631,12 +664,8 @@ describe("contract-aware rename (#227)", () => {
       e.replace(uri, range, "Basket");
       return e;
     };
-    // A client that reports a supported server and no experimental requests.
-    const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
-      hub: () => undefined,
-      log: () => undefined,
-    };
+    // A client that advertises `bynk/lockedSymbol` and says the lock records the class.
+    const deps = lockedClassDeps();
     const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
 
     // Not cancelled: the modal is raised (the control).
@@ -661,11 +690,7 @@ describe("contract-aware rename (#227)", () => {
     const { uri, doc } = await project({});
     const at0 = at(doc, "Cart {");
     const range = new vscode.Range(at0, at0.translate(0, 4));
-    const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
-      hub: () => undefined,
-      log: () => undefined,
-    };
+    const deps = lockedClassDeps();
     const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
     const live = new vscode.CancellationTokenSource();
     const serverEdit = new vscode.WorkspaceEdit();
@@ -779,10 +804,8 @@ describe("contract-aware rename (#227)", () => {
       assert.ok(logs.some((l) => /shape this version does not read/.test(l)));
     });
 
-    it("the fieldReplaces flag offers the clause; a server at the minimum without it is still offered it by version", async function () {
+    it("the fieldReplaces flag offers the clause; without it the modal is Cancel and Rename anyway, saying a newer bynk is needed", async function () {
       this.timeout(180_000);
-      // Servers below v0.791.0 are below the supported minimum (#308), where a rename stays plain, so the old
-      // "flag beats an old version" case cannot arise; part 2 of #308 removes the version fallback this covers.
       const recorded = answerFor({ lock: "read", recorded: true, kind: "eventField", name: "orderId", renamedFrom: [] });
       const flagged = client({ experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
       const a = await eventRename(null, flagged, "Cancel");
@@ -791,7 +814,8 @@ describe("contract-aware rename (#227)", () => {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       const unflagged = client({ experimental: { lockedSymbol: true }, send: recorded });
       const b = await eventRename(null, unflagged, "Cancel");
-      assert.deepStrictEqual(b.stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+      assert.deepStrictEqual(b.stub.modals[0].titles, ["Cancel", "Rename anyway"]);
+      assert.match(b.stub.modals[0].options.detail ?? "", /needs a newer bynk/);
     });
 
     it("a record field gets replaces only when the server says it is recorded; the server's refusal to answer is warn-only", async function () {

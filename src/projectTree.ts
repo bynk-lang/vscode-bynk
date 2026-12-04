@@ -747,7 +747,7 @@ export function registerProjectTree(
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
-    // #228: the read-only locked-shape document for a server without the step action.
+    // #228: the read-only documents of Compare Stored Shape.
     registerLockedShapeProvider(),
     // #228: "Write Migration Step…", over the server's own code action.
     registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
