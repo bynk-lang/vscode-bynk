@@ -58,9 +58,10 @@ export class TraceStores {
     return from.source && from.source.kind === "production" ? this.production.inEnvironment(from.source.environment, id) : this.dev.byId(id);
   }
 
-  /** `trace` as the page is given it, its callees joined by `joined`. */
-  view(trace: RequestTrace, resolve: (file: string) => string | undefined): TraceView {
-    return toTraceView(trace, resolve, (id) => this.joined(trace, id));
+  /** `trace` as the page is given it, its callees joined by `joined`. `resolveIn(root, file)` places a
+   *  `.bynk` path inside **the trace's own root** (`trace.root`): never another project's. */
+  view(trace: RequestTrace, resolveIn: (root: string | undefined, file: string) => string | undefined): TraceView {
+    return toTraceView(trace, (file) => resolveIn(trace.root, file), (id) => this.joined(trace, id));
   }
 
   /** Forget the production traces of one environment (Stop), or all of them. The dev store is untouched. */

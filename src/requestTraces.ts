@@ -7,7 +7,7 @@
 
 import * as vscode from "vscode";
 
-import { isInside } from "./pathInside";
+import * as fs from "node:fs";
 import { collectNested, sameRouteShape, traceChoiceLabel, type TimingSource } from "./requestTimingCore";
 import {
   newestTraceTarget,
@@ -16,6 +16,7 @@ import {
   type TraceView,
   traceRelevant,
 } from "./requestTraceCore";
+import { resolveFrameFile } from "./tailProblemsCore";
 import { productionNote, type ProductionInfo } from "./tailSamplingCore";
 import { TraceStores } from "./traceStoresCore";
 import type { SequenceModel } from "./webview/types";
@@ -30,8 +31,7 @@ export const onDidChangeRequestTraces = changed.event;
 
 /** A request the local dev server served. */
 export function recordRequestTrace(trace: RequestTrace, root: vscode.Uri): void {
-  stores.add({ ...trace, source: { kind: "dev" } });
-  sessionRoot = root;
+  stores.add({ ...trace, source: { kind: "dev" }, root: root.fsPath });
   changed.fire();
 }
 
@@ -44,8 +44,7 @@ export function clearRequestTraces(): void {
 /** A sampled request a deployed Worker recorded, read through `bynk tail` (its `source` names the
  *  environment and Worker). In memory only, bounded tighter than the dev store (3.2). */
 export function recordProductionTrace(trace: RequestTrace, root: vscode.Uri): void {
-  stores.add(trace);
-  sessionRoot = root;
+  stores.add({ ...trace, root: root.fsPath });
   changed.fire();
 }
 
@@ -67,21 +66,25 @@ export function productionNoteText(): string | undefined {
   return productionNote(productionInfo?.());
 }
 
-/** The project the traces' paths are relative to. */
-let sessionRoot: vscode.Uri | undefined;
-
-/** A path as the driver writes it (project-relative, or absolute for a frame)
- *  as a document URI, or `undefined` for one that leaves the project. */
-function resolve(file: string): string | undefined {
-  if (!sessionRoot) return undefined;
-  const root = sessionRoot.fsPath;
-  const full = vscode.Uri.joinPath(sessionRoot, ...file.split(/[\\/]/).filter((p) => p !== "")).fsPath;
-  const target = /^([/\\]|[A-Za-z]:)/.test(file) ? file : full;
-  return isInside(root, target) ? vscode.Uri.file(target).toString() : undefined;
+/** A path as the driver writes it (project-relative, or absolute for a frame) as a document URI, placed
+ *  inside the **trace's own project root**; `undefined` for one that leaves it (a `..`, a path elsewhere,
+ *  a symlink out) or for a trace with no root. */
+function resolveIn(root: string | undefined, file: string): string | undefined {
+  if (!root) return undefined;
+  const target = resolveFrameFile(root, file, realpath);
+  return target ? vscode.Uri.file(target).toString() : undefined;
 }
 
+const realpath = (p: string): string | undefined => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return undefined;
+  }
+};
+
 function view(trace: RequestTrace): TraceView {
-  return stores.view(trace, resolve);
+  return stores.view(trace, resolveIn);
 }
 
 /** The traces that belong on the diagram of `model` in `uri`, newest first. */

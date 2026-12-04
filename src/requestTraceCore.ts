@@ -93,6 +93,10 @@ export interface RequestTrace {
   receivedAt: number;
   /** Where it came from; absent is the local dev server. */
   source?: TraceSource;
+  /** The project root its `.bynk` paths resolve against, set by the host when it is recorded (not on the
+   *  wire). Kept **on the trace**, so a trace from one project never resolves against another's root, and
+   *  it goes when the trace is evicted. */
+  root?: string;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

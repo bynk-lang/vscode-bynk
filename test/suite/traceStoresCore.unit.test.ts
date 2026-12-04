@@ -4,6 +4,7 @@
 import * as assert from "assert";
 
 import { parseTraceKey, type RequestTrace, sameSource, sourceLabel, TraceStore, traceKey } from "../../src/requestTraceCore";
+import { resolveFrameFile } from "../../src/tailProblemsCore";
 import { filterBySource, PRODUCTION_LIMITS, sourceFromValue, sourcesOf, sourceValue, TraceStores } from "../../src/traceStoresCore";
 
 function trace(over: Partial<RequestTrace> = {}): RequestTrace {
@@ -188,5 +189,44 @@ describe("the source filter (5.3)", () => {
       assert.deepStrictEqual(sourceFromValue(typeof f === "string" ? f : sourceValue(f)), f);
     }
     for (const v of ["", "weird", "prod:"]) assert.strictEqual(sourceFromValue(v), "auto");
+  });
+});
+
+describe("a trace resolves .bynk paths against its own project root, never another's (5.1)", () => {
+  const withStep = (root: string | undefined, over: Partial<RequestTrace> = {}): RequestTrace =>
+    trace({ ...over, root, steps: [{ kind: "capability", target: "Db.query", span: { file: "src/x.bynk", line: 3, col: 1 }, ms: 1, outcome: "ok" }], fault: { message: "boom", frames: ["at f (src/x.bynk:3:1)", "at g (/work/b/src/y.bynk:1:1)"] } });
+  const resolveIn = (root: string | undefined, file: string) => (root ? resolveFrameFile(root, file) : undefined);
+
+  it("places the same relative path in each trace's own project", () => {
+    const s = new TraceStores();
+    const a = s.add(withStep("/work/a", { id: "a", source: { kind: "production", environment: "staging", worker: "w1" } }));
+    const b = s.add(withStep("/work/b", { id: "b", route: "GET /other", source: { kind: "production", environment: "staging", worker: "w2" } }));
+    assert.strictEqual(s.view(a, resolveIn).steps[0].at?.uri, "/work/a/src/x.bynk");
+    assert.strictEqual(s.view(b, resolveIn).steps[0].at?.uri, "/work/b/src/x.bynk");
+    // The frame's absolute path is placed only where it is inside this trace's root.
+    assert.strictEqual(s.view(b, resolveIn).fault?.frames[1].at?.uri, "/work/b/src/y.bynk");
+    assert.strictEqual(s.view(a, resolveIn).fault?.frames[1].at, null, "another project's file is not this trace's");
+  });
+
+  it("places nothing for a trace with no root", () => {
+    const s = new TraceStores();
+    const t = s.add(withStep(undefined));
+    const v = s.view(t, resolveIn);
+    assert.strictEqual(v.steps[0].at, null);
+    assert.ok(v.fault?.frames.every((f) => f.at === null));
+  });
+
+  it("refuses a path that leaves the trace's root", () => {
+    const s = new TraceStores();
+    const t = s.add({ ...withStep("/work/a"), steps: [{ kind: "capability", target: "T", span: { file: "../b/src/x.bynk", line: 1, col: 1 }, ms: 1, outcome: "ok" }] });
+    assert.strictEqual(s.view(t, resolveIn).steps[0].at, null);
+  });
+
+  it("keeps the root with the trace, so evicting the trace forgets it", () => {
+    const store = new TraceStore({ perHandler: 1, handlers: 5 });
+    store.add(withStep("/work/a", { id: "old", source: { kind: "production", environment: "staging", worker: "w" } }));
+    store.add(withStep("/work/b", { id: "new", source: { kind: "production", environment: "staging", worker: "w" } }));
+    assert.strictEqual(store.byKey("prod:staging:w:old"), undefined);
+    assert.strictEqual(store.byKey("prod:staging:w:new")?.root, "/work/b");
   });
 });
