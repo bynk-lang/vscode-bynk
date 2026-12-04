@@ -93,7 +93,7 @@ export function sizeLineOf(size: NonNullable<DeployNode["size"]>): string {
 
 /** Lines above the rows: stereotype, name, action, then the drift, the size, the
  *  versions, then a refusal. */
-const headerLines = (n: DeployNode): number => 3 + (n.drift ? 1 : 0) + (n.size ? 1 : 0) + (n.versions ? 1 : 0) + (n.refused ? 1 : 0);
+const headerLines = (n: DeployNode): number => 3 + (n.drift ? 1 : 0) + (n.size ? 1 : 0) + (n.assets ? 1 : 0) + (n.versions ? 1 : 0) + (n.refused ? 1 : 0);
 
 interface Sized {
   w: number;
@@ -113,6 +113,7 @@ export function workerSize(n: DeployNode, measure: TextMeasurer): Sized {
     measure.width(actionTextOf(n), "small"),
     ...(n.drift ? [measure.width(n.drift.text, "small")] : []),
     ...(n.size ? [measure.width(sizeLineOf(n.size), "small")] : []),
+    ...(n.assets ? [measure.width(n.assets.text, "small")] : []),
     ...(n.versions ? [measure.width(n.versions, "small")] : []),
     ...(n.refused ? [measure.width(REFUSED_TEXT, "small")] : []),
     ...n.contexts.map((c) => measure.width(c.name, "label") + 16),

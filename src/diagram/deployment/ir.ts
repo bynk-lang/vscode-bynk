@@ -7,6 +7,7 @@
 import { ownChipKind, type Binding, type DeploymentModel, type Trigger } from "../../deploymentCore";
 import { clip } from "../../deploymentDiagramCore";
 import type { DeploymentOverlay } from "../../deploymentOverlayCore";
+import { assetsDetail, assetsLine } from "../../workerAssetsCore";
 import { sizeBadge, versionsLine } from "../../deploymentFacetsCore";
 
 export type ChipKind = Binding["kind"];
@@ -55,6 +56,8 @@ export interface DeployNode {
   size?: { text: string; state: "ok" | "near" | "over"; stateText: string; detail: string };
   /** `live v2 → target v1` from the opt-in version facet (#222). */
   versions?: string;
+  /** `assets: 12 files, 40 KiB`, only when the plan reported assets (#303); `detail` is the tooltip. */
+  assets?: { text: string; detail: string };
   /** A refusal names this Worker: outlined, with the word "refused". */
   refused?: boolean;
   /** Drawn from the groups and the ledger before any plan: no action to show. */
@@ -160,9 +163,11 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
   const nodes = model.workers.map((w): DeployNode => {
     const badge = sizeBadge(w.facets.size);
     const versions = w.facets.versions;
+    const assets = w.facets.assets;
     return {
     id: w.id,
     ...(badge ? { size: { text: clip(badge.text, LINE), state: badge.state, stateText: badge.stateText, detail: clip(badge.tooltip.join("\n")) } } : {}),
+    ...(assets ? { assets: { text: clip(assetsLine(assets), LINE), detail: clip(assetsDetail(assets)) } } : {}),
     ...(versions ? { versions: clip(versionsLine(versions), LINE) } : {}),
     ...(w.uploadOrder !== undefined ? { order: w.uploadOrder } : {}),
     action: w.action,

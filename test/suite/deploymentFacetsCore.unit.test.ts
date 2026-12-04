@@ -124,6 +124,15 @@ describe("mergeFacets: overlay providers (#222, #223)", () => {
     assert.ok(merged.workers.every((w) => w.facets.versions === undefined));
   });
 
+  it("never lets an overlay replace or add the plan's assets (#303)", () => {
+    const planned = { directory: "workers/core/assets", files: 2, bytes: 10 };
+    const base = { ...model, workers: model.workers.map((w, i) => (i === 0 ? { ...w, facets: { ...w.facets, assets: planned } } : w)) };
+    const other = { directory: "elsewhere", files: 99, bytes: 99 };
+    const merged = mergeFacets(base, [provider(new Map<string, Partial<Facets>>([[id, { assets: other }], [base.workers[1].id, { assets: other }]]))]);
+    assert.deepStrictEqual(merged.workers[0].facets.assets, planned);
+    assert.strictEqual(merged.workers[1].facets.assets, undefined);
+  });
+
   it("later providers win on a facet two share, and no providers is the same model", () => {
     const a = provider(new Map([[id, { versions: { live: "a" } }]]));
     const b = provider(new Map([[id, { versions: { live: "b" } }]]));
