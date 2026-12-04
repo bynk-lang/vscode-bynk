@@ -321,7 +321,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
       const pick = stubPick((labels) => labels[0]);
       assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
       restore();
-      assert.deepStrictEqual(pick.picks, [["Rename with replaces", "Write migration step instead"]]);
+      assert.deepStrictEqual(pick.picks, [["Rename with replaces", "Write migration step instead", "Compare Stored Shape…"]]);
       assert.deepStrictEqual(edited, [p.filePath]);
       const doc = await vscode.workspace.openTextDocument(p.file);
       assert.ok(doc.getText().includes("store ownerName: Cell[String] replaces owner\n"), doc.getText());
