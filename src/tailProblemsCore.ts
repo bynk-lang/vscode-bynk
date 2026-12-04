@@ -11,7 +11,6 @@
 
 import * as path from "node:path";
 
-import { lowerDriveLetter } from "./driveLetter";
 import { isInside } from "./pathInside";
 import { parseFrameLocation } from "./requestTraceCore";
 import { type ErrorGroup, type ErrorGroups, formatAge, type Occurrence } from "./tailGroupsCore";
@@ -44,7 +43,7 @@ export function resolveFrameFile(root: string, file: string, realpath?: (p: stri
  *  document and an edit would not mark its entries stale. (`platform` is for the tests.) */
 export function canonicalPath(p: string, platform: NodeJS.Platform = process.platform): string {
   const resolved = (platform === "win32" ? path.win32 : path.posix).resolve(p);
-  return platform === "win32" ? lowerDriveLetter(resolved) : resolved;
+  return platform === "win32" ? resolved.replace(/^([A-Za-z]):/, (_m, d: string) => `${d.toLowerCase()}:`) : resolved;
 }
 
 /** The files edited since the watch started (4.4). Every `.bynk` edit while a watch is active is
