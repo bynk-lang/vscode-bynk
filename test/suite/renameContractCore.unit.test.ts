@@ -547,6 +547,19 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
     assert.deepStrictEqual(replacesOffer(e, "0.884.8"), { ok: true });
     const st = classify(store, answered(LS.storeTotal));
     assert.ok(st.kind === "field" && st.lockRecordsField && st.where.join() === "store,locked");
+    assert.strictEqual(st.lockedSymbolAnswered, true);
+    assert.strictEqual(st.storeDecl, true, "the server-answered path marks the store declaration");
+    assert.strictEqual((e as { storeDecl?: true }).storeDecl, undefined, "an event field is not one");
+    assert.deepStrictEqual(fieldOffer(st, "0.902.18", true, fieldReplacesInsertion("  store total: Cell[Int]", 8, "total")), { ok: true });
+  });
+
+  it("the lock reader's store field is not marked as the server's answer, so it is never offered replaces", () => {
+    const viaReader = classifyRename({ syntax: scanDeclaration(SRC, at(SRC, "owner: Cell")), lock: readRenameLock(LOCK), typeModel: noTm, wire: noWire });
+    assert.ok(viaReader.kind === "field" && viaReader.lockRecordsField && !viaReader.lockedSymbolAnswered);
+    assert.strictEqual(viaReader.storeDecl, true, "the lock-reader path marks it too");
+    const heldRecord = classifyRename({ syntax: scanDeclaration(SRC, at(SRC, "street")), lock: readRenameLock(LOCK), typeModel: { status: "ok", boundary: { wire: false, store: ["Cart"] } }, wire: noWire });
+    assert.ok(heldRecord.kind === "field" && heldRecord.where.includes("store") && heldRecord.storeDecl === undefined, "a record field an agent stores is not a store declaration");
+    assert.ok(!fieldOffer(viaReader, "0.902.18", true, fieldReplacesInsertion("  store owner: Cell[String]", 8, "owner")).ok);
   });
 
   it("a field the locked owner does not record yet is warn-only; the wrong kind is plain", () => {
@@ -639,9 +652,44 @@ describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
     assert.deepStrictEqual(fieldOffer(field(), "0.100.0", true, ok), { ok: true });
   });
 
-  it("a stored field is refused with the #4980 reason, whatever else holds", () => {
-    const offer = fieldOffer(field({ owner: "Cart", name: "total", where: ["store", "locked"] }), "0.884.8", true, ok);
-    assert.ok(!offer.ok && /stored field/.test(offer.reason) && /#4980/.test(offer.reason));
+  describe("a stored field (bynk-lang/bynk#4980)", () => {
+    const store = (over: Partial<Extract<RenameContext, { kind: "field" }>> = {}) =>
+      field({ owner: "Cart", name: "total", where: ["store", "locked"], lockedSymbolAnswered: true, storeDecl: true, ...over });
+
+    it("is offered on the server's flag and its lockedSymbol answer, whatever the version", () => {
+      assert.deepStrictEqual(fieldOffer(store(), "0.902.18", true, ok), { ok: true });
+      assert.deepStrictEqual(fieldOffer(store(), "0.100.0", true, ok), { ok: true });
+    });
+
+    it("is refused without the fieldReplaces flag, though the version would allow a record or event field", () => {
+      const offer = fieldOffer(store(), "0.902.18", false, ok);
+      assert.ok(!offer.ok && /experimental\.fieldReplaces/.test(offer.reason));
+      assert.ok(fieldOffer(field(), "0.902.18", false, ok).ok, "control: an event field still goes by version");
+    });
+
+    it("a record field held in agent state is not a store declaration: refused with the #4981 reason, even with flag and answer", () => {
+      const held = field({ owner: "Address", name: "street", where: ["store"], lockedSymbolAnswered: true });
+      const offer = fieldOffer(held, "0.902.18", true, ok);
+      assert.ok(!offer.ok && /record field held in agent state/.test(offer.reason) && /#4981/.test(offer.reason));
+      assert.ok(!/bynk\/lockedSymbol/.test(offer.reason), "not the store declaration's reasons");
+    });
+
+    it("is refused when the answer was not the server's (the lock reader, or an answer from no request)", () => {
+      for (const answered of [false, undefined]) {
+        const offer = fieldOffer(store({ lockedSymbolAnswered: answered }), "0.902.18", true, ok);
+        assert.ok(!offer.ok && /bynk\/lockedSymbol/.test(offer.reason), String(answered));
+      }
+    });
+
+    it("is refused when the lock does not record it, or a clause exists, or the insertion is refused", () => {
+      const notRecorded = fieldOffer(store({ lockRecordsField: false }), "0.902.18", true, ok);
+      assert.ok(!notRecorded.ok && /does not record/.test(notRecorded.reason));
+      const clause = fieldOffer(store({ hasReplaces: true }), "0.902.18", true, ok);
+      assert.ok(!clause.ok && /already has/.test(clause.reason));
+      const refused = fieldOffer(store(), "0.902.18", true, multi);
+      assert.ok(!refused.ok && /block comment/.test(refused.reason));
+      assert.ok(!fieldOffer(store(), "0.902.18", true, undefined).ok);
+    });
   });
 
   it("a refused insertion carries its own reason", () => {
