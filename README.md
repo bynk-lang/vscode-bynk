@@ -533,6 +533,17 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
   Review Pending npm Requirements…** shows each package, what asks for it and
   why, and approves one package at a time; **Approve all** asks you to confirm.
 
+#### Watching production
+
+**Bynk: Watch Production Errors…** runs `bynk tail --format json` for one deployed Worker and counts its exceptions in the status bar (the Problems entries and the trace overlay follow). It is built to be easy to see and easy to stop:
+
+- **Off until you ask.** Nothing streams when you open a project. Each start shows a modal saying what it reads (exceptions and sampled request traces), which Workers, that it is **kept in memory only and never saved**, how it stops, and the cost and limits: tailing is not stored by Cloudflare and is not documented as billed, it takes one of a Worker's 10 live-log slots (two windows are two slots), Cloudflare may drop messages under heavy traffic without saying so (so counts are lower bounds), and a sampled request adds one log line to the Worker.
+- **Visibly on, one click to stop.** The status bar item exists exactly while a watch does; its menu stops it, and so does **Bynk: Stop Watching Production**. It also stops by itself after `bynk.production.idleMinutes` (60) with no event, and when the window closes. Stopping clears everything it held.
+- **Nothing written to disk, no credential.** Events live in memory. No Output channel receives them (VS Code writes a channel's content to its log folder). Log lines are counted and never kept; an exception's message is redacted and truncated before anything keeps it. The extension never stores, reads or asks for a Cloudflare credential: `bynk` and Wrangler use their own login, or `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment VS Code started in.
+- **Lines come from your working copy.** Frames are mapped through the code you have now, which may differ from what is deployed.
+
+If the stream drops it reconnects (five attempts, with a backoff) and says counts may be incomplete. If it cannot start (for example Wrangler needs you to log in), it offers **Open in a terminal**, where Wrangler can ask.
+
 ### Views of the project
 
 - **Project sidebar** — a **Bynk** view in the activity bar lists the project's
@@ -771,6 +782,8 @@ Available from the Command Palette under **Bynk**:
 | **Bynk: Measure Worker Sizes** | Run `bynk build --target workers --format json` and show each Worker's uncompressed size against Cloudflare's limit in the status bar and the Environments view. Needs `bynk` v0.884.8 or later and an installed `wrangler`. |
 | **Bynk: Check Deploy Readiness…** | Pick an environment and a scope and see every check that could stop or spoil a deploy: contract and schema changes, pending migrations, secrets, orphans, a context moving Worker script, tests. Read-only. **Deploy…** and **Show Deploy Plan** run it first. |
 | **Bynk: Tail Deployed Logs…** | Pick an environment (and a context or Worker group, when there are several) and stream the deployed Worker's logs with `bynk tail`, in a terminal, with stack frames at their `.bynk` lines. Needs a `bynk` with the command (v0.436.0 or newer). |
+| **Bynk: Watch Production Errors…** | Read a deployed Worker's exceptions and sampled request traces with `bynk tail --format json`, and count the exceptions in a status bar item (`Production: staging · 1 Worker · 14 errors`) that exists exactly while a watch does. Off until you ask: each start asks first (see **Watching production** above). One Worker per watch by default. |
+| **Bynk: Stop Watching Production** | End the watch and clear what it held. Listed only while something is being watched; the status bar item's menu also stops one environment. |
 | **Bynk: Copy Playground Link** / **Bynk: Open in Playground** | Share the selection (or a single-file program, whole) as a [playground](https://playground.bynk-lang.dev) link. The code is compressed into the URL fragment, so it never reaches a server; a snippet too large for a link is refused, not truncated. The link opens your code as it is; the playground's Run calls only the `on call` handler of a `service playground`, so code without one opens and shows diagnostics but Run has nothing to call (the command says so). Also in the editor context menu, and on the web. |
 | **Bynk: Export OpenAPI…** | Write an OpenAPI 3.1 document for the project's `from http` services (`bynk openapi`), as JSON or YAML by file name. |
 | **Bynk: Apply Fixes Across Project…** | Pick diagnostic codes (those in the Problems panel, or typed) and apply only their fixes in every file with `bynk check --fix=<codes>`: the project-wide version of the per-file Fix All, for a migration such as the per-file `consumes` warnings. Saves open Bynk files first; reports the files changed and what remains. |
@@ -819,6 +832,13 @@ its own, and is restored after **Developer: Reload Window**.
 | `bynk.dependencies.upgradeLenses` | `true` | Show an upgrade CodeLens above each registry dependency in `bynk.toml` when a newer version exists. Each package is looked up at most once per session. |
 | `bynk.dev.basePort` | empty (8787) | First port the dev server allocates (`bynk dev --base-port`): context *i* is served on this port + *i*. |
 | `bynk.dev.traceRequests` | `true` | Start the dev server with `bynk dev --trace-events`, so each request can be shown as a trace over its handler's sequence diagram. The dev build records each call's kind, target, `.bynk` location, time and outcome, never argument values, and adds the `nodejs_als` compatibility flag. The flag is passed only to a `bynk` of v0.627.1 or later (v0.632.2 follows a call across Workers); with an older or unreadable one the dev server starts without it and the Bynk Logs channel says so once. |
+| `bynk.production.confirmStart` | `true` | Ask before **Watch Production Errors…** starts, saying what it reads, where it is kept, which Workers and account, and the cost and limits. |
+| `bynk.production.maxWorkers` | `1` | Workers a production watch follows at once, 1 to 4. Each `bynk tail` rebuilds the shared `.bynk/tail` directory that a running one reads its source maps from, so a second can leave the first one's frames unmapped. Each is also one of a Worker's 10 live-log slots. |
+| `bynk.production.idleMinutes` | `60` | Stop a production watch after this many minutes with no event, and say so. `0` never stops on idle. |
+| `bynk.production.status` | `all` | `all` keeps every request. `error` passes `--status error` to Wrangler, which reduces what leaves Cloudflare but filters by the request's outcome (so it can miss an exception a handler reported in a request that ended `ok`) and hides sampled traces. Applied at the next start. |
+| `bynk.production.method` | `[]` | HTTP methods to keep (`--method`); empty keeps all. |
+| `bynk.production.samplingRate` | empty | Wrangler's own message sampling (`--sampling-rate`), above 0 and at most 1. It drops messages, so counts become lower bounds. |
+| `bynk.production.messages` | `redacted` | What is kept of an exception's message: `redacted` strips control characters, replaces email-shaped strings, long numbers, UUIDs and token-shaped runs, and truncates it (best effort: a message can carry anything the Worker wrote); `hidden` keeps no message text. |
 | `bynk.dev.args` | `[]` | Extra arguments forwarded to `wrangler dev` after `--` (for example `["--var", "KEY:value"]`). |
 
 A `bynk: dev` task in `tasks.json` can narrow the contexts and move the ports,
