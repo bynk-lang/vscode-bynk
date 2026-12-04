@@ -43,6 +43,7 @@ import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import { isStale, isWithin, marksStale, OverlayFeed, withOverlay } from "./deploymentOverlayCore";
 import {
   mergeFacets,
+  sizeTrendFacets,
   revertibleWorkers,
   revertPresetFor,
   type OverlayProvider,
@@ -50,6 +51,7 @@ import {
   versionsFromRevertPlan,
   type VersionsNote,
 } from "./deploymentFacetsCore";
+import { onDidChangeWorkerSizes, sizesFor } from "./workerSizes";
 import type { Facets } from "./deploymentCore";
 import { revertArgs, revertOutcome, type RevertPlan } from "./revertCore";
 import type { ViewRefresh } from "./viewRefresh";
@@ -149,6 +151,14 @@ export function registerDeploymentDiagram(
       return { dispose: () => void versionListeners.delete(l) };
     },
   };
+  // #226: the size trend, from the size history the plan run recorded. Read at compose time.
+  const sizeTrendProvider: OverlayProvider = {
+    facets: (model) => {
+      const h = target && model.environment === target.environment ? sizesFor(target.root, target.environment)?.history : undefined;
+      return sizeTrendFacets(model, h);
+    },
+    onDidChange: (l) => onDidChangeWorkerSizes(l),
+  };
   const shared = diagramMessages(context, "deployment diagram");
   context.subscriptions.push({ dispose: () => shared.dispose() });
   let latest = 0;
@@ -189,7 +199,7 @@ export function registerDeploymentDiagram(
     if (!base || !feed.current) return undefined;
     const withExtras = withOverlay(base, feed.current, isStale(planStartedAt, lastEditAt));
     // The overlays' facets (versions) join the plan's Workers; the ledger says which may be reverted.
-    const model = withExtras.model ? mergeFacets(withExtras.model, [versionsProvider]) : undefined;
+    const model = withExtras.model ? mergeFacets(withExtras.model, [versionsProvider, sizeTrendProvider]) : undefined;
     const note = versionsFor()?.note;
     return {
       ...withExtras,
@@ -657,6 +667,7 @@ export function registerDeploymentDiagram(
     { dispose: () => panel?.dispose() },
     { dispose: () => output?.dispose() },
     versionsProvider.onDidChange(() => present()),
+    sizeTrendProvider.onDidChange(() => present()),
     registerLocalCommand("bynk.showDeploymentDiagram", (preset?: unknown) => show(preset)),
     // Not in package.json: what the open page was given, for the integration tests.
     vscode.commands.registerCommand("bynk._deploymentDiagram", () => shown),

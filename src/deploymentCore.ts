@@ -116,6 +116,9 @@ export interface WorkerVersions {
 export interface Facets {
   size?: BundleSize;
   versions?: WorkerVersions;
+  /** #226: the change in `size.rawBytes` since the measurement before; an overlay's, from the
+   *  size history (`sizeTrendFacets`). Absent when there is no earlier measurement. */
+  sizeTrend?: number;
 }
 
 export interface DeployEdge {

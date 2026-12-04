@@ -158,7 +158,7 @@ export function toDiagram(model: DeploymentModel, overlay?: DeploymentOverlay, o
   const drift = new Map((overlay?.workers ?? []).map((o) => [o.id, o] as const));
   const refused = new Set(overlay?.refused ?? []);
   const nodes = model.workers.map((w): DeployNode => {
-    const badge = sizeBadge(w.facets.size);
+    const badge = sizeBadge(w.facets.size, undefined, w.facets.sizeTrend);
     const versions = w.facets.versions;
     return {
     id: w.id,

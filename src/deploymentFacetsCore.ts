@@ -13,7 +13,7 @@ import { clip } from "./deploymentDiagramCore";
 import { readLedger, recordOf } from "./deploymentOverlayCore";
 import { limitOf, DEFAULT_PLAN } from "./platformLimitsCore";
 import type { RevertPlan } from "./revertCore";
-import { type BudgetState, type BundleSize, classify, formatBytes, formatPercent, MODULES_SHOWN } from "./workerSizeCore";
+import { type BudgetState, type BundleSize, type ScopeHistory, classify, formatBytes, formatPercent, formatTrend, MODULES_SHOWN, trendOf } from "./workerSizeCore";
 
 // ---- Size ----------------------------------------------------------------------
 
@@ -46,7 +46,7 @@ const isCount = (n: unknown): n is number => typeof n === "number" && Number.isF
 /** The badge for a Worker's size, or `undefined` when there is no usable size or no
  *  limit to compare with: the drawing then has no badge, never "0" or "NaN". Amber
  *  past 80 % of the limit, red past the limit, by `rawBytes`. */
-export function sizeBadge(size: BundleSize | undefined, trustPlan: boolean = TRUST_PLAN_LIMIT_BYTES): SizeBadge | undefined {
+export function sizeBadge(size: BundleSize | undefined, trustPlan: boolean = TRUST_PLAN_LIMIT_BYTES, trend?: number): SizeBadge | undefined {
   if (!size || !isCount(size.rawBytes)) return undefined;
   const limit = diagramSizeLimit(size, trustPlan);
   if (limit === undefined) return undefined;
@@ -55,6 +55,7 @@ export function sizeBadge(size: BundleSize | undefined, trustPlan: boolean = TRU
     `Uncompressed: about ${formatBytes(size.rawBytes)} of ${formatBytes(limit)} (${formatPercent(size.rawBytes / limit)})`,
   ];
   if (isCount(size.gzipBytes)) tooltip.push(`Compressed (not limited): about ${formatBytes(size.gzipBytes)}`);
+  if (typeof trend === "number" && Number.isSafeInteger(trend)) tooltip.push(formatTrend(trend));
   if (state === "over") tooltip.push("Over the limit: Cloudflare refuses the upload.");
   else if (state === "near") tooltip.push("Past 80% of the limit.");
   const modules = (Array.isArray(size.largestModules) ? size.largestModules : []).filter((m) => m && typeof m.name === "string" && isCount(m.bytes));
@@ -68,6 +69,24 @@ export function sizeBadge(size: BundleSize | undefined, trustPlan: boolean = TRU
     stateText: state === "over" ? "over the limit" : state === "near" ? "past 80% of the limit" : "within the limit",
     tooltip,
   };
+}
+
+/** Each Worker's size trend (#226), from the size history: the change in its uncompressed
+ *  size since the measurement before the latest. Only for a Worker whose latest recorded
+ *  size is the very size the drawing shows: a plan that was not recorded (one context, or
+ *  one Worker) would otherwise be compared with an older measurement and say a change that
+ *  is not the drawing's. A Worker with no earlier measurement has no entry. */
+export function sizeTrendFacets(model: DeploymentModel, history: ScopeHistory | undefined): Map<string, Partial<Facets>> {
+  const out = new Map<string, Partial<Facets>>();
+  if (!history) return out;
+  for (const w of model.workers) {
+    const shown = w.facets.size;
+    const recorded = history.latest.workers.find((x) => x.worker === w.id);
+    if (!shown || !recorded || recorded.rawBytes !== shown.rawBytes) continue;
+    const trend = trendOf(history, w.id);
+    if (trend !== undefined) out.set(w.id, { sizeTrend: trend });
+  }
+  return out;
 }
 
 // ---- Overlay providers ---------------------------------------------------------
