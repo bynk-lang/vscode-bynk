@@ -16,6 +16,8 @@
 import {
   compareTraces,
   formatMs,
+  isRoutePattern,
+  routeMatchesPattern,
   routeShape,
   type StepKind,
   type StepOutcome,
@@ -337,9 +339,18 @@ export function traceChoiceLabel(t: TraceView, time: string): string {
   return `${t.route} · ${t.status} · ${formatMs(t.durationMs)} · ${time}`;
 }
 
-/** Whether two traces are the same route in the same Worker: what a comparison needs. */
+/** Whether two traces are the same route in the same Worker: what a comparison needs.
+ *  Two concrete routes (or two patterns) are the same when they share a shape. A
+ *  deployed Worker reports a declared pattern (`GET /users/:name`), a local one the
+ *  concrete path (`GET /users/alice`): they are the same route when the pattern
+ *  serves the path, segment by segment. */
 export function sameRouteShape(a: TraceView, b: TraceView): boolean {
-  return a.context === b.context && routeShape(a.route) === routeShape(b.route);
+  if (a.context !== b.context) return false;
+  if (routeShape(a.route) === routeShape(b.route)) return true;
+  const [pa, pb] = [isRoutePattern(a.route), isRoutePattern(b.route)];
+  if (pa && !pb) return routeMatchesPattern(b.route, a.route);
+  if (pb && !pa) return routeMatchesPattern(a.route, b.route);
+  return false;
 }
 
 // -- Time axis. --

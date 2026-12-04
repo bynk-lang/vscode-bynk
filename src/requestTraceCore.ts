@@ -151,9 +151,50 @@ export function routeShape(route: string): string {
   const path = rest.split(/[?#]/, 1)[0] ?? "";
   const shaped = path
     .split("/")
-    .map((seg) => (looksLikeValue(seg) ? ":" : seg))
+    .map((seg) => (looksLikeValue(seg) || isPatternSegment(seg) ? ":" : seg))
     .join("/");
   return `${method.toUpperCase()} ${shaped}`;
+}
+
+/** A segment of a declared route pattern rather than of a concrete path: `:id`
+ *  (one segment) or `*key` (the rest). A deployed Worker's `request` event
+ *  reports its route this way (`POST /orders/:id`; bynk `tail.rs`
+ *  `trace_route`), where `bynk dev` reports the concrete path. */
+function isPatternSegment(segment: string): boolean {
+  return segment.startsWith(":") || segment.startsWith("*");
+}
+
+/** The method and the path segments of a route, query dropped. */
+function routeParts(route: string): { method: string; segments: string[] } {
+  const [method = "", rest = ""] = route.split(/\s+/, 2);
+  const path = rest.split(/[?#]/, 1)[0] ?? "";
+  return { method: method.toUpperCase(), segments: path.replace(/^\//, "").split("/") };
+}
+
+/** Whether a route is a declared pattern (has a `:name` or `*rest` segment). */
+export function isRoutePattern(route: string): boolean {
+  return routeParts(route).segments.some(isPatternSegment);
+}
+
+/** Whether the concrete route `concrete` is served by the declared pattern
+ *  `pattern`, segment by segment, as bynk's own matcher reads it (`tail.rs`
+ *  `match_rank`): the methods are equal, a `:name` segment matches any one
+ *  segment, a `*rest` segment matches the rest (none included), and any other
+ *  segment must be equal. `routeShape` alone cannot say this: a local
+ *  `/users/alice` does not look like a value, so it keeps its name and never
+ *  equals the pattern `/users/:name`. */
+export function routeMatchesPattern(concrete: string, pattern: string): boolean {
+  const c = routeParts(concrete);
+  const p = routeParts(pattern);
+  if (c.method !== p.method) return false;
+  for (let i = 0; i < p.segments.length; i++) {
+    const seg = p.segments[i];
+    if (seg.startsWith("*")) return true;
+    const have = c.segments[i];
+    if (have === undefined || have === "") return false;
+    if (!seg.startsWith(":") && seg !== have) return false;
+  }
+  return c.segments.length === p.segments.length;
 }
 
 export class TraceStore {

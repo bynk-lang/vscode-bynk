@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft for the maintainer's approval (4 December 2026). Design only: no feature code in this change. Section 6 (privacy and cost) holds numbered decisions that need an answer before any slice starts; section 11 holds the open questions, each with a recommendation. |
+| **Status** | Settled (4 December 2026): the maintainer answered section 6.2 (P1 to P12) and section 11 (questions 1 to 13) as recommended. Slices follow in section 10, one PR each, slice 3 first. |
 | **Issues** | #223 (Production errors as problems) and #224 (Production request traces in the sequence overlay and timing diagram). One document, because both read the same stream. Builds on the sequence overlay (#143, `src/requestTraces.ts`, `src/requestTraceCore.ts`), the timing diagram (#218, `src/requestTimingCore.ts`), the deployment diagram's overlay point (`docs/design/deployment-diagram.md` 3.3) and the Environments view (`src/environmentsView.ts`). |
 | **Pinned toolchain** | bynk v0.902.18 (`package.json` `bynkServerVersion`). |
 | **Verified against** | The compiler source at tag `v0.902.18` (`bynk-lang/bynk`, commit `0b6d78c`, read-only), the Cloudflare documentation as searched on 4 December 2026, and this repository at `8f0ad17`. |
@@ -299,6 +299,8 @@ The tail messages exist on the developer's machine only because the developer ra
 
 ### 6.2 Decisions for the maintainer
 
+**Decided 4 December 2026: all as recommended (P1 to P12). The privacy rules are binding on every slice.**
+
 **P1. Streaming is explicit, and each start says what it will do.** Recommend: every start shows a modal naming the environment, the Workers, "reads exceptions and sampled request traces through `bynk tail`; keeps them in memory only; stops after 60 minutes", with **Watch** and **Cancel**. A setting `bynk.production.confirmStart` (default true) lets a user skip it. Never started by opening a project, by a setting, or by another command.
 
 **P2. Request data is never shown or kept beyond what the events carry.** The extension reads the four event types and nothing from headers, bodies or queries (bynk reads none either, 6.1). The route is the pattern. Recommend adding a **parser test that a recorded line with a header, a query string and a body-like field produces a record without them**, to hold the line if bynk ever adds a field. Accept that the *raw path* is in the Cloudflare-side trace line of a sampled request (2.4); the extension never sees it.
@@ -394,6 +396,8 @@ Each slice is one pull request. Shared layer first, and no slice starts a stream
 - **Slice 6 (S, conditional on the compiler): fewer workarounds.** When bynk ships event times, an overload event, or one stream for several Workers (F1, F2, F4), the extension drops the matching workaround (receipt time, the "may be incomplete" note, the staggered start). Not started without them.
 
 ## 11. Open questions
+
+**Decided 4 December 2026: all as recommended (questions 1 to 13).** The upstream findings in section 12 are the maintainer's to file; no slice waits on them.
 
 1. **The privacy decisions.** P1 to P12 are decisions in 6.2. Reply to each (or "as recommended"). **Recommend** all as written; P4 and P6 are the ones I would not move without a reason.
 2. **Problems entry wording (P4).** (a) Name, count, age only; the message in the tree (recommended). (b) Include the redacted message. **Recommend (a)** because of what reads diagnostics (section 1).
