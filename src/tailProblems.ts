@@ -14,11 +14,13 @@ import {
   buildErrorTree,
   buildLensInputs,
   buildProblems,
-  type LensInput,
+  canonicalPath,
   lensTitle,
+  type PlacedGroup,
   placeGroups,
   PROBLEM_CODE,
   PROBLEM_SOURCE,
+  StaleFiles,
   type TreeModel,
 } from "./tailProblemsCore";
 
@@ -43,12 +45,16 @@ const ICONS: Record<TreeModel["kind"], string> = {
   frame: "symbol-method",
 };
 
-class ErrorsTree implements vscode.TreeDataProvider<TreeModel> {
+class ErrorsTree implements vscode.TreeDataProvider<TreeModel>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.emitter.event;
   private roots: TreeModel[] = [];
   private readonly parents = new Map<string, TreeModel>();
   private readonly byId = new Map<string, TreeModel>();
+
+  dispose(): void {
+    this.emitter.dispose();
+  }
 
   set(roots: TreeModel[]): void {
     this.roots = roots;
@@ -98,17 +104,24 @@ class ErrorsTree implements vscode.TreeDataProvider<TreeModel> {
 }
 
 /** The lens over a handler (or over the line, when no handler is found). */
-class ErrorLenses implements vscode.CodeLensProvider {
+class ErrorLenses implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.emitter.event;
-  inputs: LensInput[] = [];
+  /** What is placed on files now, set by each render. */
+  placed: readonly PlacedGroup[] = [];
+  constructor(private readonly hub: TailHubCore) {}
 
   fire(): void {
     this.emitter.fire();
   }
 
+  dispose(): void {
+    this.emitter.dispose();
+  }
+
   async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
-    const here = this.inputs.filter((l) => l.file === document.uri.fsPath);
+    const file = canonicalPath(document.uri.fsPath);
+    const here = this.placed.filter((p) => p.file === file);
     if (here.length === 0) return [];
     let symbols: vscode.DocumentSymbol[] = [];
     try {
@@ -116,9 +129,13 @@ class ErrorLenses implements vscode.CodeLensProvider {
     } catch {
       symbols = [];
     }
-    return here.map((l) => {
-      const handler = enclosingHandler(symbols, { line: l.line - 1, character: 0 });
-      const line = handler ? handler.symbol.range.start.line : Math.max(0, l.line - 1);
+    // Anchor each frame's line to its handler, then merge: one lens per handler and environment.
+    const anchor = (_file: string, line: number) => {
+      const handler = enclosingHandler(symbols, { line: line - 1, character: 0 });
+      return handler ? handler.symbol.range.start.line + 1 : line;
+    };
+    return buildLensInputs(this.hub.groups, here, Date.now(), anchor).map((l) => {
+      const line = Math.max(0, l.line - 1);
       return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
         title: lensTitle(l),
         command: "bynk.production.revealGroup",
@@ -136,11 +153,11 @@ export interface ProductionErrorsUi extends vscode.Disposable {
 
 export function registerProductionProblems(context: vscode.ExtensionContext, hub: TailHubCore): ProductionErrorsUi {
   const collection = vscode.languages.createDiagnosticCollection("bynk-production");
-  const lenses = new ErrorLenses();
+  const lenses = new ErrorLenses(hub);
   const tree = new ErrorsTree();
   const view = vscode.window.createTreeView("bynk.productionErrors", { treeDataProvider: tree, showCollapseAll: true });
   /** Files edited since the watch started: their entries say so (4.4). */
-  const changed = new Set<string>();
+  const stale = new StaleFiles();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ageTimer: ReturnType<typeof setInterval> | undefined;
   const files = new Set<string>();
@@ -151,21 +168,21 @@ export function registerProductionProblems(context: vscode.ExtensionContext, hub
     if (!hub.active || hub.groups.size === 0) {
       collection.clear();
       files.clear();
-      lenses.inputs = [];
+      lenses.placed = [];
       tree.set([]);
       lenses.fire();
       if (!hub.active) {
-        changed.clear();
+        stale.clear();
         if (ageTimer) clearInterval(ageTimer);
         ageTimer = undefined;
       }
       return;
     }
     if (!ageTimer) ageTimer = setInterval(() => render(), AGE_MS);
-    const { placed } = placeGroups(hub.groups.all(), (e) => hub.rootOf(e), realpath);
+    const { placed } = placeGroups(hub.groups.all(), (e, w) => hub.rootOf(e, w), realpath);
     const builtAt = new Date(hub.startedAt() ?? now).toLocaleTimeString();
     const byFile = new Map<string, vscode.Diagnostic[]>();
-    for (const e of buildProblems(hub.groups, placed, now, changed, builtAt)) {
+    for (const e of buildProblems(hub.groups, placed, now, stale.set, builtAt)) {
       const uri = vscode.Uri.file(e.file);
       const range = new vscode.Range(e.line - 1, 0, e.line - 1, Number.MAX_SAFE_INTEGER);
       const d = new vscode.Diagnostic(range, e.message, e.severity === "warning" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information);
@@ -178,8 +195,8 @@ export function registerProductionProblems(context: vscode.ExtensionContext, hub
     for (const [file, list] of byFile) collection.set(vscode.Uri.file(file), list);
     files.clear();
     for (const f of byFile.keys()) files.add(f);
-    lenses.inputs = buildLensInputs(hub.groups, placed, now);
-    tree.set(buildErrorTree(hub.groups, now, (e) => hub.rootOf(e), realpath));
+    lenses.placed = placed;
+    tree.set(buildErrorTree(hub.groups, now, (e, w) => hub.rootOf(e, w), realpath));
     lenses.fire();
   }
 
@@ -196,18 +213,21 @@ export function registerProductionProblems(context: vscode.ExtensionContext, hub
   context.subscriptions.push(
     collection,
     view,
+    tree,
+    lenses,
     ui,
     vscode.languages.registerCodeLensProvider({ language: "bynk" }, lenses),
     vscode.commands.registerCommand("bynk.production.revealGroup", (id: unknown) => {
       const node = typeof id === "string" ? tree.find(id) : undefined;
       if (node) void view.reveal(node, { select: true, focus: true, expand: true });
     }),
-    // An edit makes the line a stale claim (4.4): the entry stays listed, as Information, and says so.
+    // An edit makes the line a stale claim (4.4). Every .bynk edit while a watch is active is recorded,
+    // not only a file that already has an entry: an exception can arrive after the edit. The entries
+    // are re-rendered only when this file has any.
     vscode.workspace.onDidChangeTextDocument((e) => {
       const file = e.document.uri.fsPath;
-      if (e.contentChanges.length === 0 || !files.has(file) || changed.has(file)) return;
-      changed.add(file);
-      ui.refresh();
+      const added = stale.record({ file, languageId: e.document.languageId, changes: e.contentChanges.length, watching: hub.active });
+      if (added && files.has(canonicalPath(file))) ui.refresh();
     }),
   );
   return ui;

@@ -37,6 +37,43 @@ export function resolveFrameFile(root: string, file: string, realpath?: (p: stri
   return target;
 }
 
+/** `p` as one canonical absolute path, the same on both sides of every comparison. VS Code's
+ *  `uri.fsPath` lowercases a Windows drive letter (`c:\\work`), while a frame keeps its own
+ *  (`C:\\work`), and a raw string comparison would never match the two: the lens would not find its
+ *  document and an edit would not mark its entries stale. (`platform` is for the tests.) */
+export function canonicalPath(p: string, platform: NodeJS.Platform = process.platform): string {
+  const resolved = (platform === "win32" ? path.win32 : path.posix).resolve(p);
+  return platform === "win32" ? resolved.replace(/^([A-Za-z]):/, (_m, d: string) => `${d.toLowerCase()}:`) : resolved;
+}
+
+/** The files edited since the watch started (4.4). Every `.bynk` edit while a watch is active is
+ *  recorded, whether or not the file has an entry yet: an exception can arrive after the edit, and its
+ *  line then refers to code that is no longer there. */
+export class StaleFiles {
+  private readonly files = new Set<string>();
+
+  /** An edit of `file`. Returns whether it newly marked the file. */
+  record(edit: { file: string; languageId: string; changes: number; watching: boolean; platform?: NodeJS.Platform }): boolean {
+    if (!edit.watching || edit.changes === 0 || edit.languageId !== "bynk") return false;
+    const file = canonicalPath(edit.file, edit.platform);
+    if (this.files.has(file)) return false;
+    this.files.add(file);
+    return true;
+  }
+
+  has(file: string, platform?: NodeJS.Platform): boolean {
+    return this.files.has(canonicalPath(file, platform));
+  }
+
+  get set(): ReadonlySet<string> {
+    return this.files;
+  }
+
+  clear(): void {
+    this.files.clear();
+  }
+}
+
 export interface PlacedGroup {
   group: ErrorGroup;
   /** The absolute path of the file the top frame is in. */
@@ -48,17 +85,21 @@ export interface PlacedGroup {
 
 /** Split `groups` into those with a top `.bynk` frame inside their environment's root (they get a
  *  Problems entry and a lens) and the rest (tree only). */
+export type RootOf = (environment: string, worker: string) => string | undefined;
+
 export function placeGroups(
   groups: readonly ErrorGroup[],
-  rootOf: (environment: string) => string | undefined,
+  rootOf: RootOf,
   realpath?: (p: string) => string | undefined,
 ): { placed: PlacedGroup[]; unplaced: ErrorGroup[] } {
   const placed: PlacedGroup[] = [];
   const unplaced: ErrorGroup[] = [];
   for (const group of groups) {
-    const root = rootOf(group.environment);
-    const file = group.top && root ? resolveFrameFile(root, group.top.file, realpath) : undefined;
-    if (group.top && file) placed.push({ group, file, line: group.top.line, col: group.top.col });
+    // By environment and Worker: two projects can watch the same environment, and a relative frame
+    // must resolve against the project its Worker belongs to.
+    const root = rootOf(group.environment, group.worker);
+    const resolved = group.top && root ? resolveFrameFile(root, group.top.file, realpath) : undefined;
+    if (group.top && resolved) placed.push({ group, file: canonicalPath(resolved), line: group.top.line, col: group.top.col });
     else unplaced.push(group);
   }
   return { placed, unplaced };
@@ -113,13 +154,13 @@ export function buildProblems(
 
 export interface LensInput {
   file: string;
-  /** 1-based line of the exception's top frame; the caller anchors it to the enclosing handler. */
+  /** 1-based line the lens sits on: the enclosing handler's first line, else the frame's line. */
   line: number;
   environment: string;
-  /** Errors in the last hour, summed over the groups at this place; the groups' total when none. */
+  /** Errors in the last hour over every group anchored here; their total when none is recent. */
   count: number;
   recent: boolean;
-  /** The first group here, which a click reveals. */
+  /** The first group here, which a click reveals (an opaque id). */
   key: string;
 }
 
@@ -128,23 +169,26 @@ export function lensTitle(l: Pick<LensInput, "count" | "recent" | "environment">
   return `⚠ ${n} production error${n === 1 ? "" : "s"} ${l.recent ? "in the last hour" : "earlier in this watch"} (${l.environment})`;
 }
 
-/** One lens input per (file, line, environment). */
-export function buildLensInputs(groups: ErrorGroups, placed: readonly PlacedGroup[], now: number): LensInput[] {
-  const by = new Map<string, LensInput>();
+/** One lens per (file, anchor line, environment). `anchorLine` moves a frame's line to where the lens
+ *  sits (the handler's first line); groups are merged **after** anchoring, so two errors at different
+ *  lines of one handler are one lens carrying the handler's true total, not two stacked lenses that
+ *  each read as the total. */
+export function buildLensInputs(
+  groups: ErrorGroups,
+  placed: readonly PlacedGroup[],
+  now: number,
+  anchorLine: (file: string, line: number) => number = (_file, line) => line,
+): LensInput[] {
+  const by = new Map<string, { input: LensInput; hour: number; total: number }>();
   for (const { group, file, line } of placed) {
-    const id = `${file}\u0000${line}\u0000${group.environment}`;
-    const hour = groups.lastHour(group, now);
-    const have = by.get(id);
-    if (have) {
-      if (hour > 0) {
-        have.count = have.recent ? have.count + hour : hour;
-        have.recent = true;
-      } else if (!have.recent) have.count += group.count;
-    } else {
-      by.set(id, { file, line, environment: group.environment, count: hour > 0 ? hour : group.count, recent: hour > 0, key: group.id });
-    }
+    const at = anchorLine(file, line);
+    const id = `${file}\u0000${at}\u0000${group.environment}`;
+    const entry = by.get(id) ?? { input: { file, line: at, environment: group.environment, count: 0, recent: false, key: group.id }, hour: 0, total: 0 };
+    entry.hour += groups.lastHour(group, now);
+    entry.total += group.count;
+    by.set(id, entry);
   }
-  return [...by.values()];
+  return [...by.values()].map(({ input, hour, total }) => ({ ...input, recent: hour > 0, count: hour > 0 ? hour : total }));
 }
 
 // -- The tree (the only place the redacted message appears) --
@@ -199,11 +243,11 @@ function groupNode(
   groups: ErrorGroups,
   g: ErrorGroup,
   now: number,
-  rootOf: (environment: string) => string | undefined,
+  rootOf: RootOf,
   realpath: ((p: string) => string | undefined) | undefined,
 ): TreeModel {
   const hour = groups.lastHour(g, now);
-  const root = rootOf(g.environment);
+  const root = rootOf(g.environment, g.worker);
   return {
     id: g.id,
     kind: "group",
@@ -220,7 +264,7 @@ function groupNode(
 export function buildErrorTree(
   groups: ErrorGroups,
   now: number,
-  rootOf: (environment: string) => string | undefined,
+  rootOf: RootOf,
   realpath?: (p: string) => string | undefined,
 ): TreeModel[] {
   const { placed, unplaced } = placeGroups(groups.all(), rootOf, realpath);

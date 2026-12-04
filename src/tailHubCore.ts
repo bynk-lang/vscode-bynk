@@ -268,10 +268,15 @@ export class TailHubCore {
     };
   }
 
-  /** The project root of a watched environment, for placing frames inside the workspace. */
-  rootOf(environment: string): string | undefined {
-    for (const e of this.entries.values()) if (e.request.environment === environment) return e.request.root;
-    return undefined;
+  /** The project root a Worker's frames resolve against. Keyed by environment **and Worker**: two
+   *  projects can watch the same environment, and a relative frame must not be resolved against the
+   *  other one's root. The Worker is the name `tail_started` reported; with no match, an environment
+   *  watched by exactly one session answers with its root, and an ambiguous one with none. */
+  rootOf(environment: string, worker: string): string | undefined {
+    const inEnvironment = [...this.entries.values()].filter((e) => e.request.environment === environment);
+    const exact = inEnvironment.find((e) => e.session.info().worker === worker);
+    if (exact) return exact.request.root;
+    return inEnvironment.length === 1 ? inEnvironment[0].request.root : undefined;
   }
 
   /** When the earliest live watch started. */

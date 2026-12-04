@@ -11,10 +11,12 @@ import {
   buildErrorTree,
   buildLensInputs,
   buildProblems,
+  canonicalPath,
   lensTitle,
   placeGroups,
   resolveFrameFile,
   STALE_SUFFIX,
+  StaleFiles,
   type TreeModel,
 } from "../../src/tailProblemsCore";
 
@@ -69,7 +71,84 @@ describe("resolveFrameFile (7: no path opened outside the workspace)", () => {
   });
 });
 
+describe("canonicalPath (one form on both sides of every comparison)", () => {
+  it("lowercases a Windows drive letter, as uri.fsPath does, and keeps the rest", () => {
+    const want = "c:\\Work\\Shop\\src\\a.bynk";
+    for (const p of ["C:\\Work\\Shop\\src\\a.bynk", "c:\\Work\\Shop\\src\\a.bynk", "C:/Work/Shop/src/a.bynk", "C:\\Work\\Shop\\src\\..\\src\\a.bynk"]) {
+      assert.strictEqual(canonicalPath(p, "win32"), want, p);
+    }
+  });
+  it("leaves a UNC path and a POSIX path as they are", () => {
+    assert.strictEqual(canonicalPath("\\\\server\\share\\a.bynk", "win32"), "\\\\server\\share\\a.bynk");
+    assert.strictEqual(canonicalPath("/work/shop/src/../src/a.bynk", "linux"), "/work/shop/src/a.bynk");
+    assert.strictEqual(canonicalPath("/Work/Shop/a.bynk", "darwin"), "/Work/Shop/a.bynk", "case is kept off Windows");
+  });
+});
+
+describe("StaleFiles (4.4: every edit while a watch is active, entry or not)", () => {
+  const edit = (over: Partial<Parameters<StaleFiles["record"]>[0]> = {}) => ({ file: "/work/shop/src/a.bynk", languageId: "bynk", changes: 1, watching: true, platform: "linux" as const, ...over });
+
+  it("records an edit of a file that has no entry yet, so an exception arriving later is marked", () => {
+    const stale = new StaleFiles();
+    assert.strictEqual(stale.record(edit()), true);
+    // The exception arrives afterwards: its entry is Information, not a Warning on a possibly moved line.
+    const g = new ErrorGroups();
+    g.add("staging", exception({ frames: ["at f (src/a.bynk:3:1)"] }), NOW);
+    const { placed } = placeGroups(g.all(), rootOf);
+    const [entry] = buildProblems(g, placed, NOW, stale.set, "14:02");
+    assert.strictEqual(entry.severity, "information");
+    assert.ok(entry.message.endsWith(`(${STALE_SUFFIX})`));
+  });
+
+  it("records a file once, and says whether it newly marked it", () => {
+    const stale = new StaleFiles();
+    assert.strictEqual(stale.record(edit()), true);
+    assert.strictEqual(stale.record(edit()), false);
+    assert.ok(stale.has("/work/shop/src/a.bynk", "linux"));
+  });
+
+  it("ignores an edit with no content change, a file that is not Bynk, and any edit when nothing is watched", () => {
+    const stale = new StaleFiles();
+    assert.strictEqual(stale.record(edit({ changes: 0 })), false);
+    assert.strictEqual(stale.record(edit({ languageId: "typescript" })), false);
+    assert.strictEqual(stale.record(edit({ watching: false })), false);
+    assert.strictEqual(stale.set.size, 0);
+  });
+
+  it("matches a Windows file however its drive letter is spelled", () => {
+    const stale = new StaleFiles();
+    stale.record(edit({ file: "c:\\work\\shop\\src\\a.bynk", platform: "win32" })); // uri.fsPath: lowercase
+    assert.ok(stale.has("C:\\work\\shop\\src\\a.bynk", "win32"), "a frame's own spelling");
+  });
+
+  it("forgets everything on clear", () => {
+    const stale = new StaleFiles();
+    stale.record(edit());
+    stale.clear();
+    assert.strictEqual(stale.set.size, 0);
+  });
+});
+
 describe("placeGroups", () => {
+  it("resolves a relative frame against the project its Worker belongs to, never another project's (same environment)", () => {
+    const roots: Record<string, string> = { "staging\u0000shop-orders": "/work/a", "staging\u0000shop-pay": "/work/b" };
+    const lookup = (env: string, worker: string) => roots[`${env}\u0000${worker}`];
+    const g = new ErrorGroups();
+    g.add("staging", exception({ worker: "shop-orders", frames: ["at f (src/x.bynk:1:1)"] }), NOW);
+    g.add("staging", exception({ worker: "shop-pay", frames: ["at f (src/x.bynk:1:1)"] }), NOW);
+    g.add("staging", exception({ worker: "unknown", frames: ["at f (src/x.bynk:1:1)"] }), NOW);
+    const { placed, unplaced } = placeGroups(g.all(), lookup);
+    assert.deepStrictEqual(placed.map((p) => [p.group.worker, p.file]).sort(), [["shop-orders", "/work/a/src/x.bynk"], ["shop-pay", "/work/b/src/x.bynk"]]);
+    assert.deepStrictEqual(unplaced.map((u) => u.worker), ["unknown"], "an ambiguous Worker is not placed, rather than guessed");
+  });
+
+  it("gives every placed file in its canonical form", () => {
+    const g = new ErrorGroups();
+    g.add("staging", exception(), NOW);
+    const { placed } = placeGroups(g.all(), rootOf);
+    assert.strictEqual(placed[0].file, canonicalPath("/work/shop/src/shop/orders.bynk"));
+  });
+
   it("places a group by its top frame inside the root, and leaves the rest for the tree", () => {
     const g = new ErrorGroups();
     g.add("staging", exception(), NOW);
@@ -151,6 +230,37 @@ describe("group ids", () => {
 });
 
 describe("buildLensInputs and lensTitle", () => {
+  it("merges after anchoring: two errors at different lines of one handler are one lens with the true total", () => {
+    const g = new ErrorGroups();
+    for (let i = 0; i < 3; i++) g.add("staging", exception({ frames: ["at f (src/shop/orders.bynk:10:1)"] }), NOW);
+    for (let i = 0; i < 2; i++) g.add("staging", exception({ message: "other", frames: ["at f (src/shop/orders.bynk:14:1)"] }), NOW);
+    g.add("production", exception({ message: "p", frames: ["at f (src/shop/orders.bynk:14:1)"] }), NOW);
+    g.add("staging", exception({ message: "elsewhere", frames: ["at f (src/shop/orders.bynk:40:1)"] }), NOW);
+    const { placed } = placeGroups(g.all(), rootOf);
+    const handlerOf = (_file: string, line: number) => (line <= 20 ? 8 : 38); // lines 10 and 14 are in the handler at 8
+    const lenses = buildLensInputs(g, placed, NOW, handlerOf);
+    const staging8 = lenses.filter((l) => l.environment === "staging" && l.line === 8);
+    assert.strictEqual(staging8.length, 1, "one lens per handler and environment");
+    assert.strictEqual(staging8[0].count, 5, "3 + 2, the handler's total");
+    assert.strictEqual(lensTitle(staging8[0]), "⚠ 5 production errors in the last hour (staging)");
+    assert.strictEqual(lenses.filter((l) => l.environment === "production").length, 1, "another environment is its own lens");
+    assert.deepStrictEqual(lenses.find((l) => l.line === 38)?.count, 1, "another handler is its own lens");
+    assert.strictEqual(lenses.length, 3);
+  });
+
+  it("uses the groups' totals when none is recent, and the last hour when any is", () => {
+    const g = new ErrorGroups();
+    g.add("staging", exception({ message: "old", frames: ["at f (src/a.bynk:5:1)"] }), NOW);
+    g.add("staging", exception({ message: "old", frames: ["at f (src/a.bynk:5:1)"] }), NOW);
+    const later = NOW + 3 * 60 * MIN;
+    g.add("staging", exception({ message: "new", frames: ["at f (src/a.bynk:6:1)"] }), later);
+    const { placed } = placeGroups(g.all(), rootOf);
+    const merged = buildLensInputs(g, placed, later, () => 1);
+    assert.deepStrictEqual([merged[0].count, merged[0].recent], [1, true], "only the recent one counts as the last hour");
+    const stale = buildLensInputs(g, placed, later + 5 * 60 * MIN * 12, () => 1);
+    assert.deepStrictEqual([stale[0].count, stale[0].recent], [3, false], "nothing recent: the total, said as earlier");
+  });
+
   it("sums the groups at one place, per environment", () => {
     const g = new ErrorGroups();
     g.add("staging", exception({ message: "a" }), NOW);
