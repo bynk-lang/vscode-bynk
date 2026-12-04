@@ -10,6 +10,7 @@ import * as path from "path";
 
 import * as vscode from "vscode";
 import { projectArchitectureCoverage } from "../../src/architectureCoverageCore";
+import { parseTypeModel } from "../../src/domainModelCore";
 import type { ArchPayload } from "../../src/webview/architectureTypes";
 import { truthy, waitFor } from "./util";
 
@@ -18,11 +19,13 @@ const ARCH = "bynkArchitectureMap";
 const DOC = "bynkDocumentation";
 const SEQ = "bynkSequenceDiagram";
 const AGENT = "bynkAgentState";
+const DOMAIN = "bynkDomainModel";
 
 interface Snapshot {
   open: boolean;
   target: { uri: string; position?: { line: number; character: number } } | undefined;
   hasPayload: boolean;
+  payload?: unknown;
 }
 
 const SHOP = `context shop
@@ -59,13 +62,13 @@ describe("Bynk project view commands (#44)", () => {
 
   /** Run `command` until `view` is open on `want` with its model drawn: the
    *  server may not have committed a round for the new project yet. */
-  const opens = (command: string, args: unknown[], view: string, want: (uri: string) => boolean, what: string) =>
+  const opens = (command: string, args: unknown[], view: string, want: (uri: string) => boolean, what: string, ready: (s: Snapshot) => boolean = () => true) =>
     waitFor(
       async () => {
         await vscode.commands.executeCommand(command, ...args);
         return state(view);
       },
-      (s) => s?.open === true && s.hasPayload && s.target !== undefined && want(s.target.uri),
+      (s) => s?.open === true && s.hasPayload && s.target !== undefined && want(s.target.uri) && ready(s),
       what,
       45_000,
     );
@@ -109,6 +112,18 @@ describe("Bynk project view commands (#44)", () => {
     this.timeout(60_000);
     const s = await opens("bynk.showArchitectureMap", [shop.toString()], ARCH, (u) => u === shop.toString(), "the architecture map");
     assert.strictEqual(s.target?.uri, shop.toString());
+  });
+
+  // #220: the domain model, drawn from the pinned server's `bynk/typeModel` (v0.875.0).
+  it("bynk.showDomainModel opens the class diagram on the project's type model", async function () {
+    this.timeout(60_000);
+    const s = await opens("bynk.showDomainModel", [shop.toString()], DOMAIN, (u) => u === shop.toString(), "the domain model", (p) => (p.payload as { kind?: string } | undefined)?.kind === "answer");
+    assert.strictEqual(s.target?.uri, shop.toString());
+    const payload = s.payload as { kind: string; answer?: unknown };
+    assert.strictEqual(payload.kind, "answer", "the server answered, not a notice");
+    const read = parseTypeModel(payload.answer);
+    assert.ok(read.ok);
+    assert.deepStrictEqual(read.model.units, ["orders", "shop"]);
   });
 
   // #217: the pinned server (bynk#3784, v0.884.8) sends the extents the map's

@@ -33,7 +33,16 @@ export type StructNodeKind =
   /** `?`: where a computed write lands (ADR 0536's dashed state). */
   | "computed"
   /** A note, attached to nothing (a truncated handler). */
-  | "note";
+  | "note"
+  /** Domain model (#220): a unit's types, grouped. The type model gives no unit kind. */
+  | "unit"
+  /** Domain model: a declared type, by its kind; `type` is a kind this version does not know. */
+  | "record"
+  | "sum"
+  | "refined"
+  | "alias"
+  | "opaque"
+  | "type";
 
 export interface StructNode {
   ref: StructRef;
@@ -72,6 +81,9 @@ export interface StructNode {
   coverage?: "covered" | "partial" | "uncovered";
   /** More to say in its tooltip, under its description. */
   note?: string;
+  /** Domain model: at a boundary (wire, locked or stored). Drawn with a heavier outline; the
+   *  words are in `detail`, so the outline is never the only sign. */
+  marked?: boolean;
 }
 
 /** One line of a node's compartment. */
@@ -108,7 +120,9 @@ export type StructEdgeKind =
   /** Component view: one part calling another (a service calling an agent). */
   | "invokes"
   /** State machine: a handler moving the field from one state to another. */
-  | "transition";
+  | "transition"
+  /** Domain model (#220): one type mentions another in a field or a variant's payload. */
+  | "has";
 
 export interface StructEdge {
   ref: StructRef;

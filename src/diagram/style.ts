@@ -48,6 +48,16 @@ export const DIAGRAM_CSS = `
 .bynk-diagram .bynk-snode--capability > .bynk-snode-box,
 .bynk-diagram .bynk-snode--provider > .bynk-snode-box { fill: var(--vscode-textCodeBlock-background, var(--vscode-editor-background)); }
 .bynk-diagram .bynk-snode--adapter > .bynk-snode-box { stroke-dasharray: 5 3; }
+.bynk-diagram .bynk-snode--record > .bynk-snode-box,
+.bynk-diagram .bynk-snode--sum > .bynk-snode-box,
+.bynk-diagram .bynk-snode--refined > .bynk-snode-box,
+.bynk-diagram .bynk-snode--alias > .bynk-snode-box,
+.bynk-diagram .bynk-snode--opaque > .bynk-snode-box,
+.bynk-diagram .bynk-snode--type > .bynk-snode-box { fill: var(--vscode-textCodeBlock-background, var(--vscode-editor-background)); }
+.bynk-diagram .bynk-snode--alias > .bynk-snode-box { stroke-dasharray: 5 3; }
+.bynk-diagram .bynk-snode--opaque > .bynk-snode-box { stroke-dasharray: 2 3; }
+.bynk-diagram .bynk-marked > .bynk-snode-box { stroke-width: 2.5; }
+.bynk-diagram .bynk-sedge--has .bynk-sedge-line { stroke: var(--vscode-editor-foreground); }
 .bynk-diagram .bynk-snode--platform > .bynk-snode-box { fill: none; stroke-dasharray: 3 3; }
 .bynk-diagram .bynk-snode--platform text { fill: var(--vscode-descriptionForeground); }
 .bynk-diagram .bynk-snode--event > .bynk-snode-box { stroke: var(--vscode-charts-purple, var(--vscode-editor-foreground)); }

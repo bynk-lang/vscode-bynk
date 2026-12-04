@@ -78,7 +78,10 @@ const DESKTOP_BUDGETS = {
   // 1120 KiB (was 1112): the production errors on the Problems panel, a code lens and a tree
   // (#223, slice 2) add ~8 KiB of host logic (`tailProblemsCore.ts`, `tailProblems.ts`); main is
   // 1110 KiB and the branch 1118 KiB. The tail code stays in its own modules, easy to move out later.
-  "extension.js": 1120 * 1024,
+  // 1128 KiB (was 1120): the domain model (#220, slice 2) adds ~1.5 KiB of host logic (the
+  // command, the panel's request and the capability check; the page parses the answer, so the
+  // core stays out of the host); main is about 1119 KiB and the branch merged with it 1120.4 KiB.
+  "extension.js": 1128 * 1024,
   total: 3584 * 1024,
 };
 

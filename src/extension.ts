@@ -51,6 +51,7 @@ import { capabilityPathClientFeature } from "./capabilityPath";
 import { explainClientFeature } from "./explainView";
 import { refinedExplorerClientFeature, trustExplorerLink } from "./refinedExplorer";
 import { registerArchitectureMap } from "./architectureMap";
+import { registerDomainModel } from "./domainModelView";
 import { registerComponentView } from "./componentView";
 import { registerAgentStateView } from "./agentStateView";
 import { registerContractDiff } from "./contractDiff";
@@ -159,6 +160,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     bynkDocumentation: registerDocumentationView(context, viewRefresh) as LivePanel<unknown>,
     bynkArchitectureMap: registerArchitectureMap(context, viewRefresh) as LivePanel<unknown>,
     bynkWireContract: registerWireContract(context, viewRefresh) as LivePanel<unknown>,
+    // #220: the domain model, a class diagram of the declared types (project-scoped).
+    bynkDomainModel: registerDomainModel(context, viewRefresh) as LivePanel<unknown>,
     // #67: the request runner, on the wire contract's model.
     bynkSendRequest: registerSendRequest(context, viewRefresh) as LivePanel<unknown>,
     // #2467: project-scoped, like the architecture map.
