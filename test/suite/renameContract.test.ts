@@ -804,10 +804,8 @@ describe("contract-aware rename (#227)", () => {
       assert.ok(logs.some((l) => /shape this version does not read/.test(l)));
     });
 
-    it("the fieldReplaces flag offers the clause; a server at the minimum without it is still offered it by version", async function () {
+    it("the fieldReplaces flag offers the clause; without it the modal is Cancel and Rename anyway, saying a newer bynk is needed", async function () {
       this.timeout(180_000);
-      // Servers below v0.791.0 are below the supported minimum (#308), where a rename stays plain, so the old
-      // "flag beats an old version" case cannot arise; part 2 of #308 removes the version fallback this covers.
       const recorded = answerFor({ lock: "read", recorded: true, kind: "eventField", name: "orderId", renamedFrom: [] });
       const flagged = client({ experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
       const a = await eventRename(null, flagged, "Cancel");
@@ -816,7 +814,8 @@ describe("contract-aware rename (#227)", () => {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       const unflagged = client({ experimental: { lockedSymbol: true }, send: recorded });
       const b = await eventRename(null, unflagged, "Cancel");
-      assert.deepStrictEqual(b.stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+      assert.deepStrictEqual(b.stub.modals[0].titles, ["Cancel", "Rename anyway"]);
+      assert.match(b.stub.modals[0].options.detail ?? "", /needs a newer bynk/);
     });
 
     it("a record field gets replaces only when the server says it is recorded; the server's refusal to answer is warn-only", async function () {
