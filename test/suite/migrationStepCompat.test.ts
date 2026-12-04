@@ -239,6 +239,11 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   // #228 slice 4: the rename offer on a fake host (the real server's data is in migrationRename.test.ts).
   const RENAMED = SRC.replace("owner: Cell[Int]", "ownerName: Cell[String]");
+  // The rename tests publish their own diagnostic (with or without data) on a file the command now
+  // opens, and the real language server answers for an open file too. A lock that already records
+  // `ownerName` keeps the real server silent about this project, so the only diagnostic is the one
+  // the test publishes: the fake's claim of a rename from `owner` is then the whole evidence.
+  const LOCK_RENAMED = LOCK.replace('name = "owner"', 'name = "ownerName"').replace('path = "owner"', 'path = "ownerName"');
   const CART_DATA = {
     agent: "shop.Cart",
     lockedVersion: 1,
@@ -277,7 +282,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("rename offer: a server that sends no data on the diagnostic shows no pick (the step only, as before)", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const c = publish(p.file, undefined);
     try {
       const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
@@ -303,7 +308,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
       ["a server too old to parse the clause", CART_DATA, "0.700.0"],
     ];
     for (const [what, data, version] of bad) {
-      const p = project(RENAMED, LOCK);
+      const p = project(RENAMED, LOCK_RENAMED);
       const c = publish(p.file, data);
       try {
         const h = host(p, version, () => ({ changes: [retyped] }));
@@ -322,7 +327,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("rename offer: the one rename is offered first; the edit is one insertion in the agent's file and the lock is untouched", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const lockBefore = fs.readFileSync(p.lockPath);
     const c = publish(p.file, CART_DATA);
     try {
@@ -351,7 +356,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("rename offer: Escape writes nothing; a refused edit is retried once, then nothing is applied and the message says so", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const c = publish(p.file, CART_DATA);
     try {
       const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
@@ -401,7 +406,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("compare: a server that does not advertise agentShape is told it needs a newer bynk, with no request and no diff", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const c = publish(p.file, CART_DATA);
     try {
       const h = shapeHost(p, {}, () => Promise.reject(new Error("must not be asked")));
@@ -419,7 +424,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("compare: a diagnostic with no data is told it needs a newer bynk, with no request and no diff", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const c = publish(p.file, undefined);
     try {
       const h = shapeHost(p, { agentShape: true }, () => Promise.reject(new Error("must not be asked")));
@@ -441,7 +446,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
       ["an absent lock", () => Promise.resolve({ agent: "shop.Cart", lock: "absent", declared: [] }), "Bynk: There is no bynk.schema.lock, so there is no stored shape to compare."],
     ];
     for (const [what, answer, message] of answers) {
-      const p = project(RENAMED, LOCK);
+      const p = project(RENAMED, LOCK_RENAMED);
       const c = publish(p.file, CART_DATA);
       try {
         const h = shapeHost(p, { agentShape: true }, answer);
@@ -459,7 +464,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("rename offer: a field that already has the clause is not offered the rename (no pick); the step path runs as before", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED.replace("Cell[String]", "Cell[String] replaces owner"), LOCK);
+    const p = project(RENAMED.replace("Cell[String]", "Cell[String] replaces owner"), LOCK_RENAMED);
     const c = publish(p.file, CART_DATA);
     try {
       const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
@@ -477,7 +482,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("rename offer: a declaration the scan cannot place for certain is not offered the rename", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED.replace("Cell[String]", "Cell[String] where Foo = 1"), LOCK);
+    const p = project(RENAMED.replace("Cell[String]", "Cell[String] where Foo = 1"), LOCK_RENAMED);
     const c = publish(p.file, CART_DATA);
     try {
       const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
@@ -494,7 +499,7 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
 
   it("compare: with no client it says the language server isn't running, not that bynk is too old", async function () {
     this.timeout(60_000);
-    const p = project(RENAMED, LOCK);
+    const p = project(RENAMED, LOCK_RENAMED);
     const h = { hub: { getClient: () => undefined, cache: new ModelCache() } as unknown as ViewRefresh, unitFiles: () => [p.file.toString()], projectFile: () => p.file.toString(), roots: () => [p.root] } as StepHost;
     const seen = stubMessages();
     assert.strictEqual(await compareShape(h, p.root, "shop.Cart"), false);
