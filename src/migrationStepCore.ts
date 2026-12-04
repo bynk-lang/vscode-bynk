@@ -517,3 +517,9 @@ export function readLockedShape(text: string | undefined, key: string): LockedSh
   if (!shapeVersions.includes(entryVersion)) return { state: "unrecorded" };
   return { state: "ok", version: entryVersion };
 }
+
+/** The message to show for `cls`, unless the command reporting on `quietFor` is about
+ *  to say it itself. Only that class is muted: another class's announcement still fires. */
+export function announcementFor(message: string | undefined, cls: string, quietFor: string | undefined): string | undefined {
+  return cls === quietFor ? undefined : message;
+}

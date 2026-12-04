@@ -8,6 +8,7 @@ import {
   accessibleLabel,
   acceptedMessage,
   announces,
+  announcementFor,
   recordedMessage,
   StepTracker,
   stepFromOf,
@@ -425,5 +426,18 @@ describe("migrationStepCore: announcing accepted and recorded once", () => {
   it("words the two messages, naming the command and the new version", () => {
     assert.strictEqual(acceptedMessage("shop.Cart", 1), "shop.Cart: the migration step is accepted. Build the project (bynk compile) to record version 2.");
     assert.strictEqual(recordedMessage("shop.Cart", 2), "shop.Cart: the migration step is recorded; the class is now at version 2.");
+  });
+});
+
+describe("announcementFor: the command mutes only its own class", () => {
+  it("drops the message of the class the command reports on, and keeps another class's", () => {
+    const t = new StepTracker();
+    t.update("k|a.X", "a.X", { state: "needs", from: 1 });
+    t.update("k|a.Y", "a.Y", { state: "needs", from: 1 });
+    const x = t.update("k|a.X", "a.X", { state: "accepted", from: 1 });
+    const y = t.update("k|a.Y", "a.Y", { state: "accepted", from: 1 });
+    assert.strictEqual(announcementFor(x, "a.X", "a.X"), undefined);
+    assert.strictEqual(announcementFor(y, "a.Y", "a.X"), acceptedMessage("a.Y", 1));
+    assert.strictEqual(announcementFor(y, "a.Y", undefined), acceptedMessage("a.Y", 1));
   });
 });

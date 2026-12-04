@@ -66,11 +66,15 @@ describe("compare model with a git revision (#147)", () => {
 
   it("shows what a revision lacks, and leaves no worktree or diagnostics behind", async function () {
     this.timeout(120_000);
-    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file()));
     // The server commits its first round for the project asynchronously, so
-    // the working-tree side may not have a model yet.
+    // the working-tree side may not have a model yet. A poll that finds none
+    // still opens the diff panel, which takes the focus: each poll shows the file
+    // again, so the command starts from the project's editor every time.
     const diff = await waitFor(
-      () => vscode.commands.executeCommand<(ModelDiff & { graphs: DiffGraphs }) | undefined>("bynk.compareModel", first),
+      async () => {
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file()));
+        return vscode.commands.executeCommand<(ModelDiff & { graphs: DiffGraphs }) | undefined>("bynk.compareModel", first);
+      },
       (d): d is ModelDiff & { graphs: DiffGraphs } => !!d && d.sections.every((s) => !s.unavailable),
       "the model diff to cover every section",
       90_000,
@@ -179,9 +183,13 @@ function twoCommitRepo(prefix: string, first: string, second: string): { dir: st
 }
 
 async function diffAgainst(file: string, rev: string): Promise<ModelDiff> {
-  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+  // Each poll shows the file again: a poll that finds the working tree not yet
+  // analysed still opens the diff panel, which takes the focus.
   return waitFor(
-    () => vscode.commands.executeCommand<ModelDiff | undefined>("bynk.compareModel", rev),
+    async () => {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+      return vscode.commands.executeCommand<ModelDiff | undefined>("bynk.compareModel", rev);
+    },
     (d): d is ModelDiff => !!d && d.sections.every((s) => !s.unavailable),
     "the model diff to cover every section",
     90_000,

@@ -35,6 +35,7 @@ import {
   pullRequestRefs,
   scratchProblems,
   withoutLocations,
+  chooseProject,
   parseRefs,
   projectSubpath,
   SCRATCH_PREFIX,
@@ -52,7 +53,7 @@ import { buildGraphs } from "./modelDiffGraphCore";
 import { renderModelDiffHtml } from "./modelDiffHtml";
 import { handlerSymbols, type SymbolLike } from "./refreshScheduler";
 import { wireHandlerKey, type WireHandler } from "./wireDiffCore";
-import { activeProjectRoot } from "./projectRoots";
+import { activeProjectRoot, projectRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import { getNonce, isRevealMessage, revealLocation } from "./webviewHost";
 import type { ArchModel } from "./webview/architectureTypes";
@@ -309,6 +310,8 @@ export function registerModelDiff(
   getClient: () => LanguageClient | undefined,
 ): void {
   let panel: vscode.WebviewPanel | undefined;
+  /** The project last served, for a run that starts with no Bynk editor active. */
+  let lastRoot: vscode.Uri | undefined;
   const show = (html: (nonce: string, cspSource: string, scriptUri: string, elkUri: string) => string): void => {
     if (!panel) {
       panel = vscode.window.createWebviewPanel(
@@ -339,11 +342,30 @@ export function registerModelDiff(
       void vscode.window.showErrorMessage("Bynk: Compare Model needs the language server running.");
       return undefined;
     }
-    const root = await activeProjectRoot();
-    if (!root || root.scheme !== "file") {
+    const doc = vscode.window.activeTextEditor?.document;
+    const editor = doc?.languageId === "bynk" && doc.uri.scheme === "file" ? await projectRootFor(doc.uri) : undefined;
+    const last = lastRoot && fs.existsSync(path.join(lastRoot.fsPath, "bynk.toml")) ? lastRoot : undefined;
+    const fallback = editor || last ? undefined : await activeProjectRoot();
+    let projects: string[] = [];
+    if (!editor && !last && !fallback) {
+      const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/node_modules/**", 50);
+      projects = manifests.filter((m) => m.scheme === "file").map((m) => vscode.Uri.joinPath(m, "..").toString());
+    }
+    const chosen = chooseProject({ editor: editor?.toString(), last: last?.toString(), fallback: fallback?.toString(), projects });
+    if (!("root" in chosen)) {
+      void vscode.window.showInformationMessage(
+        chosen.why === "ambiguous"
+          ? "Bynk: Compare Model could not tell which project to compare. Open one of its .bynk files first."
+          : "Open a Bynk project (a folder with a bynk.toml) to compare its model.",
+      );
+      return undefined;
+    }
+    const root = vscode.Uri.parse(chosen.root);
+    if (root.scheme !== "file") {
       void vscode.window.showInformationMessage("Open a Bynk project (a folder with a bynk.toml) to compare its model.");
       return undefined;
     }
+    lastRoot = root;
     const repo = await repoRoot(execGit, root.fsPath);
     const sub = repo ? projectSubpath(repo, root.fsPath) : undefined;
     if (!repo || sub === undefined) {

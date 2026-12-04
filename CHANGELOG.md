@@ -12,6 +12,11 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Write Migration Step… on an accepted class** no longer shows "the migration step is accepted" twice when the command is the first to see the class accepted. Another class's announcement is unaffected.
+- **Compare Model with the diff panel focused.** Running **Bynk: Compare Model** while the diff panel (or another webview) has the focus now compares the project it last compared, if its `bynk.toml` still exists, instead of silently doing nothing; with no such project it uses the workspace's project, and says so when it cannot tell which one.
+
 ### Added
 
 - **Request timing reads `start_ms`** (slice 5 of the production observability design). A step the runtime gives a start time (`start_ms`, the offset from its request's start; reported since bynk v0.799.0, bynk-lang/bynk#3787, so the pinned server's traces have it) is drawn where it began in the request timing diagram, so overlap and gaps between steps show, for local and for production requests. A step without one is still drawn after the step before it. The legend and every export say whether a diagram's steps are all timed, some are, or none are (the old "durations only" wording is kept for the last), and the longest chain's note no longer claims that every step runs in turn.

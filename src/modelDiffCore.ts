@@ -746,3 +746,19 @@ export function sharedAgents(
 export function countChanges(diff: ModelDiff): number {
   return diff.sections.reduce((n, s) => n + s.entries.length, 0);
 }
+
+/** Which project a Compare Model run is about when it was not asked for one, in order:
+ *  the project of the active Bynk editor; the project last served (the caller passes it
+ *  only while its `bynk.toml` still exists, in or out of the workspace), which is what a
+ *  webview with the focus, the diff panel itself, falls back to; the workspace's own
+ *  fallback project; the workspace's only project. Otherwise it cannot choose, and says why. */
+export function chooseProject(c: {
+  editor?: string;
+  last?: string;
+  fallback?: string;
+  projects: readonly string[];
+}): { root: string } | { why: "none" | "ambiguous" } {
+  const root = c.editor ?? c.last ?? c.fallback ?? (c.projects.length === 1 ? c.projects[0] : undefined);
+  if (root) return { root };
+  return { why: c.projects.length === 0 ? "none" : "ambiguous" };
+}

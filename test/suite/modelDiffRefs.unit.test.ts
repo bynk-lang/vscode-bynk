@@ -4,6 +4,7 @@
 import * as assert from "assert";
 
 import {
+  chooseProject,
   dependencyWarning,
   diffSnapshots,
   firstResolvable,
@@ -185,5 +186,25 @@ describe("a pull request shape the extension no longer has (#155)", () => {
     for (const shape of [{ pullRequestModel: { base: "main" } }, { item: { base: { ref: "main" } } }, [], () => 1]) {
       assert.strictEqual(pullRequestRefs(shape), undefined);
     }
+  });
+});
+
+describe("chooseProject: which project Compare Model is about", () => {
+  it("takes the active Bynk editor's project first", () => {
+    assert.deepStrictEqual(chooseProject({ editor: "a", last: "b", fallback: "c", projects: ["a", "b"] }), { root: "a" });
+  });
+  it("takes the project last served before the workspace's own fallback, while a webview has the focus", () => {
+    assert.deepStrictEqual(chooseProject({ last: "b", fallback: "c", projects: ["c"] }), { root: "b" });
+  });
+  it("keeps a last project that is outside the workspace's projects", () => {
+    assert.deepStrictEqual(chooseProject({ last: "/tmp/repo", projects: ["/ws"] }), { root: "/tmp/repo" });
+  });
+  it("then the workspace's fallback, then its only project", () => {
+    assert.deepStrictEqual(chooseProject({ fallback: "c", projects: ["a", "b"] }), { root: "c" });
+    assert.deepStrictEqual(chooseProject({ projects: ["a"] }), { root: "a" });
+  });
+  it("says so when it cannot choose", () => {
+    assert.deepStrictEqual(chooseProject({ projects: ["a", "b"] }), { why: "ambiguous" });
+    assert.deepStrictEqual(chooseProject({ projects: [] }), { why: "none" });
   });
 });
