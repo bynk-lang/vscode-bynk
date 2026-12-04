@@ -143,7 +143,9 @@ export class TailSession {
 
   /** Stop: cancel any retry, end the child's whole process tree, and resolve when it has gone. */
   stop(): Promise<void> {
-    if (this.state === "stopped") return this.stoppedPromise;
+    // Idempotent: a second Stop (twice in a row, racing the idle stop, a removed folder, dispose)
+    // returns the stop already under way, with no second signal and no second timer.
+    if (this.stopping || this.state === "stopped") return this.stoppedPromise;
     this.stopping = true;
     this.policy.stop();
     if (this.retry) clearTimeout(this.retry);

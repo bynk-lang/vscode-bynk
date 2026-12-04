@@ -12,7 +12,7 @@ import { findProjectRoot, projectContexts, spawnBynk } from "./cli";
 import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
-import { consentText, describeStatus, type Notice, noticeText, readSettings, TailHubCore, type WatchRequest } from "./tailHubCore";
+import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, TailHubCore, type WatchRequest } from "./tailHubCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 import { workerScopes } from "./workerGroups";
 import { readWorkerGroups } from "./workerGroupsStore";
@@ -27,6 +27,8 @@ const settings = () => readSettings((key) => vscode.workspace.getConfiguration("
 
 export function registerProductionWatch(context: vscode.ExtensionContext): void {
   let item: vscode.StatusBarItem | undefined;
+  let lastWatching = false;
+  void vscode.commands.executeCommand("setContext", "bynk.production.watching", false);
   const roots = new Set<string>();
 
   const hub: TailHubCore = new TailHubCore({
@@ -39,6 +41,12 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
   /** The status bar item exists exactly while a session does (4.3): its presence answers "is this
    *  streaming?". */
   function refreshStatus(): void {
+    // Stop Watching Production is offered only while something is being watched.
+    const watching = hub.active;
+    if (watching !== lastWatching) {
+      lastWatching = watching;
+      void vscode.commands.executeCommand("setContext", "bynk.production.watching", watching);
+    }
     if (!hub.active) {
       item?.dispose();
       item = undefined;
@@ -63,12 +71,17 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
     const text = `Bynk: ${noticeText(n)}`;
     if (n.kind === "failed") {
       void vscode.window.showErrorMessage(text, "Open in a terminal", "Show details").then((choice) => {
-        if (choice === "Open in a terminal") void vscode.commands.executeCommand("bynk.tailLogs", { environment: n.environment });
+        if (choice === "Open in a terminal") void vscode.commands.executeCommand("bynk.tailLogs", terminalPreset(n.environment, n.context));
         else if (choice === "Show details") showDetails(n.environment);
       });
     } else {
       void vscode.window.showInformationMessage(text);
     }
+  }
+
+  /** What **Open in a terminal** asks `bynk.tailLogs` for: the same environment and Worker, so it does not ask again. */
+  function terminalPreset(environment: string, ctx: string | undefined): { environment: string; context?: string } {
+    return ctx !== undefined ? { environment, context: ctx } : { environment };
   }
 
   /** A failed start's stderr, shown only on request and not written anywhere (P5). */
@@ -117,7 +130,15 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
     // One Worker per watch (3.1): `bynk tail` follows one, and a second process would degrade the
     // first one's frame mapping. A group is one choice.
     let ctx: string | undefined = typeof preset?.context === "string" ? preset.context : undefined;
-    if (ctx === undefined) {
+    if (ctx !== undefined) {
+      // A group member finds no Worker of its own (`bynk tail` has no `--worker`): it is the group's
+      // key that is tailed, as for Tail Deployed Logs, and the user is told so.
+      const resolved = resolveWatchContext(ctx, await readWorkerGroups(root));
+      if (resolved.member) {
+        void vscode.window.showInformationMessage(`Bynk: ${ctx} is in the Worker group \`${resolved.context}\`, which runs as one Worker, so it is the group that is watched.`);
+      }
+      ctx = resolved.context;
+    } else {
       const choices = workerScopes(await projectContexts(root), await readWorkerGroups(root));
       if (choices.length > 1) {
         const picked = await vscode.window.showQuickPick(
@@ -160,7 +181,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
       }
     }
     for (const s of live.filter((x) => x.state === "failed")) {
-      picks.push({ label: `$(terminal) Open ${s.environment} in a terminal`, description: "where Wrangler can log in", run: () => vscode.commands.executeCommand("bynk.tailLogs", { environment: s.environment }) });
+      picks.push({ label: `$(terminal) Open ${s.environment} in a terminal`, description: "where Wrangler can log in", run: () => vscode.commands.executeCommand("bynk.tailLogs", terminalPreset(s.environment, s.context)) });
       picks.push({ label: `$(info) Show what bynk said for ${s.environment}`, run: () => showDetails(s.environment) });
     }
     picks.push({

@@ -16,6 +16,7 @@ import {
   noticeText,
   type ProductionSettings,
   readSettings,
+  resolveWatchContext,
   TailHubCore,
 } from "../../src/tailHubCore";
 
@@ -96,6 +97,21 @@ describe("consentText (P1, P8, P9, P10)", () => {
   });
   it("says so when there is no idle stop", () => {
     assert.match(consentText({ environment: "e", workers: [], idleMinutes: 0 }).detail, /no idle stop/);
+  });
+});
+
+describe("resolveWatchContext (Worker groups)", () => {
+  const groups = [{ key: "core", contexts: ["shop.orders", "shop.pricing"] }];
+  it("names a group by its key, as `bynk tail` has no --worker and selects among Worker directories", () => {
+    assert.deepStrictEqual(resolveWatchContext("core", groups), { context: "core", group: "core", member: false });
+  });
+  it("turns a group member into its group, and says it was one", () => {
+    assert.deepStrictEqual(resolveWatchContext("shop.orders", groups), { context: "core", group: "core", member: true });
+    assert.deepStrictEqual(resolveWatchContext("shop.pricing", groups), { context: "core", group: "core", member: true });
+  });
+  it("leaves a context on its own Worker as it is, and any context in a project with no groups", () => {
+    assert.deepStrictEqual(resolveWatchContext("shop.pay", groups), { context: "shop.pay", member: false });
+    assert.deepStrictEqual(resolveWatchContext("shop.orders", []), { context: "shop.orders", member: false });
   });
 });
 
@@ -269,6 +285,59 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.ok(notices.some((n) => n.kind === "failed"));
     assert.ok(hub.canStart().ok, "a failed session does not use up the cap");
     assert.ok(watch(hub).ok, "and the same Worker can be watched again");
+  });
+
+  it("tails a Worker group through its key: --context <key>, never a member's name", async () => {
+    const hub = make("events");
+    assert.ok(hub.start({ root: project, environment: "staging", context: resolveWatchContext("shop.orders", [{ key: "core", contexts: ["shop.orders", "shop.pricing"] }]).context }).ok);
+    await until(() => fs.existsSync(logFile), (x) => x, "the run");
+    const run = JSON.parse(fs.readFileSync(logFile, "utf8").split("\n")[0]) as { argv: string[] };
+    assert.deepStrictEqual(run.argv.slice(2, 6), ["--env", "staging", "--context", "core"]);
+  });
+
+  it("refuses a start while a stop is still finishing, so a slow stop cannot drop a newer session (P7)", async () => {
+    settings = { ...settings, maxWorkers: 2 };
+    // Two Workers in one environment: the first stops at once, the second ignores SIGTERM and takes the
+    // 400 ms grace and a SIGKILL. While the slow one is still stopping, the fast one is already gone.
+    const hub = make("events", {
+      spawn: (args, root) =>
+        spawnTree(FAKE, args, { cwd: root, env: { ...process.env, BYNK_FAKE_LOG: logFile, BYNK_FAKE_TAIL: args.includes("shop.slow") ? "ignore-term" : "events" } }),
+    });
+    assert.ok(watch(hub, "staging", "shop.fast").ok && watch(hub, "staging", "shop.slow").ok);
+    await until(() => hub.summary().sessions.filter((s) => s.state === "streaming").length, (n) => n === 2, "both streaming");
+    const stopping = hub.stop();
+    await until(() => hub.summary().sessions.find((s) => s.context === "shop.fast")?.state, (s) => s === "stopped", "the fast one to be stopped");
+    // The same Worker again, while the slow one is still being stopped: refused. Without this, the new
+    // session would replace the stopped entry and then be dropped from the hub by this stop, with its
+    // process still running and nothing able to reach it.
+    const again = watch(hub, "staging", "shop.fast");
+    assert.ok(!again.ok && /stop is still finishing/.test(again.reason), JSON.stringify(again));
+    assert.ok(!hub.canStart().ok);
+    await stopping;
+    assert.strictEqual(hub.summary().sessions.length, 0);
+    // Afterwards it starts, and a later stop reaches it: nothing is orphaned.
+    assert.ok(watch(hub, "staging", "shop.fast").ok);
+    await until(() => hub.summary().sessions[0]?.state, (s) => s === "streaming", "the second stream");
+    const pids = grandchildren();
+    await hub.stop();
+    for (const pid of pids) assert.ok(!alive(pid), `process ${pid} is gone`);
+    assert.strictEqual(hub.summary().active, false);
+  });
+
+  it("says stopped once when two Stops overlap", async () => {
+    const hub = make("events");
+    assert.ok(watch(hub).ok);
+    await until(() => hub.summary().sessions[0]?.state, (s) => s === "streaming", "the stream");
+    await Promise.all([hub.stop(), hub.stop(undefined, true)]);
+    assert.strictEqual(notices.filter((n) => n.kind === "stopped").length, 1, JSON.stringify(notices));
+  });
+
+  it("announces a reconnect sequence once, not once per attempt, and a failure names its Worker", async () => {
+    const hub = make("fail-retry"); // a drop, then five retries that cannot start
+    assert.ok(watch(hub).ok);
+    await until(() => hub.summary().sessions[0]?.state, (s) => s === "failed", "the give-up", 20_000);
+    assert.strictEqual(notices.filter((n) => n.kind === "reconnecting").length, 1, JSON.stringify(notices));
+    assert.deepStrictEqual(notices.find((n) => n.kind === "failed"), { kind: "failed", environment: "staging", reason: hub.summary().sessions[0].reason, context: "shop.orders" });
   });
 
   it("announces a reconnect and a drop once each", async () => {

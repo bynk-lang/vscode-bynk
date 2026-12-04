@@ -12,6 +12,7 @@ import { ErrorGroups } from "./tailGroupsCore";
 import { MAX_ATTEMPTS } from "./tailStreamCore";
 import { type Received, type SessionInfo, TailSession, type TailSessionOptions } from "./tailSession";
 import type { ChildProcess } from "node:child_process";
+import { resolveScope, type WorkerGroup } from "./workerGroups";
 
 // -- Settings (P3, P6, P7, P12) --
 
@@ -72,7 +73,7 @@ export type Notice =
   | { kind: "started"; environment: string }
   | { kind: "stopped"; environment: string; idle: boolean }
   | { kind: "reconnecting"; environment: string; attempt: number }
-  | { kind: "failed"; environment: string; reason: string }
+  | { kind: "failed"; environment: string; reason: string; context?: string }
   | { kind: "dropped"; environment: string; oversized: number; overQueue: number };
 
 export interface HubOptions {
@@ -99,6 +100,18 @@ interface Entry {
   session: TailSession;
   /** Whether a drop has been announced for this session, so it is said once. */
   droppedAnnounced: boolean;
+  /** Whether this reconnect sequence has been announced; reset when the stream is back, so one
+   *  dropped stream is one notice, not one per attempt (the status bar counts the attempts). */
+  reconnectAnnounced: boolean;
+}
+
+/** What `--context` should name for a Worker the user (or a preset) gave. `bynk tail` has no
+ *  `--worker`: it selects among the built Worker directories, so a group is named by its key
+ *  through `--context` (`deployPlan.tailArgs`), and a group member's own name finds no Worker. A
+ *  member therefore becomes its group's key, and `member` says so, for the user to be told. */
+export function resolveWatchContext(name: string, groups: readonly WorkerGroup[]): { context: string; group?: string; member: boolean } {
+  const resolved = resolveScope(name, groups);
+  return resolved.kind === "context" ? { context: resolved.context, member: false } : { context: resolved.worker, group: resolved.worker, member: resolved.member };
 }
 
 export interface HubSummary {
@@ -121,6 +134,10 @@ export class TailHubCore {
   readonly groups = new ErrorGroups();
   private readonly entries = new Map<string, Entry>();
   private requests = 0;
+  /** Stops still finishing. A start is refused meanwhile: a stop can take seconds (SIGTERM ignored,
+   *  then SIGKILL), and a start that replaced an entry being stopped would be dropped from the hub
+   *  by that stop while its process kept running. */
+  private stops = 0;
   private lastActivity = 0;
   private idleTimer: unknown;
   private readonly now: () => number;
@@ -153,6 +170,7 @@ export class TailHubCore {
 
   /** Whether another Worker may be started now, and if not, why (the picker says so). */
   canStart(): StartResult {
+    if (this.stops > 0) return { ok: false, reason: "a stop is still finishing; try again in a moment." };
     const max = this.opts.settings().maxWorkers;
     return this.live().length >= max
       ? { ok: false, reason: `${max} Worker${max === 1 ? " is" : "s are"} already being watched (\`bynk.production.maxWorkers\`). Stop one first.` }
@@ -182,6 +200,7 @@ export class TailHubCore {
       key,
       request,
       droppedAnnounced: false,
+      reconnectAnnounced: false,
       session: new TailSession({
         environment: request.environment,
         context: request.context,
@@ -207,12 +226,24 @@ export class TailHubCore {
   async stop(environment?: string, idle = false): Promise<void> {
     const targets = [...this.entries.values()].filter((e) => environment === undefined || e.request.environment === environment);
     const names = [...new Set(targets.map((e) => e.request.environment))];
-    await Promise.all(targets.map((e) => e.session.stop()));
-    for (const e of targets) this.entries.delete(e.key);
+    this.stops += 1;
+    try {
+      await Promise.all(targets.map((e) => e.session.stop()));
+    } finally {
+      this.stops -= 1;
+    }
+    // Only an entry this call was stopping: never one a later start put in its place. And only what
+    // this call removed is announced, so two overlapping Stops say "stopped" once.
+    const removed = new Set<string>();
+    for (const e of targets) {
+      if (this.entries.get(e.key) !== e) continue;
+      this.entries.delete(e.key);
+      removed.add(e.request.environment);
+    }
     this.groups.clear(environment);
     if (environment === undefined) this.requests = 0;
     if (!this.active) this.disarmIdle();
-    for (const name of names) this.opts.notify?.({ kind: "stopped", environment: name, idle });
+    for (const name of names) if (removed.has(name)) this.opts.notify?.({ kind: "stopped", environment: name, idle });
     this.opts.onChange?.();
   }
 
@@ -267,9 +298,14 @@ export class TailHubCore {
   private sessionChanged(entry: Entry, info: SessionInfo): void {
     this.touch();
     if (info.state === "reconnecting" && info.attempt !== undefined) {
-      this.opts.notify?.({ kind: "reconnecting", environment: info.environment, attempt: info.attempt });
+      if (!entry.reconnectAnnounced) {
+        entry.reconnectAnnounced = true;
+        this.opts.notify?.({ kind: "reconnecting", environment: info.environment, attempt: info.attempt });
+      }
+    } else if (info.state === "streaming") {
+      entry.reconnectAnnounced = false;
     } else if (info.state === "failed") {
-      this.opts.notify?.({ kind: "failed", environment: info.environment, reason: info.reason ?? "it stopped" });
+      this.opts.notify?.({ kind: "failed", environment: info.environment, reason: info.reason ?? "it stopped", ...(info.context !== undefined ? { context: info.context } : {}) });
     }
     this.noteDropped(entry, info);
     this.opts.onChange?.();

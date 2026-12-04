@@ -188,6 +188,20 @@ describe("TailSession against the stand-in bynk", function () {
     assert.ok(log().some((e) => e.signal === "SIGTERM (ignored)"));
   });
 
+  it("a second stop while one is under way is the same stop: one signal, one transition, nothing late", async () => {
+    const { session, changes } = make("ignore-term");
+    session.start();
+    await until(() => session.info().state, (st) => st === "streaming", "the stream");
+    const first = session.stop();
+    const second = session.stop(); // twice in a row, as the idle stop, a removed folder or dispose can
+    assert.strictEqual(second, first, "the pending stop is returned, not a new one");
+    await Promise.all([first, second]);
+    await new Promise((r) => setTimeout(r, 2500)); // longer than the 2 s a stray timer would add
+    assert.strictEqual(changes.filter((c) => c.state === "stopped").length, 1, "stopped once");
+    assert.strictEqual(log().filter((e) => e.signal === "SIGTERM (ignored)").length, 1, "one SIGTERM, not two");
+    assert.strictEqual(await session.stop(), undefined, "and a stop after it is over is a no-op");
+  });
+
   it("bounds memory under a flood: the queue drops the oldest, an oversized line is dropped, the newest is kept", async () => {
     const { session, events } = make("flood", { tickMs: 1000 }, { BYNK_FAKE_TAIL_COUNT: "5000" });
     session.start();

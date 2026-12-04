@@ -1318,7 +1318,7 @@
         },
         {
           "command": "bynk.production.stop",
-          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
+          "when": "bynk.production.watching && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.revert",
