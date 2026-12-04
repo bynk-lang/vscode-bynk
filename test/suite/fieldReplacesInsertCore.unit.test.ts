@@ -130,3 +130,43 @@ describe("fieldReplacesInsertion across lines (#227, slice 3)", () => {
     });
   }
 });
+
+describe("fieldReplacesInsertion on a store field (#227, bynk-lang/bynk#4980)", () => {
+  const place = (text: string, old = "old"): string | { refused: string } => {
+    const at = text.search(/[A-Za-z_][A-Za-z0-9_]*\s*:/);
+    const r = fieldReplacesInsertion(text, at, old, { store: true });
+    return r.ok ? text.slice(0, r.offset) + r.text + text.slice(r.offset) : { refused: r.reason };
+  };
+
+  const accepted: [string, string, string][] = [
+    ["a Cell with an initialiser", "  store total: Cell[Int] = 0\n  store b: Cell[Int]\n", "  store total: Cell[Int] replaces old = 0\n  store b: Cell[Int]\n"],
+    ["a two-parameter Map", "  store seen: Map[String, Int]\n  key id: String\n", "  store seen: Map[String, Int] replaces old\n  key id: String\n"],
+    ["a Cache after its @ttl", "  store hits: Cache[String, Int] @ttl(5.minutes)\n}\n", "  store hits: Cache[String, Int] @ttl(5.minutes) replaces old\n}\n"],
+    ["a Log after its @retain", "  store trail: Log[Int] @retain(30.days)\n  store b: Cell[Int]\n", "  store trail: Log[Int] @retain(30.days) replaces old\n  store b: Cell[Int]\n"],
+    ["a Map after its @indexed, before a comment", "  store orders: Map[String, Order] @indexed(by: customer) // by customer\n}\n", "  store orders: Map[String, Order] @indexed(by: customer) replaces old // by customer\n}\n"],
+    ["a Set at the end of the text", "  store tags: Set[String]", "  store tags: Set[String] replaces old"],
+  ];
+  for (const [label, text, want] of accepted) {
+    it(`places the clause after ${label}`, () => assert.strictEqual(place(text), want));
+  }
+
+  const refused: [string, string, RegExp][] = [
+    ["an annotation on the next line, which may belong to this field", "  store hits: Cache[String, Int]\n  @ttl(5.minutes)\n}\n", /annotation starts the next line/],
+    ["an existing clause", "  store owner: Cell[String] replaces customer\n}\n", /already has a replaces/],
+    ["a block comment", "  store a: Cell[Int] /* x */\n}\n", /block comment/],
+    ["a type left open", "  store a: Map[String,\n", /left open/],
+    ["an old name that is not an identifier", "  store a: Cell[Int]\n", /plain identifier/],
+  ];
+  for (const [label, text, why] of refused) {
+    it(`refuses ${label}`, () => {
+      const out = place(text, label.startsWith("an old name") ? "not ident" : "old");
+      assert.ok(typeof out === "object" && why.test(out.refused), JSON.stringify(out));
+    });
+  }
+
+  it("the annotation refusal is only for a store field: a record field's next-line annotation still ends it", () => {
+    const text = "  a: Int\n  @note\n  b: Int\n";
+    const r = fieldReplacesInsertion(text, 2, "old");
+    assert.ok(r.ok);
+  });
+});

@@ -4,9 +4,10 @@
 // import. A declaration shape this does not recognise is refused, never guessed:
 // the caller then offers **Rename anyway** and **Cancel** only.
 //
-// Grammar (bynk-syntax at v0.884.8, `parse_field_replaces`): the clause comes
-// after the field's type and its `where` refinement, and before an `= <init>`;
-// the old name is one identifier.
+// Grammar (bynk-syntax, `parse_field_replaces`): the clause comes after the
+// field's type and its `where` refinement, and before an `= <init>`; on a `store`
+// field, after the annotations (`@ttl(…)`, `@retain(…)`, `@indexed(…)`) too; the
+// old name is one identifier.
 
 export type FieldInsertion = { ok: true; offset: number; text: string } | { ok: false; reason: string };
 
@@ -32,8 +33,10 @@ const NEXT_CONTINUES = /^where\b/;
  *  stray token), a type or refinement still open at the end of the text, a block
  *  comment, a string left open on its line, a `where` refinement together with
  *  an `=` initialiser (the refinement's own `=` cannot be told from the
- *  initialiser's), and a clause already there. */
-export function fieldReplacesInsertion(text: string, nameStart: number, oldName: string): FieldInsertion {
+ *  initialiser's), and a clause already there. For a `store` field (`opts.store`)
+ *  the clause follows the annotations on the field's line, and an annotation on a
+ *  later line is refused. */
+export function fieldReplacesInsertion(text: string, nameStart: number, oldName: string, opts: { store?: boolean } = {}): FieldInsertion {
   if (!IDENT.test(oldName)) return { ok: false, reason: "the old name is not a plain identifier." };
   const lineEnd = (() => {
     const i = text.indexOf("\n", nameStart);
@@ -81,6 +84,11 @@ export function fieldReplacesInsertion(text: string, nameStart: number, oldName:
       }
       const rest = text.slice(j, j + 40);
       if (NEXT_CONTINUES.test(rest)) continue;
+      // A `store` field's annotations (`@ttl`, `@indexed`) come before the clause;
+      // one on the next line may belong to this field, which is not verified.
+      if (opts.store && rest.startsWith("@")) {
+        return { ok: false, reason: "an annotation starts the next line, and whether it belongs to this stored field is not certain." };
+      }
       if (NEXT_DECL.test(rest)) {
         stop = lastCode;
         break;

@@ -282,7 +282,8 @@ export async function provideContractAwareRename(
   // records the old name and the server's edit for its name is in hand.
   const oldName0 = found.syntax.name;
   const fieldInsertion =
-    ctx.kind === "field" ? fieldReplacesInsertion(found.doc.getText(), found.doc.offsetAt(found.edit.range.start), oldName0) : undefined;
+    ctx.kind === "field" ? fieldReplacesInsertion(found.doc.getText(), found.doc.offsetAt(found.edit.range.start), oldName0, { store: ctx.where.includes("store") })
+      : undefined;
   const offer: ReplacesOffer = fieldOffer(ctx, serverVersion, advertised(deps).fieldReplaces, fieldInsertion);
   const spec = modalSpec(ctx, offer, newName);
   if (!spec) return edit;
