@@ -55,9 +55,10 @@ export function describeWorker(w: PlacedWorker): string {
   const drift = n.drift ? `, ${n.drift.text}` : "";
   const refused = n.refused ? ", refused by the plan" : "";
   const size = n.size ? `, bundle ${n.size.text}, ${n.size.stateText}` : "";
+  const assets = n.assets ? `, ${n.assets.text}` : "";
   const versions = n.versions ? `, ${n.versions}` : "";
   const group = n.group ? `, Worker group ${n.group}` : "";
-  return `Worker ${n.id}${group}, ${w.actionText}${drift}${size}${versions}${refused}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
+  return `Worker ${n.id}${group}, ${w.actionText}${drift}${size}${assets}${versions}${refused}${order}, ${n.contexts.length} context${n.contexts.length === 1 ? "" : "s"}`;
 }
 
 const ordinal = (n: number): string => `no. ${n}`;
@@ -105,6 +106,12 @@ function drawWorker(w: PlacedWorker, parent: Element, revealable: ReadonlySet<st
     const sg = svg("g", { class: `bynk-dsize bynk-dsize--${n.size.state}`, "aria-label": `Bundle size ${n.size.text}, ${n.size.stateText}` }, g);
     svgText(sizeLineOf(n.size), { class: `bynk-stereotype bynk-dsize-text bynk-dsize-text--${n.size.state}`, x: px(tx), y: px(line) }, sg);
     svgTitle(n.size.detail, sg);
+    line += 16;
+  }
+  if (n.assets) {
+    const ag = svg("g", { class: "bynk-dassets", "aria-label": n.assets.text }, g);
+    svgText(n.assets.text, { class: "bynk-stereotype bynk-dassets-text", x: px(tx), y: px(line) }, ag);
+    svgTitle(n.assets.detail, ag);
     line += 16;
   }
   if (n.versions) {

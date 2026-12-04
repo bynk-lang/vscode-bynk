@@ -5,6 +5,7 @@
 // caller asks (decision 10): a pasted diagram travels.
 
 import type { Binding, DeploymentModel } from "../../deploymentCore";
+import { assetsLine } from "../../workerAssetsCore";
 import { kindWord } from "./ir";
 
 const MAX_LABEL = 160;
@@ -46,6 +47,7 @@ export function deploymentMermaid(model: DeploymentModel, opts: MermaidOptions =
       if (b.kind === "secret" && !opts.secrets) return;
       lines.push(`    ${wid}b${j}([${q(bindingLabel(b))}])`);
     });
+    if (w.facets.assets) lines.push(`    ${wid}a([${q(assetsLine(w.facets.assets))}])`);
     w.triggers.forEach((t, j) => lines.push(`    ${wid}t${j}([${q(`${t.kind}: ${t.text}`)}])`));
     lines.push("  end");
   });
