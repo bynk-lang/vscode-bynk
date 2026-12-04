@@ -94,7 +94,10 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
       );
       // Only what is launched after the delete counts: the eager discovery's
       // `bynk test` (waited for above) is already in the log before it (#283).
-      const launches = () => fake.read().slice(before).filter((e) => e.argv?.[0] === "test");
+      // Every debug launch passes `--inspect`, which tells it from a discovery
+      // run the extension may start elsewhere in the window.
+      const launches = () =>
+        fake.read().slice(before).filter((e) => e.argv?.[0] === "test" && e.argv.includes("--inspect"));
       // An attach means the debug child was started, so its launch must be in
       // the log: wait for it, and fail clearly if it never appears, rather than
       // pass without having seen the child at all.
