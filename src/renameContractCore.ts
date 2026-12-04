@@ -391,6 +391,10 @@ export type RenameContext =
        *  lock fact is the server's and not the extension's own read. A `store`
        *  field's `replaces` is offered only then (`fieldOffer`). */
       lockedSymbolAnswered?: boolean;
+      /** The declaration is an agent's own `store` field, not a record field
+       *  whose type an agent stores (that also has `"store"` in `where`). Only
+       *  the declaration is offered `replaces` as a store field is. */
+      storeDecl?: true;
       declRange: OffsetRange;
     }
   | { kind: "unknown" };
@@ -436,6 +440,7 @@ export function classifyRename(input: ClassifyInput): RenameContext {
         owner,
         name: syntax.name,
         where: [store ? "store" : "event", "locked"],
+        ...(store ? { storeDecl: true as const } : {}),
         hasReplaces: syntax.hasReplaces,
         lockRecordsField: entry.fields.includes(syntax.name),
         declRange: syntax.range,
@@ -522,6 +527,7 @@ function classifyByLockedSymbol(input: ClassifyInput, ls: Exclude<LockedSymbolRe
     owner: store ? syntax.agent : syntax.event,
     name: syntax.name,
     where: [store ? "store" : "event", "locked"],
+    ...(store ? { storeDecl: true as const } : {}),
     hasReplaces: syntax.hasReplaces,
     // `recorded` is the server's answer for the field's current name, which is the
     // name a `replaces` clause would give.
@@ -648,7 +654,12 @@ export function fieldOffer(
 ): ReplacesOffer {
   if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
   if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
-  if (ctx.where.includes("store")) {
+  if (ctx.where.includes("store") && !ctx.storeDecl) {
+    // A record field whose type an agent stores: the server answers nothing by
+    // position for it yet (bynk-lang/bynk#4981), so no clause is offered.
+    return { ok: false, reason: "a replaces clause on a record field held in agent state is not offered yet (bynk-lang/bynk#4981)." };
+  }
+  if (ctx.storeDecl) {
     if (fieldReplacesFlag !== true) return { ok: false, reason: "this server does not say it parses replaces on a stored field (experimental.fieldReplaces)." };
     if (ctx.lockedSymbolAnswered !== true) return { ok: false, reason: "this server did not say whether bynk.schema.lock records the field (bynk/lockedSymbol)." };
   }

@@ -78,6 +78,8 @@ describe("renameContractPromptCore: the modal (#227)", () => {
     assert.ok(refused && !/replaces_settled/.test(refused.detail), "the stored-state advice is only with the clause");
     const event = modalSpec({ kind: "field", owner: "Sent", name: "orderId", where: ["event", "locked"], hasReplaces: false, lockRecordsField: true, declRange: { start: 0, end: 1 } }, { ok: true }, "id");
     assert.ok(event && !/Stored records/.test(event.detail), "an event field gets no stored-state line");
+    const held = modalSpec({ kind: "field", owner: "Address", name: "street", where: ["store"], hasReplaces: false, lockRecordsField: true, declRange: { start: 0, end: 1 } }, { ok: true }, "road");
+    assert.ok(held && !/Stored records/.test(held.detail), "a record field held in agent state is not a store declaration");
   });
 
   it("wire and event positions name their consequence", () => {
