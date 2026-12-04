@@ -92,8 +92,18 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
         "a launch or a message",
         30_000,
       );
-      const launch = fake.read().find((e) => e.argv?.[0] === "test");
+      // Only what is launched after the delete counts: the eager discovery's
+      // `bynk test` (waited for above) is already in the log before it (#283).
+      const launches = () => fake.read().slice(before).filter((e) => e.argv?.[0] === "test");
+      // An attach means the debug child was started, so its launch must be in
+      // the log: wait for it, and fail clearly if it never appears, rather than
+      // pass without having seen the child at all.
+      const launch = attached.length > 0
+        ? await waitFor(() => launches()[0], present, "the debug child's launch in the log", 30_000)
+        : launches()[0];
       if (launch) {
+        // Its exit entry is the last the child writes, so nothing is left in
+        // flight when the assertions run and the fake is restored.
         await waitFor(
           () => fake.read().some((e) => e.pid === launch.pid && e.exit !== undefined),
           (v) => v === true,
@@ -101,7 +111,6 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
           30_000,
         );
       }
-      await new Promise((r) => setTimeout(r, 500));
     } finally {
       catcher.dispose();
     }
