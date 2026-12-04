@@ -1,6 +1,9 @@
 // Static assets in the deploy plan (#303): the pure parsing and shaping, and the
-// diagram's use of it. The fixture is the v0.884.8 plan with the `assets` object
-// bynk v0.902.18 emits on one Worker; the other Worker has none, as for a real plan.
+// diagram's use of it. The fixture, deploy-plan-v0884-with-assets.json, is NOT a
+// compiler golden: it is the v0.884.8 plan with a hand-written `assets` object, in
+// the shape bynk v0.902.18 documents, added to one Worker (a new one: `deploy`
+// beside `create`); the other has none, as in a real plan. Do not compare it with
+// compiler output.
 
 import * as assert from "assert";
 import * as fs from "fs";
@@ -14,7 +17,7 @@ import { assetsDetail, assetsLine, parseWorkerAssets } from "../../src/workerAss
 
 const FIX = path.resolve(__dirname, "../../../test/fixtures");
 const text = (name: string): string => fs.readFileSync(path.join(FIX, name), "utf8");
-const WITH = text("deploy-plan-v090218-assets.json");
+const WITH = text("deploy-plan-v0884-with-assets.json");
 const WITHOUT = text("deploy-plan-v0884.json");
 
 describe("parseWorkerAssets (#303)", () => {
