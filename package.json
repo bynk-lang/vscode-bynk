@@ -2,7 +2,7 @@
   "name": "bynk-vscode",
   "displayName": "Bynk",
   "description": "Language support for Bynk (.bynk) source files.",
-  "version": "0.884.8",
+  "version": "0.902.18",
   "publisher": "bynk-lang",
   "license": "MIT OR Apache-2.0",
   "icon": "assets/bynk-icon.png",
@@ -10,9 +10,9 @@
     "url": "https://github.com/bynk-lang/vscode-bynk"
   },
   "//bynkServerVersion": "The bynk-lsp release this extension build provisions (see src/server.ts): the last shipped release, not the workspace version. pin-bump.yml moves it, with the extension's own version, in a pull request when a compiler release is published (#1673); a hand-written change shouldn't touch it.",
-  "bynkServerVersion": "v0.884.8",
-  "//bynkServerMinVersion": "The oldest bynk-lsp (bynkc-lsp before v0.510) this extension works against: older servers lack requests it calls. Unlike bynkServerVersion it is moved by hand, when the extension starts to need something newer (src/server.ts).",
-  "bynkServerMinVersion": "v0.434.0",
+  "bynkServerVersion": "v0.902.18",
+  "//bynkServerMinVersion": "The oldest bynk-lsp (bynkc-lsp before v0.510) this extension works against: older servers lack requests it calls, and the extension says so plainly and asks the user to update (tooOldServerPrompt). Unlike bynkServerVersion it is moved by hand, when the extension starts to need something newer (src/server.ts).",
+  "bynkServerMinVersion": "v0.902.18",
   "engines": {
     "vscode": "^1.145.0"
   },
@@ -920,6 +920,12 @@
         "icon": "$(edit)"
       },
       {
+        "command": "bynk.migrate.compareShape",
+        "title": "Compare Stored Shape…",
+        "category": "Bynk",
+        "icon": "$(diff)"
+      },
+      {
         "command": "bynk.migrate.showAgentState",
         "title": "Show Agent State",
         "category": "Bynk"
@@ -1349,6 +1355,10 @@
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
+          "command": "bynk.migrate.compareShape",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
+        },
+        {
           "command": "bynk.migrate.showAgentState",
           "when": "false"
         },
@@ -1609,6 +1619,11 @@
         },
         {
           "command": "bynk.migrate.writeStep",
+          "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
+          "group": "navigation"
+        },
+        {
+          "command": "bynk.migrate.compareShape",
           "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
           "group": "navigation"
         },

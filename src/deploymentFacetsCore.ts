@@ -113,7 +113,7 @@ export function mergeFacets(model: DeploymentModel, providers: readonly OverlayP
       for (const a of answers) {
         const extra = a.get(w.id);
         if (!extra) continue;
-        const { size: _ignored, ...rest } = extra;
+        const { size: _size, assets: _assets, ...rest } = extra;
         facets = { ...facets, ...rest };
       }
       return facets === w.facets ? w : { ...w, facets };

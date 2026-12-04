@@ -21,6 +21,7 @@ import {
   planCapabilities,
 } from "./deployPlan";
 import type { BundleSize } from "./workerSizeCore";
+import type { WorkerAssets } from "./workerAssetsCore";
 import { scriptName, type WorkerGroup } from "./workerGroups";
 
 /** The first `bynk` release whose plan reports each Worker's contexts, triggers
@@ -115,6 +116,8 @@ export interface WorkerVersions {
  *  its error count here later. */
 export interface Facets {
   size?: BundleSize;
+  /** The Worker's static assets, from the plan; absent is unknown or none, never "no assets". */
+  assets?: WorkerAssets;
   versions?: WorkerVersions;
   /** #226: the change in `size.rawBytes` since the measurement before; an overlay's, from the
    *  size history (`sizeTrendFacets`). Absent when there is no earlier measurement. */
@@ -253,7 +256,7 @@ export function buildDeploymentModel(plan: DeployPlan, groups: readonly WorkerGr
       bindings: bindingsOf(c, ids),
       triggers: triggersOf(c),
       secretsComplete: c.secretsComplete,
-      facets: c.size ? { size: c.size } : {},
+      facets: { ...(c.size ? { size: c.size } : {}), ...(c.assets ? { assets: c.assets } : {}) },
     };
   });
 

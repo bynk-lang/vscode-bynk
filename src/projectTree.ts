@@ -40,7 +40,7 @@ import {
   type ClassStatus,
 } from "./migrationsCore";
 import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
+import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runCompareShape, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
 import { clearProjectRoots, projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
@@ -164,6 +164,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
   constructor(
     private readonly hub: ViewRefresh,
     private readonly migrations: MigrationsStore,
+    private readonly log?: (line: string) => void,
   ) {}
 
   /** Tie refreshes to the view's visibility. */
@@ -529,6 +530,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
       },
       projectFile: (root) => this.projectFile(root),
       roots: () => this.projects.map((p) => p.root),
+      log: this.log,
     };
   }
 
@@ -691,11 +693,12 @@ export function registerProjectTree(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
   approvals?: ApprovalState,
+  log?: (line: string) => void,
 ): ProjectTreeProvider {
   // #2468: the State Migrations node's store and commands.
   const migrations = sharedMigrationsStore();
   registerMigrations(context, migrations);
-  const provider = new ProjectTreeProvider(hub, migrations);
+  const provider = new ProjectTreeProvider(hub, migrations, log);
   const view = vscode.window.createTreeView("bynk.project", {
     treeDataProvider: provider,
     showCollapseAll: true,
@@ -744,10 +747,12 @@ export function registerProjectTree(
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
-    // #228: the read-only locked-shape document for a server without the step action.
+    // #228: the read-only documents of Compare Stored Shape.
     registerLockedShapeProvider(),
     // #228: "Write Migration Step…", over the server's own code action.
     registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
+    // #228 slice 4: the stored shape beside the declared one (`bynk/agentShape`).
+    registerLocalCommand("bynk.migrate.compareShape", (arg?: unknown, cls?: unknown) => runCompareShape(provider.stepHost(), arg, cls)),
     registerLocalCommand("bynk.project.showArchitectureMap", (node?: Node) => {
       const root = node?.type === "project" ? node.root : undefined;
       const file = provider.projectFile(root);

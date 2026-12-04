@@ -14,7 +14,15 @@ import { deploymentMermaid, mermaidText } from "../../src/diagram/deployment/mer
 import { toDiagram } from "../../src/diagram/deployment/ir";
 import { drawDeployment } from "../../src/diagram/deployment/draw";
 import { layoutDeployment } from "../../src/diagram/deployment/layout";
-import { DEPLOYMENT_EXPORT, exportSvg, SEQUENCE_EXPORT } from "../../src/diagram/export";
+import {
+  ARCHITECTURE_EXPORT,
+  COMPONENT_EXPORT,
+  DEPLOYMENT_EXPORT,
+  exportSvg,
+  SEQUENCE_EXPORT,
+  STATE_EXPORT,
+  TIMING_EXPORT,
+} from "../../src/diagram/export";
 import { fixedMeasurer } from "../../src/diagram/measure";
 import { DIAGRAM_CSS } from "../../src/diagram/style";
 import type { ArchModel } from "../../src/webview/architectureTypes";
@@ -336,6 +344,28 @@ describe("SVG export (#267)", () => {
     assert.match(svg, /data-drawing="sequence"/);
     assert.strictEqual(svg.split('xmlns="http://www.w3.org/2000/svg"').length - 1, 1, "the sequence export declares the namespace too, once");
     assert.ok(/^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(svg), "on the root element");
+  });
+
+  it("gives each diagram page its own class and drawing type, never the sequence diagram's (#280)", async () => {
+    const scene = await layoutDeployment(toDiagram(modelOf()), fixedMeasurer());
+    const drawing = drawDeployment(scene, { title: "t", fontFamily: "sans-serif" });
+    const cases: [string, typeof SEQUENCE_EXPORT, string, string][] = [
+      ["architecture", ARCHITECTURE_EXPORT, "bynk-diagram bynk-struct", "architecture"],
+      ["component", COMPONENT_EXPORT, "bynk-diagram bynk-struct", "component"],
+      ["state", STATE_EXPORT, "bynk-diagram bynk-struct", "state"],
+      ["timing", TIMING_EXPORT, "bynk-diagram bynk-timing", "timing"],
+    ];
+    for (const [name, kind, cls, type] of cases) {
+      const svg = exportSvg(drawing, style, kind);
+      assert.match(svg, new RegExp(`^<svg[^>]* class="${cls}"`), name);
+      assert.ok(svg.includes(`data-drawing="${type}"`), name);
+      assert.ok(!svg.includes("bynk-seq"), `${name} export carries no sequence class`);
+      assert.ok(!svg.includes('data-drawing="sequence"'), name);
+    }
+    // Negative control: the sequence diagram keeps its own kind.
+    const seq = exportSvg(drawing, style, SEQUENCE_EXPORT);
+    assert.match(seq, /^<svg[^>]* class="bynk-diagram bynk-seq"/);
+    assert.ok(seq.includes('data-drawing="sequence"'));
   });
 });
 

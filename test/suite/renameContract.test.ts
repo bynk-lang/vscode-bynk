@@ -397,14 +397,167 @@ describe("contract-aware rename (#227)", () => {
     assert.match(stubB.modals[0].options.detail ?? "", /class already has a replaces clause/);
   });
 
-  // bynk-lang/bynk#4980: `bynk-lsp` refuses `prepareRename` on a `store` field (v0.884.8). This
-  // pins the refusal so a server that starts renaming them is noticed; store fields wait for it.
-  it("a store field is not renameable by the server at this pin: no modal is reached (bynk-lang/bynk#4980)", async function () {
-    this.timeout(120_000);
-    const { uri, doc } = await project({});
-    const stub = stubModal(() => "Rename anyway");
-    await assert.rejects(Promise.resolve(rename(uri, at(doc, "owner:"), "ownerName")), /can't be renamed/);
-    assert.strictEqual(stub.modals.length, 0);
+  // bynk-lang/bynk#4980: `bynk-lsp` refuses `prepareRename` on a `store` field up to the pinned
+  // v0.884.8, and a later server renames it. Which one this is decided by asking the server in a
+  // project with no lock, where the extension adds nothing (no modal, the server's answer as is),
+  // so neither case can pass on the extension's say-so. Each case then has its own assertions.
+  describe("a store field (bynk-lang/bynk#4980)", () => {
+    async function serverRenamesStoreFields(): Promise<boolean> {
+      const { uri, doc } = await project({ lock: null });
+      const stub = stubModal(() => "Rename anyway");
+      let edit: vscode.WorkspaceEdit | undefined;
+      let refusal: unknown;
+      try {
+        edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      } catch (e) {
+        refusal = e;
+      } finally {
+        restoreModal();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
+      assert.strictEqual(stub.modals.length, 0, "no lock: the extension raises no modal");
+      if (refusal !== undefined) {
+        // Only the server's refusal is an answer; anything else is a failure of the probe.
+        assert.match(String((refusal as Error)?.message ?? refusal), /can't be renamed/);
+        return false;
+      }
+      assert.ok(edit && edit.size > 0, "a server that does not refuse answers with an edit");
+      return true;
+    }
+
+    it("a server that cannot rename it refuses and no modal is reached; one that can offers replaces", async function () {
+      this.timeout(240_000);
+      const renames = await serverRenamesStoreFields();
+      // Recorded so a run's output says which branch it exercised (as [Q11] and [Q13] do).
+      console.log(`[bynk#4980] the server ${renames ? "renames" : "refuses to rename"} a store field`);
+      if (!renames) {
+        const { uri, doc } = await project({});
+        const stub = stubModal(() => "Rename anyway");
+        await assert.rejects(Promise.resolve(rename(uri, at(doc, "owner:"), "ownerName")), /can't be renamed/);
+        assert.strictEqual(stub.modals.length, 0);
+        return;
+      }
+      // The server renames it and the lock records `owner`: with the server's own flag and
+      // lockedSymbol answer, replaces is offered first; Cancel applies nothing.
+      const { uri, doc } = await project({});
+      const original = doc.getText();
+      const cancel = stubModal((titles) => titles.find((t) => t === "Cancel"));
+      const cancelled = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.strictEqual(cancel.modals.length, 1, "the modal is reached");
+      assert.deepStrictEqual(cancel.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+      assert.match(cancel.modals[0].options.detail ?? "", /Stored records keep their value under owner/);
+      assert.match(cancel.modals[0].options.detail ?? "", /replaces_settled/);
+      assert.ok(!cancelled || cancelled.size === 0, "dismissing applies nothing");
+      assert.strictEqual(doc.getText(), original);
+      restoreModal();
+
+      const anyway = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+      const edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.strictEqual(anyway.modals.length, 1);
+      assert.ok(edit && edit.size > 0, "Rename anyway is the server's edit");
+      assert.ok(!JSON.stringify([...edit.entries()].map(([, es]) => es.map((e) => e.newText))).includes("replaces"), "and writes no clause");
+    });
+
+    it("Rename with replaces writes the clause after the store field's type, renames its uses, leaves the lock byte-identical and the contract diff compatible", async function () {
+      this.timeout(240_000);
+      if (!(await serverRenamesStoreFields())) this.skip();
+      const { dir, uri, doc } = await project({});
+      const lockPath = path.join(dir, "bynk.schema.lock");
+      const before = fs.readFileSync(lockPath);
+      const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
+      const edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.ok(edit && edit.size > 0);
+      assert.strictEqual(stub.modals.length, 1);
+      for (const [u] of edit.entries()) assert.ok(!/bynk\.(schema|deploy)\.lock$/.test(u.path), `edit names ${u.path}`);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.match(doc.getText(), /^ {2}store ownerName: Cell\[String\] replaces owner$/m, "the clause follows the type");
+      assert.match(doc.getText(), /on call get\(\) -> Effect\[String\] \{ ownerName \}/, "the use is renamed by the server");
+      await doc.save();
+      await settled(uri, "ownerName");
+      const rows: CdChangeLite[][] = [];
+      for (let i = 0; i < 3; i++) {
+        rows.push(await breaking(uri));
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      assert.deepStrictEqual(rows.flat(), [], "no breaking change for the agent");
+      const diags = vscode.languages.getDiagnostics(uri).map((d) => String(typeof d.code === "object" ? d.code.value : d.code));
+      assert.ok(!diags.some((c) => /replaces_unknown|replaces_needed|non_additive/.test(c)), `diagnostics: ${diags.join(",")}`);
+      assert.ok(before.equals(fs.readFileSync(lockPath)), "bynk.schema.lock is byte-identical");
+    });
+
+    it("negative control: Rename anyway on the same store field leaves a breaking change, so the assertion above is not vacuous", async function () {
+      this.timeout(240_000);
+      if (!(await serverRenamesStoreFields())) this.skip();
+      const { uri, doc } = await project({});
+      const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+      const edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.ok(edit && (await vscode.workspace.applyEdit(edit)));
+      assert.match(doc.getText(), /^ {2}store ownerName: Cell\[String\]$/m);
+      assert.ok(!doc.getText().includes("replaces owner"));
+      assert.strictEqual(stub.modals.length, 1);
+      await settled(uri, "ownerName");
+      const rows = await waitFor(() => breaking(uri), (r) => r.length > 0, "a breaking change after the plain rename", 60_000);
+      assert.ok(rows.length > 0, JSON.stringify(rows));
+    });
+  });
+
+  describe("a store field's replaces needs the server's own word (faked client)", () => {
+    const stored = { lock: "read", recorded: true, kind: "storeField", name: "owner", renamedFrom: [] };
+    function client(experimental: Record<string, boolean>, answer: unknown) {
+      return {
+        client: () =>
+          ({
+            initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: { experimental } },
+            sendRequest: async () => answer,
+          }) as never,
+        hub: () => undefined,
+        log: () => undefined,
+      };
+    }
+    async function storeRename(lock: string | null, deps: ReturnType<typeof client>, choose: string, src?: string) {
+      const { uri, doc } = await project({ lock, src });
+      const at0 = at(doc, "owner:");
+      const e = new vscode.WorkspaceEdit();
+      e.replace(uri, new vscode.Range(at0, at0.translate(0, 5)), "ownerName");
+      const stub = stubModal((titles) => titles.find((t) => t === choose));
+      const live = new vscode.CancellationTokenSource();
+      const edit = await provideContractAwareRename(deps, doc, at0, "ownerName", live.token, () => e);
+      return { doc, edit, stub };
+    }
+
+    it("flag and recorded answer: offered, and the clause lands after the type", async function () {
+      this.timeout(120_000);
+      const { doc, edit, stub } = await storeRename(null, client({ lockedSymbol: true, fieldReplaces: true }, stored), "Rename with replaces");
+      assert.deepStrictEqual(stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+      assert.ok(edit && (await vscode.workspace.applyEdit(edit)));
+      assert.match(doc.getText(), /^ {2}store ownerName: Cell\[String\] replaces owner$/m);
+    });
+
+    it("a store field's annotation stays before the clause", async function () {
+      this.timeout(120_000);
+      const src = SRC.replace("store owner: Cell[String]", "store owner: Cache[String, String] @ttl(5.minutes)");
+      const { doc, edit } = await storeRename(null, client({ lockedSymbol: true, fieldReplaces: true }, stored), "Rename with replaces", src);
+      assert.ok(edit && (await vscode.workspace.applyEdit(edit)));
+      assert.match(doc.getText(), /^ {2}store ownerName: Cache\[String, String\] @ttl\(5\.minutes\) replaces owner$/m);
+    });
+
+    it("refusals: no flag, not recorded, an existing clause; each is Cancel first, with its reason, and applies nothing", async function () {
+      this.timeout(240_000);
+      const cases: [string, string | null, ReturnType<typeof client>, RegExp, string?][] = [
+        ["no fieldReplaces flag", null, client({ lockedSymbol: true }, stored), /experimental\.fieldReplaces/],
+        ["not recorded", null, client({ lockedSymbol: true, fieldReplaces: true }, { ...stored, recorded: false }), /does not record/],
+        ["an existing clause", null, client({ lockedSymbol: true, fieldReplaces: true }, stored), /already has/, SRC.replace("store owner: Cell[String]", "store owner: Cell[String] replaces before")],
+      ];
+      for (const [label, lock, deps, reason, src] of cases) {
+        const { doc, edit, stub } = await storeRename(lock, deps, "Cancel", src);
+        assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"], label);
+        assert.match(stub.modals[0].options.detail ?? "", reason, label);
+        assert.ok(edit && edit.size === 0, `${label}: nothing applied`);
+        assert.ok(!doc.getText().includes("ownerName"), label);
+        restoreModal();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
+    });
   });
 
   it("a record field on the wire (typeModel) raises the modal; one on no boundary renames plainly", async function () {
@@ -467,6 +620,40 @@ describe("contract-aware rename (#227)", () => {
     assert.match(doc.getText(), /Basket\("k"\)/);
   });
 
+  /** Deps whose client advertises `bynk/lockedSymbol` and answers that the lock records class `Cart`. */
+  function lockedClassDeps() {
+    const recorded = { lock: "read", recorded: true, kind: "agent", name: "Cart", renamedFrom: [] };
+    return {
+      client: () =>
+        ({
+          initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: { experimental: { lockedSymbol: true } } },
+          sendRequest: async () => recorded,
+        }) as never,
+      hub: () => undefined,
+      log: () => undefined,
+    };
+  }
+
+  it("a server that does not advertise lockedSymbol fails closed: its rename, no modal, and the log says it needs a newer bynk", async function () {
+    this.timeout(120_000);
+    const { uri, doc } = await project({});
+    const at0 = at(doc, "Cart {");
+    const range = new vscode.Range(at0, at0.translate(0, 4));
+    const logs: string[] = [];
+    const deps = {
+      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
+      hub: () => undefined,
+      log: (l: string) => void logs.push(l),
+    };
+    const stub = stubModal(() => "Rename anyway");
+    const serverEdit = new vscode.WorkspaceEdit();
+    serverEdit.replace(uri, range, "Basket");
+    const edit = await provideContractAwareRename(deps, doc, at0, "Basket", new vscode.CancellationTokenSource().token, () => serverEdit);
+    assert.ok(edit && edit.size > 0, "the server's edit comes back");
+    assert.strictEqual(stub.modals.length, 0, "no modal: nothing says the lock records the class");
+    assert.ok(logs.some((l) => /needs a newer bynk/.test(l)), logs.join("\n"));
+  });
+
   it("a cancelled request raises no modal and returns no edit, however late the cancel comes", async function () {
     this.timeout(120_000);
     const { uri, doc } = await project({});
@@ -477,12 +664,8 @@ describe("contract-aware rename (#227)", () => {
       e.replace(uri, range, "Basket");
       return e;
     };
-    // A client that reports a supported server and no experimental requests.
-    const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
-      hub: () => undefined,
-      log: () => undefined,
-    };
+    // A client that advertises `bynk/lockedSymbol` and says the lock records the class.
+    const deps = lockedClassDeps();
     const stub = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
 
     // Not cancelled: the modal is raised (the control).
@@ -507,11 +690,7 @@ describe("contract-aware rename (#227)", () => {
     const { uri, doc } = await project({});
     const at0 = at(doc, "Cart {");
     const range = new vscode.Range(at0, at0.translate(0, 4));
-    const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
-      hub: () => undefined,
-      log: () => undefined,
-    };
+    const deps = lockedClassDeps();
     const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces"));
     const live = new vscode.CancellationTokenSource();
     const serverEdit = new vscode.WorkspaceEdit();
@@ -537,7 +716,9 @@ describe("contract-aware rename (#227)", () => {
   // A server newer than the pin, as far as the middleware can tell: its
   // capabilities and what `bynk/lockedSymbol` answers (recorded answers of
   // bynk-lang/bynk main at 449db57e, `locked_symbol_request.rs`). The real server
-  // at v0.884.8 advertises neither, so the host tests above cover the fallback.
+  // at v0.884.8 advertised neither; from v0.902.13 it advertises both, so the
+  // host tests above reach `bynk/lockedSymbol` for real and these keep the shapes
+  // and failure modes that a real server cannot give.
   describe("a server that advertises lockedSymbol and fieldReplaces (faked client)", () => {
     const answerFor = (raw: unknown) => async (method: string) => {
       assert.strictEqual(method, "bynk/lockedSymbol");
@@ -550,7 +731,7 @@ describe("contract-aware rename (#227)", () => {
         deps: {
           client: () =>
             ({
-              initializeResult: { serverInfo: { version: opts.version ?? "0.884.8" }, capabilities: { experimental: opts.experimental } },
+              initializeResult: { serverInfo: { version: opts.version ?? "0.902.18" }, capabilities: { experimental: opts.experimental } },
               sendRequest: async (method: string, params: unknown) => {
                 requests.push({ method, params });
                 return (opts.send ?? (async () => null))(method, params);
@@ -623,18 +804,18 @@ describe("contract-aware rename (#227)", () => {
       assert.ok(logs.some((l) => /shape this version does not read/.test(l)));
     });
 
-    it("the fieldReplaces flag offers the clause on a server whose version is too old; without it, it is not offered", async function () {
+    it("the fieldReplaces flag offers the clause; without it the modal is Cancel and Rename anyway, saying a newer bynk is needed", async function () {
       this.timeout(180_000);
       const recorded = answerFor({ lock: "read", recorded: true, kind: "eventField", name: "orderId", renamedFrom: [] });
-      const flagged = client({ version: "0.500.0", experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
+      const flagged = client({ experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
       const a = await eventRename(null, flagged, "Cancel");
       assert.deepStrictEqual(a.stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
       restoreModal();
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      const unflagged = client({ version: "0.500.0", experimental: { lockedSymbol: true }, send: recorded });
+      const unflagged = client({ experimental: { lockedSymbol: true }, send: recorded });
       const b = await eventRename(null, unflagged, "Cancel");
       assert.deepStrictEqual(b.stub.modals[0].titles, ["Cancel", "Rename anyway"]);
-      assert.match(b.stub.modals[0].options.detail ?? "", /needs bynk 0\.791\.0/);
+      assert.match(b.stub.modals[0].options.detail ?? "", /needs a newer bynk/);
     });
 
     it("a record field gets replaces only when the server says it is recorded; the server's refusal to answer is warn-only", async function () {

@@ -47,9 +47,24 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
 
     const doc = await vscode.workspace.openTextDocument(file);
     await vscode.window.showTextDocument(doc);
-    // Let the extension resolve (and cache) the file's project root.
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath, present, "the editor to open");
-    await new Promise((r) => setTimeout(r, 500));
+    // Opening the file starts the extension's eager test discovery: after a
+    // 500 ms debounce it runs `bynk test --no-run` in the project, which also
+    // resolves (and caches) the project root. That launch is legitimate, and
+    // it was racing the delete below (#283): a fixed sleep of the same length
+    // let it land on either side. Wait for it to be seen and to finish, so
+    // nothing of the extension's is in flight, and so the assertion at the end
+    // can look only at what is launched after the delete.
+    const discovered = await waitFor(
+      () => fake.read().find((e) => e.cwd === dir && e.argv?.includes("--no-run")),
+      present,
+      "the eager test discovery to run in the project",
+    );
+    await waitFor(
+      () => fake.read().some((e) => e.pid === discovered.pid && e.exit !== undefined),
+      (v) => v === true,
+      "the eager test discovery to exit",
+    );
     // The debug provider hands VS Code a node attach; catch it so none happens.
     const attached: vscode.DebugConfiguration[] = [];
     const catcher = vscode.debug.registerDebugConfigurationProvider("node", {
@@ -58,6 +73,7 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
 
     // Deleted behind VS Code's back: no file event reaches the cache.
     fs.rmSync(dir, { recursive: true, force: true });
+    const before = fake.read().length;
 
     const stub = (...args: unknown[]) => {
       messages.push(String(args[0]));
@@ -76,8 +92,21 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
         "a launch or a message",
         30_000,
       );
-      const launch = fake.read().find((e) => e.argv?.[0] === "test");
+      // Only what is launched after the delete counts: the eager discovery's
+      // `bynk test` (waited for above) is already in the log before it (#283).
+      // Every debug launch passes `--inspect`, which tells it from a discovery
+      // run the extension may start elsewhere in the window.
+      const launches = () =>
+        fake.read().slice(before).filter((e) => e.argv?.[0] === "test" && e.argv.includes("--inspect"));
+      // An attach means the debug child was started, so its launch must be in
+      // the log: wait for it, and fail clearly if it never appears, rather than
+      // pass without having seen the child at all.
+      const launch = attached.length > 0
+        ? await waitFor(() => launches()[0], present, "the debug child's launch in the log", 30_000)
+        : launches()[0];
       if (launch) {
+        // Its exit entry is the last the child writes, so nothing is left in
+        // flight when the assertions run and the fake is restored.
         await waitFor(
           () => fake.read().some((e) => e.pid === launch.pid && e.exit !== undefined),
           (v) => v === true,
@@ -85,7 +114,6 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
           30_000,
         );
       }
-      await new Promise((r) => setTimeout(r, 500));
     } finally {
       catcher.dispose();
     }
@@ -94,7 +122,7 @@ describe("Bynk debug after the project directory is deleted (#61)", () => {
       `told bynk is missing: ${messages.join(" | ")}`,
     );
     assert.ok(
-      !fake.read().some((e) => e.cwd === dir),
+      !fake.read().slice(before).some((e) => e.cwd === dir),
       "launched in the deleted directory",
     );
   });

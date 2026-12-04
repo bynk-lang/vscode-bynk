@@ -11,6 +11,7 @@
 
 import { escapeHtml } from "./escapeHtml";
 import { type BundleSize, parseBundleSize, type WorkerSize } from "./workerSizeCore";
+import { parseWorkerAssets, type WorkerAssets } from "./workerAssetsCore";
 
 export interface PlanKv {
   binding: string;
@@ -104,6 +105,9 @@ export interface ContextPlan {
    *  absent when the toolchain does not report it, `wrangler` could not bundle
    *  the Worker, or what it sent was malformed. */
   size?: BundleSize;
+  /** The static assets the Worker uploads (bynk v0.902.12 and later, #4965). Absent when
+   *  it has none AND from an older plan: the plan cannot tell the two apart. */
+  assets?: WorkerAssets;
 }
 /** An orphan of a kind beyond `kv`, `workers` and `queues` (`r2`, `vectorize`,
  *  `d1`, `hyperdrive`, and later ones): reported only, like every orphan. */
@@ -361,6 +365,7 @@ export function parseDeployPlan(text: string): DeployPlan {
     contexts: o.contexts.map((c): ContextPlan => {
       const r = rec(c);
       const size = parseBundleSize(r.size);
+      const assets = parseWorkerAssets(r.assets);
       const triggers = parseTriggers(r.triggers);
       const other = otherBindingsOf(r);
       const eventQueues = arr(r.event_queues).map((q): PlanEventQueue => {
@@ -373,6 +378,7 @@ export function parseDeployPlan(text: string): DeployPlan {
         ...(other.length > 0 ? { otherBindings: other } : {}),
         ...(Array.isArray(r.contexts) ? { contexts: r.contexts.filter((x): x is string => typeof x === "string") } : {}),
         ...(size ? { size } : {}),
+        ...(assets ? { assets } : {}),
         worker: str(r.worker),
         action: str(r.action, "deploy"),
         kv: arr(r.kv).map((k) => {
