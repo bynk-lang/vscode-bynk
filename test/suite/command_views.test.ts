@@ -62,13 +62,13 @@ describe("Bynk project view commands (#44)", () => {
 
   /** Run `command` until `view` is open on `want` with its model drawn: the
    *  server may not have committed a round for the new project yet. */
-  const opens = (command: string, args: unknown[], view: string, want: (uri: string) => boolean, what: string) =>
+  const opens = (command: string, args: unknown[], view: string, want: (uri: string) => boolean, what: string, ready: (s: Snapshot) => boolean = () => true) =>
     waitFor(
       async () => {
         await vscode.commands.executeCommand(command, ...args);
         return state(view);
       },
-      (s) => s?.open === true && s.hasPayload && s.target !== undefined && want(s.target.uri),
+      (s) => s?.open === true && s.hasPayload && s.target !== undefined && want(s.target.uri) && ready(s),
       what,
       45_000,
     );
@@ -117,7 +117,7 @@ describe("Bynk project view commands (#44)", () => {
   // #220: the domain model, drawn from the pinned server's `bynk/typeModel` (v0.875.0).
   it("bynk.showDomainModel opens the class diagram on the project's type model", async function () {
     this.timeout(60_000);
-    const s = await opens("bynk.showDomainModel", [shop.toString()], DOMAIN, (u) => u === shop.toString(), "the domain model");
+    const s = await opens("bynk.showDomainModel", [shop.toString()], DOMAIN, (u) => u === shop.toString(), "the domain model", (p) => (p.payload as { kind?: string } | undefined)?.kind === "answer");
     assert.strictEqual(s.target?.uri, shop.toString());
     const payload = s.payload as { kind: string; answer?: unknown };
     assert.strictEqual(payload.kind, "answer", "the server answered, not a notice");

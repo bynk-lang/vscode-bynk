@@ -18,7 +18,7 @@ import { focusedRef, initTabOrder, restoreFocus, wireInteraction } from "../diag
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { DOMAIN_EXPORT } from "../diagram/export";
 import { drawStructure } from "../diagram/structure/draw";
-import { toDomainDiagram, TYPE_CAP, visibleTypeCount } from "../diagram/structure/domain";
+import { acceptedAfterFold, needsConfirmation, toDomainDiagram, visibleTypeCount } from "../diagram/structure/domain";
 import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { ensureDiagramStyles } from "../diagram/style";
@@ -55,8 +55,8 @@ let model: DomainModel | undefined;
 let drawing: Drawing | undefined;
 /** Which units the reader opened (names that no longer exist match nothing). */
 const expanded = new Set<string>();
-/** The reader accepted drawing more than `TYPE_CAP` types. */
-let overCap = false;
+/** How many types the reader accepted drawing past the cap (0: none yet). */
+let accepted = 0;
 /** An expansion held back by the cap, waiting for the reader. */
 let pending: string | undefined;
 /** Sources by IR id for the current drawing, refilled on each render. */
@@ -85,9 +85,11 @@ function toggleFold(id: string): void {
   if (expanded.has(unit)) {
     expanded.delete(unit);
     pending = undefined;
+    // Folded back to a size that needs no asking: the next big opening asks again.
+    accepted = acceptedAfterFold(visibleTypeCount(model, expanded), accepted);
   } else {
     const next = new Set(expanded).add(unit);
-    if (!overCap && visibleTypeCount(model, next) > TYPE_CAP) {
+    if (needsConfirmation(visibleTypeCount(model, next), accepted)) {
       // Ask first: this many boxes is slow to lay out and hard to read.
       pending = unit;
     } else {
@@ -181,7 +183,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     above.append(
       paragraph(`Opening ${unit} would draw ${count} types, which is slow to lay out and hard to read.`, "bynk-notice"),
       button(`Draw ${count} types`, () => {
-        overCap = true;
+        accepted = count;
         expanded.add(unit);
         pending = undefined;
         live?.rerender();

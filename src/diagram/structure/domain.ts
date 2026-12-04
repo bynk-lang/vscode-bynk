@@ -38,6 +38,19 @@ export const MAX_LINES = 15;
 /** A compartment line is clipped to this many characters. */
 export const LINE_WIDTH = 72;
 
+/** Whether drawing `count` types needs the reader's say-so: past the cap, and, when they have already
+ *  accepted a size (`accepted`, 0 for none), well past what they accepted (the cap again beyond it),
+ *  so one yes to 151 types is no yes to 1000 (design 4.6). */
+export function needsConfirmation(count: number, accepted: number): boolean {
+  return count > TYPE_CAP && (accepted === 0 || count > accepted + TYPE_CAP);
+}
+
+/** What the reader has accepted after folding units back to `count` drawn types: nothing, once the
+ *  drawing is back within the cap. */
+export function acceptedAfterFold(count: number, accepted: number): number {
+  return count <= TYPE_CAP ? 0 : accepted;
+}
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const KIND_NODE: Record<DomainType["kind"], StructNodeKind> = {

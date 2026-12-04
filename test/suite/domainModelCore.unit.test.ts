@@ -13,6 +13,9 @@ import * as path from "path";
 
 import {
   MAX_MEMBERS,
+  NEEDS_NEWER_SERVER,
+  NOT_ANALYSED,
+  typeModelPayload,
   MAX_REFERENCES,
   MAX_TEXT,
   MAX_TYPES,
@@ -310,6 +313,40 @@ describe("marks (#220)", () => {
   });
 });
 
+describe("what the panel is handed for one ask of the server (#220)", () => {
+  const ask = (over: Partial<Parameters<typeof typeModelPayload>[0]>) => typeModelPayload({ capable: true, fresh: true, load: async () => REAL, ...over });
+  const boom = async (): Promise<unknown> => {
+    throw new Error("content modified");
+  };
+
+  it("a server without the request is a notice, on the command and on a refresh alike", async () => {
+    for (const fresh of [true, false]) assert.deepStrictEqual(await ask({ capable: false, fresh }), { kind: "notice", message: NEEDS_NEWER_SERVER });
+  });
+
+  it("an answer is handed over as the server sent it", async () => {
+    for (const fresh of [true, false]) assert.deepStrictEqual(await ask({ fresh }), { kind: "answer", answer: REAL });
+  });
+
+  it("the command says so when the server has not analysed the project, or the request fails", async () => {
+    for (const none of [null, undefined]) assert.deepStrictEqual(await ask({ load: async () => none }), { kind: "notice", message: NOT_ANALYSED });
+    const failed = await ask({ load: boom });
+    assert.strictEqual(failed?.kind, "notice");
+    assert.match((failed as { message: string }).message, /could not be read: Error: content modified/);
+  });
+
+  it("a live refresh keeps the last good drawing: no answer is null, a failure is rethrown", async () => {
+    assert.strictEqual(await ask({ fresh: false, load: async () => null }), null);
+    assert.strictEqual(await ask({ fresh: false, load: async () => undefined }), null);
+    await assert.rejects(ask({ fresh: false, load: boom }), /content modified/);
+  });
+
+  it("a server that cannot answer is not asked", async () => {
+    let asked = false;
+    await ask({ capable: false, load: async () => ((asked = true), REAL) });
+    assert.strictEqual(asked, false);
+  });
+});
+
 describe("the capability (#220)", () => {
   it("is the server's experimental.typeModel === true, nothing looser", () => {
     assert.ok(hasTypeModelCapability({ typeModel: true }));
@@ -403,9 +440,10 @@ describe("a remembered view, read back (#220)", () => {
 });
 
 describe("the core stays free of the editor and Node (#220)", () => {
-  it("imports nothing", () => {
+  it("imports nothing but a type", () => {
     const text = fs.readFileSync(path.resolve(__dirname, "../../../src/domainModelCore.ts"), "utf8");
-    assert.ok(!/^\s*import\s/m.test(text), "domainModelCore.ts has no import");
+    const imports = text.match(/^\s*import\s.*$/gm) ?? [];
+    assert.deepStrictEqual(imports, ['import type { DomainPayload } from "./webview/domainTypes";']);
     assert.ok(!/require\(|process\.|Buffer/.test(text));
   });
 });

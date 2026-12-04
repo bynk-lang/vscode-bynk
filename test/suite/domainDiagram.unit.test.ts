@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { drawStructure } from "../../src/diagram/structure/draw";
-import { ids, LINE_WIDTH, MAX_LINES, toDomainDiagram, TYPE_CAP, visibleTypeCount } from "../../src/diagram/structure/domain";
+import { acceptedAfterFold, ids, LINE_WIDTH, needsConfirmation, MAX_LINES, toDomainDiagram, TYPE_CAP, visibleTypeCount } from "../../src/diagram/structure/domain";
 import type { StructDiagram, StructNode } from "../../src/diagram/structure/ir";
 import { layoutStructure } from "../../src/diagram/structure/layout";
 import { fixedMeasurer } from "../../src/diagram/measure";
@@ -155,6 +155,23 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(visibleTypeCount(REAL_MODEL, new Set(["shop.orders", "shop.catalog", "gone"])), 10);
   });
 
+  it("asks once past the cap, and again only when a later opening goes well past what was accepted", () => {
+    assert.strictEqual(needsConfirmation(TYPE_CAP, 0), false);
+    assert.strictEqual(needsConfirmation(TYPE_CAP + 1, 0), true);
+    // Accepted 200: 200 more of the same is fine, 1000 is not.
+    assert.strictEqual(needsConfirmation(210, 200), false);
+    assert.strictEqual(needsConfirmation(200 + TYPE_CAP, 200), false);
+    assert.strictEqual(needsConfirmation(200 + TYPE_CAP + 1, 200), true);
+    assert.strictEqual(needsConfirmation(1000, 200), true);
+  });
+
+  it("forgets what was accepted once the drawing is folded back within the cap", () => {
+    assert.strictEqual(acceptedAfterFold(TYPE_CAP, 400), 0);
+    assert.strictEqual(acceptedAfterFold(0, 400), 0);
+    assert.strictEqual(acceptedAfterFold(TYPE_CAP + 1, 400), 400);
+    assert.strictEqual(acceptedAfterFold(10, 0), 0);
+  });
+
   it("ids are stable between builds, so a redraw keeps the picture", () => {
     assert.deepStrictEqual(JSON.stringify(toDomainDiagram(REAL_MODEL, open("shop.orders"))), JSON.stringify(toDomainDiagram(REAL_MODEL, open("shop.orders"))));
     assert.strictEqual(ids.edge("a", "b"), "has:a>b");
@@ -298,6 +315,36 @@ describe("the domain model page (jsdom, #220)", function () {
     await until(() => q(".bynk-snode--record"));
     assert.ok(q(".bynk-snode--record"));
     assert.ok(![...dom.root.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Draw ")), "the question is gone");
+  });
+
+  it("asks again when a later opening goes well past what the reader accepted, and again after folding back", async () => {
+    const unit = (name: string, n: number) => Array.from({ length: n }, (_, i) => entry(`${name}.T${String(i).padStart(4, "0")}`));
+    await start({ kind: "answer", answer: answer(...unit("a", 100), ...unit("b", 100), ...unit("c", 400)) });
+    const toggle = (u: string) => click(q(`[data-bynk-fold-toggle="u:${u}"]`) as Element);
+    const asks = (): boolean => !![...dom.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Draw "));
+    const accept = async (): Promise<void> => {
+      click([...dom.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Draw ")) as Element);
+      await until(() => !asks());
+    };
+    toggle("a");
+    await until(() => q('[data-bynk-foldable="u:a"][aria-expanded="true"]'));
+    assert.ok(!asks(), "100 types need no asking");
+    toggle("b");
+    await until(asks);
+    assert.ok(asks(), "200 types do");
+    await accept();
+    await until(() => q('[data-bynk-foldable="u:b"][aria-expanded="true"]'));
+    toggle("c");
+    await until(asks);
+    assert.ok(asks(), "600 types go well past the 200 accepted, so it asks again");
+    click([...dom.root.querySelectorAll("button")].find((b) => b.textContent === "Cancel") as Element);
+    await until(() => !asks());
+    // Fold back to 100 types: what was accepted is forgotten, so 200 asks again.
+    toggle("b");
+    await until(() => q('[data-bynk-foldable="u:b"][aria-expanded="false"]'));
+    toggle("b");
+    await until(asks);
+    assert.ok(asks(), "after folding back within the cap, 200 types ask again");
   });
 
   it("Cancel leaves the unit folded", async () => {
