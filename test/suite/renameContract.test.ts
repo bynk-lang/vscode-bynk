@@ -633,7 +633,7 @@ describe("contract-aware rename (#227)", () => {
     };
     // A client that reports a supported server and no experimental requests.
     const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
+      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
       hub: () => undefined,
       log: () => undefined,
     };
@@ -662,7 +662,7 @@ describe("contract-aware rename (#227)", () => {
     const at0 = at(doc, "Cart {");
     const range = new vscode.Range(at0, at0.translate(0, 4));
     const deps = {
-      client: () => ({ initializeResult: { serverInfo: { version: "0.884.8" }, capabilities: {} } }) as never,
+      client: () => ({ initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: {} } }) as never,
       hub: () => undefined,
       log: () => undefined,
     };
@@ -693,7 +693,7 @@ describe("contract-aware rename (#227)", () => {
   // bynk-lang/bynk main at 449db57e, `locked_symbol_request.rs`). The real server
   // at v0.884.8 advertised neither; from v0.902.13 it advertises both, so the
   // host tests above reach `bynk/lockedSymbol` for real and these keep the shapes
-  // and failure modes (and the 0.500.0 flag case) that a real server cannot give.
+  // and failure modes that a real server cannot give.
   describe("a server that advertises lockedSymbol and fieldReplaces (faked client)", () => {
     const answerFor = (raw: unknown) => async (method: string) => {
       assert.strictEqual(method, "bynk/lockedSymbol");
@@ -706,7 +706,7 @@ describe("contract-aware rename (#227)", () => {
         deps: {
           client: () =>
             ({
-              initializeResult: { serverInfo: { version: opts.version ?? "0.884.8" }, capabilities: { experimental: opts.experimental } },
+              initializeResult: { serverInfo: { version: opts.version ?? "0.902.18" }, capabilities: { experimental: opts.experimental } },
               sendRequest: async (method: string, params: unknown) => {
                 requests.push({ method, params });
                 return (opts.send ?? (async () => null))(method, params);
@@ -779,18 +779,19 @@ describe("contract-aware rename (#227)", () => {
       assert.ok(logs.some((l) => /shape this version does not read/.test(l)));
     });
 
-    it("the fieldReplaces flag offers the clause on a server whose version is too old; without it, it is not offered", async function () {
+    it("the fieldReplaces flag offers the clause; a server at the minimum without it is still offered it by version", async function () {
       this.timeout(180_000);
+      // Servers below v0.791.0 are below the supported minimum (#308), where a rename stays plain, so the old
+      // "flag beats an old version" case cannot arise; part 2 of #308 removes the version fallback this covers.
       const recorded = answerFor({ lock: "read", recorded: true, kind: "eventField", name: "orderId", renamedFrom: [] });
-      const flagged = client({ version: "0.500.0", experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
+      const flagged = client({ experimental: { lockedSymbol: true, fieldReplaces: true }, send: recorded });
       const a = await eventRename(null, flagged, "Cancel");
       assert.deepStrictEqual(a.stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
       restoreModal();
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      const unflagged = client({ version: "0.500.0", experimental: { lockedSymbol: true }, send: recorded });
+      const unflagged = client({ experimental: { lockedSymbol: true }, send: recorded });
       const b = await eventRename(null, unflagged, "Cancel");
-      assert.deepStrictEqual(b.stub.modals[0].titles, ["Cancel", "Rename anyway"]);
-      assert.match(b.stub.modals[0].options.detail ?? "", /needs bynk 0\.791\.0/);
+      assert.deepStrictEqual(b.stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
     });
 
     it("a record field gets replaces only when the server says it is recorded; the server's refusal to answer is warn-only", async function () {

@@ -122,14 +122,14 @@ export function tooOldServerPrompt(
   reported: string,
   min: string,
 ): { message: string; action?: "Open Settings" | "Download Matching Server" } {
-  const head = `Bynk: language server is "${reported}" (${source}), older than the ${min} this extension needs. Some features will not work.`;
+  const head = `Bynk: this extension needs a newer bynk. The language server is "${reported}" (${source}); ${min} or later is required, so it will not work properly until you update.`;
   switch (source) {
     case "setting":
-      return { message: `${head} Update the one \`bynk.executablePath\` points to.`, action: "Open Settings" };
+      return { message: `${head} Update the server \`bynk.executablePath\` points to, or point the setting at a newer one.`, action: "Open Settings" };
     case "path":
       return { message: `${head} Update or remove that \`${path.basename(serverPath)}\` (${serverPath}); it takes precedence over a downloaded one.` };
     default:
-      return { message: head, action: "Download Matching Server" };
+      return { message: `${head} Download the matching server to update it.`, action: "Download Matching Server" };
   }
 }
 

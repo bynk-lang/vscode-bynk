@@ -558,7 +558,7 @@ export const FIELD_REPLACES_MIN_VERSION = "0.791.0";
 
 /** The oldest server we support, below which a rename stays plain. A copy of
  *  `bynkServerMinVersion` in `package.json`; a unit test fails if they differ. */
-export const RENAME_MIN_SERVER_VERSION = "0.434.0";
+export const RENAME_MIN_SERVER_VERSION = "0.902.18";
 
 /** `[major, minor, patch]` from the first `X.Y.Z` in the text: a bare or
  *  `v`-prefixed version, a pre-release suffix, or what `bynk-lsp --version`
