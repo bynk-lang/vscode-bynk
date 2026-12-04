@@ -13,13 +13,13 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { hasTypeModelCapability, typeModelPayload } from "./domainModelCore";
+import { hasTypeModelCapability, typeModelPayload, withCursor } from "./domainModelCore";
 import { diagramMessages } from "./diagramHost";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { projectRootFor } from "./projectRoots";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { ViewRefresh } from "./viewRefresh";
-import type { DomainPayload } from "./webview/domainTypes";
+import type { CursorHint, DomainPayload } from "./webview/domainTypes";
 
 export function requestTypeModel(client: LanguageClient, hub: ViewRefresh, uri: string, fresh: boolean): Promise<DomainPayload | null> {
   return typeModelPayload({
@@ -32,14 +32,17 @@ export function requestTypeModel(client: LanguageClient, hub: ViewRefresh, uri: 
       const answer = await hub.cache.get(key, load, { fresh });
       // The cache keeps a `null` ("no committed round yet"), so a Refresh would get it back for as
       // long as nothing invalidates the cache (never, under `bynk.views.refresh: "manual"`). Ask the
-      // server again instead: a `null` must not stick.
-      return answer === null || answer === undefined ? hub.cache.get(key, load, { fresh: true }) : answer;
+      // server again instead: a `null` must not stick. (A fresh ask has just asked: not twice.)
+      return (answer === null || answer === undefined) && !fresh ? hub.cache.get(key, load, { fresh: true }) : answer;
     },
   });
 }
 
 export function registerDomainModel(context: vscode.ExtensionContext, hub: ViewRefresh): LivePanel<DomainPayload> {
   const shared = diagramMessages(context, "domain model");
+  // Where the cursor was at the last explicit command, for the page to open on the type there.
+  let at: CursorHint | undefined;
+  let seq = 0;
   const view = new LivePanel<DomainPayload>(context, {
     viewType: "bynkDomainModel",
     commandLabel: "Show Domain Model",
@@ -48,7 +51,12 @@ export function registerDomainModel(context: vscode.ExtensionContext, hub: ViewR
     globalName: "__BYNK_DOMAIN_MODEL__",
     followsCursor: false,
     title: () => "Bynk Domain Model",
-    request: (client: LanguageClient, target: ViewTarget, h: ViewRefresh, fresh: boolean) => requestTypeModel(client, h, target.uri, fresh),
+    request: async (client: LanguageClient, target: ViewTarget, h: ViewRefresh, fresh: boolean) => {
+      // An explicit command names a cursor (or none); a live refresh keeps the last one, which the
+      // page has applied already.
+      if (fresh) at = target.position ? { uri: target.uri, line: target.position.line, character: target.position.character, seq: ++seq } : undefined;
+      return withCursor(await requestTypeModel(client, h, target.uri, fresh), at);
+    },
     missMessage: "Bynk: no domain model for this project (not a project file, or no committed analysis yet).",
     onMessage: (message) => void shared.handle(message),
     onDispose: () => shared.dispose(),
@@ -56,7 +64,8 @@ export function registerDomainModel(context: vscode.ExtensionContext, hub: ViewR
   context.subscriptions.push(
     view,
     registerLocalCommand("bynk.showDomainModel", (uriArg?: unknown) => {
-      const target = commandTarget(uriArg, undefined, false);
+      // With the cursor, so the diagram opens on the type under it (palette and editor menu alike).
+      const target = commandTarget(uriArg, undefined, true) ?? commandTarget(uriArg, undefined, false);
       if (!target) {
         void vscode.window.showErrorMessage("Bynk: Show Domain Model needs a .bynk file open (to resolve the project).");
         return;

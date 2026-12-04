@@ -172,6 +172,14 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(acceptedAfterFold(10, 0), 0);
   });
 
+  it("a fixed-open view has every unit with types open and cannot fold them", () => {
+    const d = toDomainDiagram(REAL_MODEL, { expanded: new Set(), fixedOpen: true });
+    assert.deepStrictEqual(d.nodes.map((n) => [n.expanded, n.expandable, n.children.length > 0]), [[true, false, true], [true, false, true]]);
+    const m = modelOf({ types: [entry("a.B")], units: ["a", "empty"] });
+    const empty = toDomainDiagram(m, { expanded: new Set(), fixedOpen: true }).nodes.find((n) => n.name === "empty")!;
+    assert.deepStrictEqual([empty.expanded, empty.expandable], [false, false]);
+  });
+
   it("ids are stable between builds, so a redraw keeps the picture", () => {
     assert.deepStrictEqual(JSON.stringify(toDomainDiagram(REAL_MODEL, open("shop.orders"))), JSON.stringify(toDomainDiagram(REAL_MODEL, open("shop.orders"))));
     assert.strictEqual(ids.edge("a", "b"), "has:a>b");
@@ -362,6 +370,163 @@ describe("the domain model page (jsdom, #220)", function () {
     toggle("b");
     await until(asks);
     assert.ok(asks(), "after folding back within the cap, 200 types ask again");
+  });
+
+  const orders = "file:///PROJECT/src/shop/orders.bynk";
+  const view = { target: { uri: "file:///a.bynk" }, followsCursor: false };
+  const update = async (payload: unknown): Promise<void> => {
+    dom.post({ type: "update", payload, view });
+    await settle();
+    await new Promise((r) => setTimeout(r, 30));
+  };
+  const has = (id: string): boolean => !!q(`[data-bynk-ref="${id}"]`);
+  const press = (id: string): void => click(dom.document.getElementById(id) as Element);
+  const selectValue = (id: string, value: string): void => {
+    const el = dom.document.getElementById(id) as HTMLSelectElement;
+    el.value = value;
+    el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  };
+  const key = (el: Element, k: string): void => void el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: k, bubbles: true }));
+  const openOrders = async (): Promise<void> => {
+    click(q('[data-bynk-fold-toggle="u:shop.orders"]') as Element);
+    await until(() => has("t:shop.orders.Order"));
+  };
+
+  it("has the filters above the diagram, none applied", async () => {
+    await start({ kind: "answer", answer: REAL });
+    assert.ok(q('[role=group][aria-label=Filters]'));
+    for (const id of ["bynk-filter-boundary", "bynk-filter-wire", "bynk-filter-locked", "bynk-filter-stored"]) {
+      assert.strictEqual(dom.document.getElementById(id)?.getAttribute("aria-pressed"), "false", id);
+    }
+    assert.strictEqual(q("#bynk-filter-units summary")?.textContent, "Units: all");
+    assert.strictEqual(q("#bynk-filter-units")?.querySelectorAll("input[type=checkbox]:checked").length, 2);
+    assert.strictEqual((q(".bynk-focus-row") as HTMLElement).hidden, true);
+    assert.ok(!has("t:shop.orders.Order"), "still folded");
+  });
+
+  it("boundary types only shows the marked types, every unit open", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-filter-boundary");
+    await until(() => has("t:shop.orders.Order"));
+    assert.strictEqual(dom.document.getElementById("bynk-filter-boundary")?.getAttribute("aria-pressed"), "true");
+    assert.ok(has("t:shop.catalog.Line") && has("t:shop.orders.CartChanged"));
+    assert.ok(!has("t:shop.orders.Unused") && !has("t:shop.orders.State") && !has("t:shop.orders.Age"));
+    assert.ok(!q("[data-bynk-fold-toggle]"), "a filtered view has no fold toggles");
+  });
+
+  it("a mark chip keeps the types with that mark; pressing it again lifts it", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-filter-stored");
+    await until(() => has("t:shop.orders.Order"));
+    assert.ok(!has("t:shop.orders.CartChanged"), "an event is wire and locked but not stored");
+    press("bynk-filter-stored");
+    await until(() => !!q('[data-bynk-fold-toggle="u:shop.orders"]'));
+    assert.ok(!has("t:shop.orders.Order"), "back to folded");
+  });
+
+  it("a unit's checkbox filters by unit", async () => {
+    await start({ kind: "answer", answer: REAL });
+    const box = [...dom.root.querySelectorAll<HTMLInputElement>("#bynk-filter-units input")].find((b) => b.parentElement?.textContent?.includes("shop.catalog"))!;
+    box.checked = false;
+    box.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    await until(() => has("t:shop.orders.Order"));
+    assert.ok(!has("u:shop.catalog"));
+    assert.strictEqual(q("#bynk-filter-units summary")?.textContent, "Units: 1 of 2");
+  });
+
+  it("F shows the neighbourhood of the selected type; hops and direction change it; Escape and Show all leave it", async () => {
+    await start({ kind: "answer", answer: REAL });
+    await openOrders();
+    const state = q('[data-bynk-ref="t:shop.orders.State"]') as SVGElement;
+    state.focus();
+    key(state, "f");
+    await until(() => !has("t:shop.orders.Order"));
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
+    assert.ok(has("t:shop.orders.State") && has("t:shop.catalog.Line"));
+    assert.ok(!has("t:shop.orders.Unused"));
+    selectValue("bynk-focus-hops", "2");
+    await until(() => has("t:shop.orders.Order"));
+    selectValue("bynk-focus-direction", "refs");
+    await until(() => !has("t:shop.orders.Order"));
+    assert.ok(has("t:shop.catalog.Line"), "State mentions Line");
+    const line = q('[data-bynk-ref="t:shop.catalog.Line"]') as SVGElement;
+    line.focus();
+    key(line, "Escape");
+    await until(() => (q(".bynk-focus-row") as HTMLElement).hidden);
+    await until(() => has("t:shop.orders.Order"));
+    assert.ok(has("t:shop.orders.Unused"), "back to the units the reader had open");
+    // The button does the same for the selected type, and Show all leaves it.
+    const order = q('[data-bynk-ref="t:shop.orders.Order"]') as SVGElement;
+    order.focus();
+    press("bynk-focus-selected");
+    await until(() => !has("t:shop.orders.Unused"));
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of Order:");
+    press("bynk-focus-clear");
+    await until(() => has("t:shop.orders.Unused"));
+  });
+
+  it("keeps the filters across a live update, and says so when the focused type is gone", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-filter-boundary");
+    await until(() => has("t:shop.orders.Order"));
+    await update({ kind: "answer", answer: REAL });
+    assert.ok(has("t:shop.orders.Order") && !has("t:shop.orders.Unused"), "the filter survives");
+    press("bynk-filter-boundary");
+    await until(() => !!q('[data-bynk-fold-toggle="u:shop.orders"]'));
+    await openOrders();
+    const state = q('[data-bynk-ref="t:shop.orders.State"]') as SVGElement;
+    state.focus();
+    key(state, "f");
+    await until(() => !has("t:shop.orders.Order"));
+    const without = { ...(REAL as { types: { id: string }[]; units: string[] }), types: (REAL as { types: { id: string }[] }).types.filter((t) => t.id !== "shop.orders.State") };
+    await update({ kind: "answer", answer: without });
+    assert.match(dom.root.textContent ?? "", /The type you focused on is no longer declared, so every type is shown\./);
+    assert.ok(has("t:shop.orders.Order"));
+    assert.strictEqual((q(".bynk-focus-row") as HTMLElement).hidden, true);
+  });
+
+  it("opens on the neighbourhood of the type under the command's cursor, once per command", async () => {
+    const stateAt = (REAL as { types: { id: string; extent: { range: { start: { line: number } } } }[] }).types.find((t) => t.id === "shop.orders.State")!.extent.range.start;
+    const at = (seq: number) => ({ uri: orders, line: stateAt.line, character: 2, seq });
+    await start({ kind: "answer", answer: REAL, at: at(1) });
+    await until(() => has("t:shop.orders.State"));
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
+    assert.ok(!has("t:shop.orders.Unused"));
+    press("bynk-focus-clear");
+    await until(() => has("u:shop.orders") && !has("t:shop.orders.State"));
+    await update({ kind: "answer", answer: REAL, at: at(1) });
+    assert.ok(!has("t:shop.orders.State"), "a refresh does not take the reader back to the cursor");
+    await update({ kind: "answer", answer: REAL, at: at(2) });
+    await until(() => has("t:shop.orders.State"));
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
+  });
+
+  it("a command run outside any type leaves the diagram whole", async () => {
+    await start({ kind: "answer", answer: REAL, at: { uri: orders, line: 0, character: 0, seq: 1 } });
+    assert.ok(has("u:shop.orders") && !has("t:shop.orders.State"));
+    assert.strictEqual((q(".bynk-focus-row") as HTMLElement).hidden, true);
+  });
+
+  it("says so, keeping the filters, when nothing matches", async () => {
+    await start({ kind: "answer", answer: answer(entry("a.B")) });
+    press("bynk-filter-locked");
+    await until(() => dom.root.textContent?.includes("No types match the filters."));
+    assert.ok(q("#bynk-filter-locked"), "the filters are still there to change");
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
+    press("bynk-filter-locked");
+    await until(() => !!q('[data-bynk-fold-toggle="u:a"]'));
+  });
+
+  it("a filter that matches more than the cap asks before opening them, and draws them when told", async () => {
+    const wire = (n: number) => Array.from({ length: n }, (_, i) => entry(`big.T${String(i).padStart(4, "0")}`, { boundary: { wire: true, store: [] } }));
+    await start({ kind: "answer", answer: answer(...wire(TYPE_CAP + 5)) });
+    press("bynk-filter-boundary");
+    await until(() => dom.root.textContent?.includes("types match"));
+    assert.ok(q('[data-bynk-fold-toggle="u:big"]'), "the unit stays closed meanwhile");
+    assert.ok(!q(".bynk-snode--record"));
+    click([...dom.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Draw ")) as Element);
+    await until(() => q(".bynk-snode--record"));
+    assert.ok(q(".bynk-snode--record"));
   });
 
   it("Cancel leaves the unit folded", async () => {

@@ -8,7 +8,11 @@
 //
 // - Units open in place (the fold toggle, or Space on one); which are open is kept across live
 //   updates. Everything starts folded, and an expansion that would draw more types than the cap
-//   asks first.
+//   asks first (and asks again when a later one goes well past what was accepted).
+// - Filters (#220, slice 3): by unit, boundary types only, one mark, and the neighbourhood of a type
+//   (1 to 3 hops, either direction). A filtered view shows what matched, every unit open. The page
+//   owns this state; it is kept across live updates and checked against each new model. The command
+//   run with the cursor in a type opens on that type's neighbourhood.
 // - Every element that has a source links to it through the shared interaction layer; pointing at
 //   one marks its source in the editor. Save as SVG or PNG is the toolbar's.
 // - Every name is the project's own text: it reaches the page only through the engine's text
@@ -22,9 +26,25 @@ import { acceptedAfterFold, needsConfirmation, toDomainDiagram, visibleTypeCount
 import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { ensureDiagramStyles } from "../diagram/style";
-import { buildToolbar } from "../diagram/toolbar";
+import { buildToolbar, toolbarButton } from "../diagram/toolbar";
 import { DiagramViewport, type Drawing } from "../diagram/viewport";
-import { parseTypeModel, type DomainModel, type ParseNotes } from "../domainModelCore";
+import {
+  DIRECTIONS,
+  EMPTY_VIEW,
+  MARK_KINDS,
+  MAX_HOPS,
+  MIN_HOPS,
+  filterModel,
+  parseTypeModel,
+  typeAt,
+  viewFilter,
+  viewState,
+  type Direction,
+  type DomainModel,
+  type MarkKind,
+  type ParseNotes,
+  type ViewState,
+} from "../domainModelCore";
 import type { ArchLoc, ArchRevealMessage } from "./architectureTypes";
 import type { DomainPayload } from "./domainTypes";
 import { type LiveView, startLiveView, type VsCodeApi } from "./live";
@@ -52,6 +72,8 @@ function measurerFor(font: string): TextMeasurer {
 
 let live: LiveView | undefined;
 let model: DomainModel | undefined;
+/** The model the diagram is built from: `model`, or what the filters keep of it. */
+let shown: DomainModel | undefined;
 let drawing: Drawing | undefined;
 /** Which units the reader opened (names that no longer exist match nothing). */
 const expanded = new Set<string>();
@@ -59,10 +81,17 @@ const expanded = new Set<string>();
 let accepted = 0;
 /** An expansion held back by the cap, waiting for the reader. */
 let pending: string | undefined;
+/** The filters, checked against each new model (`viewState`). */
+let view: ViewState = { ...EMPTY_VIEW };
+/** The last cursor hint applied (each explicit command's is new). */
+let appliedCursor = 0;
+/** What the page says about a filter it had to drop. */
+let filterNote: string | undefined;
 /** Sources by IR id for the current drawing, refilled on each render. */
 const locs = new Map<string, ArchLoc>();
 
 const above = document.createElement("div");
+const empty = document.createElement("p");
 const viewport = new DiagramViewport(document);
 const actionsBar = buildToolbar({
   viewport,
@@ -79,17 +108,19 @@ function reveal(loc: ArchLoc): void {
   post(message);
 }
 
+const filtersActive = (v: ViewState): boolean => v.focus !== null || v.boundaryOnly || v.marks.length > 0 || v.units !== null;
+
 function toggleFold(id: string): void {
-  if (!id.startsWith("u:") || !model) return;
+  if (!id.startsWith("u:") || !shown) return;
   const unit = id.slice(2);
   if (expanded.has(unit)) {
     expanded.delete(unit);
     pending = undefined;
     // Folded back to a size that needs no asking: the next big opening asks again.
-    accepted = acceptedAfterFold(visibleTypeCount(model, expanded), accepted);
+    accepted = acceptedAfterFold(visibleTypeCount(shown, expanded), accepted);
   } else {
     const next = new Set(expanded).add(unit);
-    if (needsConfirmation(visibleTypeCount(model, next), accepted)) {
+    if (needsConfirmation(visibleTypeCount(shown, next), accepted)) {
       // Ask first: this many boxes is slow to lay out and hard to read.
       pending = unit;
     } else {
@@ -116,9 +147,9 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
 }
 
 /** What the answer left out, in words (never silently). */
-function noteLines(notes: ParseNotes, shown: number): string[] {
+function noteLines(notes: ParseNotes, shownTypes: number): string[] {
   const out: string[] = [];
-  if (notes.truncated > 0) out.push(`Showing the first ${shown} types; ${notes.truncated} more were not read.`);
+  if (notes.truncated > 0) out.push(`Showing the first ${shownTypes} types; ${notes.truncated} more were not read.`);
   if (notes.skipped > 0) out.push(`${notes.skipped} entries of the server's answer were not types and were left out.`);
   if (notes.duplicates > 0) out.push(`${notes.duplicates} repeated declarations were left out.`);
   if (notes.droppedReferences > 0) out.push(`${notes.droppedReferences} references beyond the limit on one type were not read.`);
@@ -143,6 +174,7 @@ function legend(): HTMLElement {
     list.append(li);
   }
   box.append(list);
+  box.append(paragraph("With a type selected, press F to show only its neighbourhood, and Escape to leave it."));
   return box;
 }
 
@@ -156,8 +188,115 @@ function showMessage(root: HTMLElement, text: string, className?: string): void 
 
 function showBanner(root: HTMLElement, text: string): void {
   model = undefined;
+  shown = undefined;
   showMessage(root, text, "bynk-notice");
 }
+
+// -- The filters --
+
+const filtersBar = document.createElement("div");
+filtersBar.className = "bynk-diagram-actions bynk-filters";
+filtersBar.setAttribute("role", "group");
+filtersBar.setAttribute("aria-label", "Filters");
+
+function change(next: Partial<ViewState>): void {
+  view = { ...view, ...next };
+  filterNote = undefined;
+  live?.rerender();
+}
+
+const boundaryButton = toolbarButton("Boundary types only", "Show only the types at a boundary: wire, locked or stored", "bynk-filter-boundary", () => change({ boundaryOnly: !view.boundaryOnly }));
+const markButtons = new Map<MarkKind, HTMLButtonElement>(
+  MARK_KINDS.map((kind) => [
+    kind,
+    toolbarButton(kind, `Show only the types marked ${kind}`, `bynk-filter-${kind}`, () =>
+      change({ marks: view.marks.includes(kind) ? view.marks.filter((k) => k !== kind) : MARK_KINDS.filter((k) => k === kind || view.marks.includes(k)) }),
+    ),
+  ]),
+);
+const unitsBox = document.createElement("details");
+unitsBox.id = "bynk-filter-units";
+const unitsSummary = document.createElement("summary");
+unitsBox.append(unitsSummary);
+const unitsList = document.createElement("div");
+unitsBox.append(unitsList);
+
+function labelled(text: string, control: HTMLElement): HTMLLabelElement {
+  const l = document.createElement("label");
+  l.append(`${text} `, control);
+  return l;
+}
+function option(text: string, value: string): HTMLOptionElement {
+  const o = document.createElement("option");
+  o.textContent = text;
+  o.value = value;
+  return o;
+}
+const hopsSelect = document.createElement("select");
+hopsSelect.id = "bynk-focus-hops";
+for (let n = MIN_HOPS; n <= MAX_HOPS; n++) hopsSelect.append(option(`${n} ${n === 1 ? "hop" : "hops"}`, String(n)));
+const directionSelect = document.createElement("select");
+directionSelect.id = "bynk-focus-direction";
+const DIRECTION_WORDS: Record<Direction, string> = { both: "mentions and mentioned by", refs: "mentions", referencedBy: "mentioned by" };
+for (const d of DIRECTIONS) directionSelect.append(option(DIRECTION_WORDS[d], d));
+const focusLabel = document.createElement("span");
+focusLabel.id = "bynk-focus-label";
+const showAll = toolbarButton("Show all", "Leave the neighbourhood and show every type", "bynk-focus-clear", () => change({ focus: null }));
+const focusRow = document.createElement("span");
+focusRow.className = "bynk-focus-row";
+focusRow.append(focusLabel, labelled("Within", hopsSelect), directionSelect, showAll);
+hopsSelect.addEventListener("change", () => view.focus && change({ focus: { ...view.focus, hops: Number(hopsSelect.value) } }));
+directionSelect.addEventListener("change", () => view.focus && change({ focus: { ...view.focus, direction: directionSelect.value as Direction } }));
+const focusButton = toolbarButton("Focus on selected type", "Show only the neighbourhood of the selected type (F)", "bynk-focus-selected", () => focusSelected());
+filtersBar.append(boundaryButton, ...markButtons.values(), unitsBox, focusButton, focusRow);
+
+/** The type a diagram element belongs to: a box, or one of its compartment lines. */
+function typeOfRef(ref: string | null): string | undefined {
+  if (!ref) return undefined;
+  if (ref.startsWith("t:")) return ref.slice(2);
+  if (ref.startsWith("i:")) return ref.slice(2, ref.lastIndexOf("/"));
+  return undefined;
+}
+
+function focusSelected(): void {
+  const id = typeOfRef(focusedRef(viewport.element));
+  if (id && model?.types.has(id)) change({ focus: { id, hops: view.focus?.hops ?? MIN_HOPS, direction: view.focus?.direction ?? "both" } });
+}
+
+function syncFilters(m: DomainModel): void {
+  boundaryButton.setAttribute("aria-pressed", String(view.boundaryOnly));
+  for (const [kind, b] of markButtons) b.setAttribute("aria-pressed", String(view.marks.includes(kind)));
+  const chosen = view.units;
+  unitsSummary.textContent = chosen === null ? "Units: all" : `Units: ${chosen.length} of ${m.units.length}`;
+  unitsList.replaceChildren(
+    ...m.units.map((unit) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = chosen === null || chosen.includes(unit);
+      box.addEventListener("change", () => {
+        const now = new Set(chosen ?? m.units);
+        if (box.checked) now.add(unit);
+        else now.delete(unit);
+        const list = m.units.filter((u) => now.has(u));
+        change({ units: list.length === m.units.length ? null : list });
+      });
+      const row = document.createElement("div");
+      const label = document.createElement("label");
+      label.append(box, ` ${unit}`);
+      row.append(label);
+      return row;
+    }),
+  );
+  const focus = view.focus;
+  focusRow.hidden = focus === null;
+  if (focus) {
+    focusLabel.textContent = `Neighbourhood of ${m.types.get(focus.id)?.name ?? focus.id}:`;
+    hopsSelect.value = String(focus.hops);
+    directionSelect.value = focus.direction;
+  }
+}
+
+// -- Drawing --
 
 async function render(root: HTMLElement, next: DomainPayload | null): Promise<void> {
   if (!next) {
@@ -175,17 +314,50 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   }
   model = parsed.model;
   if (model.types.size === 0) {
+    shown = model;
     showMessage(root, "This project declares no types.");
     return;
   }
+
+  // The filters, checked against this model: a unit or type that is gone is dropped, said once.
+  const before = view;
+  view = viewState(view, model);
+  if (before.focus && !view.focus) filterNote = "The type you focused on is no longer declared, so every type is shown.";
+  // The command's cursor, once: the type under it opens as its neighbourhood.
+  if (next.at && next.at.seq !== appliedCursor) {
+    appliedCursor = next.at.seq;
+    const id = typeAt(model, next.at.uri, { line: next.at.line, character: next.at.character });
+    if (id) {
+      view = { ...view, focus: { id, hops: MIN_HOPS, direction: "both" } };
+      filterNote = undefined;
+    }
+  }
+
   ensureDiagramStyles(document);
   const keep = focusedRef(viewport.element);
   const font = fontFamily();
+  const active = filtersActive(view);
+  const filtered = active ? filterModel(model, viewFilter(view)) : model;
+  // A filtered view shows what matched, every unit open, unless that is more than the reader has
+  // agreed to see: then the units stay closed and the page asks.
+  const askFiltered = active && needsConfirmation(filtered.types.size, accepted);
+  const open = active && !askFiltered;
+  shown = filtered;
 
   above.replaceChildren(...noteLines(parsed.notes, model.types.size).map((line) => paragraph(line, "bynk-notice")));
-  if (pending && model) {
+  if (filterNote) above.append(paragraph(filterNote, "bynk-notice"));
+  if (askFiltered) {
+    const count = filtered.types.size;
+    above.append(
+      paragraph(`${count} types match, which is slow to lay out and hard to read. Narrow the filters, or draw them all.`, "bynk-notice"),
+      button(`Draw ${count} types`, () => {
+        accepted = count;
+        live?.rerender();
+      }),
+    );
+  } else if (pending) {
     const unit = pending;
-    const count = visibleTypeCount(model, new Set(expanded).add(unit));
+    const count = visibleTypeCount(filtered, new Set(expanded).add(unit));
     above.append(
       paragraph(`Opening ${unit} would draw ${count} types, which is slow to lay out and hard to read.`, "bynk-notice"),
       button(`Draw ${count} types`, () => {
@@ -201,10 +373,20 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     );
   }
   above.append(legend());
+  syncFilters(model);
+
+  if (filtered.types.size === 0) {
+    // Nothing matches: keep the filters so they can be changed, in place of the diagram.
+    drawing = undefined;
+    viewport.minimapElement.remove();
+    empty.textContent = "No types match the filters.";
+    root.replaceChildren(above, filtersBar, empty);
+    return;
+  }
 
   let diagram;
   try {
-    diagram = toDomainDiagram(model, { expanded });
+    diagram = toDomainDiagram(filtered, { expanded, fixedOpen: open });
     const scene = await layoutStructure(diagram, measurerFor(font), { direction: "DOWN" });
     drawing = drawStructure(scene, { title: "Domain model", fontFamily: font });
   } catch (err) {
@@ -215,8 +397,8 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   locs.clear();
   for (const [id, loc] of locsOf(diagram)) locs.set(id, loc);
 
-  if (above.parentElement !== root || actionsBar.parentElement !== root || viewport.element.parentElement !== root) {
-    root.replaceChildren(above, actionsBar, viewport.element);
+  if (above.parentElement !== root || filtersBar.parentElement !== root || actionsBar.parentElement !== root || viewport.element.parentElement !== root) {
+    root.replaceChildren(above, filtersBar, actionsBar, viewport.element);
     document.body.appendChild(viewport.minimapElement);
   }
   if (!wired) {
@@ -225,6 +407,17 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
       reveal,
       toggleFold,
       hover: (loc) => post({ type: "highlight", uri: loc?.uri ?? "", range: loc?.range ?? null }),
+    });
+    // F: the neighbourhood of the selected type; Escape: leave it.
+    viewport.element.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key === "f" || e.key === "F") && typeOfRef(focusedRef(viewport.element))) {
+        e.preventDefault();
+        focusSelected();
+      } else if (e.key === "Escape" && view.focus) {
+        e.preventDefault();
+        change({ focus: null });
+      }
     });
   }
   viewport.show(drawing);

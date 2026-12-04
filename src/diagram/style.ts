@@ -340,6 +340,9 @@ table.bynk-trace-steps { border-collapse: collapse; }
   border: none; border-radius: 2px; padding: 2px 8px; cursor: pointer;
 }
 .bynk-diagram-actions button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.bynk-diagram-actions select, .bynk-diagram-actions details, .bynk-diagram-actions label { font-size: inherit; }
+.bynk-diagram-actions summary { cursor: pointer; }
+.bynk-diagram-actions .bynk-focus-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .bynk-diagram-actions button[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 `;
 
