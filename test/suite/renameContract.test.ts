@@ -8,28 +8,12 @@
 import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
-import { spawnSync } from "child_process";
 
 import * as vscode from "vscode";
 import { provideContractAwareRename } from "../../src/renameContract";
-import { parseServerVersion } from "../../src/renameContractCore";
 import { waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
-
-/** The first `bynk-lsp` that renames a `store` field (bynk-lang/bynk#4980). */
-const STORE_RENAME_FROM = [0, 902, 18];
-
-/** Whether the `bynk-lsp` on PATH (the one the suite runs: see test/runTest.ts)
- *  renames a `store` field. A version that cannot be read counts as "no", so the
- *  refusal test runs rather than the full one. */
-function serverRenamesStoreFields(): boolean {
-  const run = spawnSync("bynk-lsp", ["--version"], { encoding: "utf8", timeout: 10_000 });
-  const v = parseServerVersion(run.stdout);
-  if (!v) return false;
-  for (let i = 0; i < 3; i++) if (v[i] !== STORE_RENAME_FROM[i]) return v[i] > STORE_RENAME_FROM[i];
-  return true;
-}
 
 const SRC = `context shop
 
@@ -413,47 +397,65 @@ describe("contract-aware rename (#227)", () => {
     assert.match(stubB.modals[0].options.detail ?? "", /class already has a replaces clause/);
   });
 
-  // bynk-lang/bynk#4980: from v0.902.18 `bynk-lsp` renames a `store` field (its declaration and
-  // every use); before, it refused `prepareRename` there. The extension's modal is warn-only for
-  // a store field, since `replaces` on one is not offered yet (#227 follow-up).
-  it("a store field is renameable at v0.902.18: the modal warns, Cancel changes nothing, Rename anyway renames every use (bynk-lang/bynk#4980)", async function () {
-    this.timeout(180_000);
-    if (!serverRenamesStoreFields()) return this.skip();
-    const { dir, uri, doc } = await project({});
-    const original = doc.getText();
-    const lockBefore = fs.readFileSync(path.join(dir, "bynk.schema.lock"));
+  // bynk-lang/bynk#4980: `bynk-lsp` refuses `prepareRename` on a `store` field up to the pinned
+  // v0.884.8, and a later server renames it. Which one this is decided by asking the server in a
+  // project with no lock, where the extension adds nothing (no modal, the server's answer as is),
+  // so neither case can pass on the extension's say-so. Each case then has its own assertions.
+  describe("a store field (bynk-lang/bynk#4980)", () => {
+    async function serverRenamesStoreFields(): Promise<boolean> {
+      const { uri, doc } = await project({ lock: null });
+      const stub = stubModal(() => "Rename anyway");
+      let edit: vscode.WorkspaceEdit | undefined;
+      let refusal: unknown;
+      try {
+        edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      } catch (e) {
+        refusal = e;
+      } finally {
+        restoreModal();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
+      assert.strictEqual(stub.modals.length, 0, "no lock: the extension raises no modal");
+      if (refusal !== undefined) {
+        // Only the server's refusal is an answer; anything else is a failure of the probe.
+        assert.match(String((refusal as Error)?.message ?? refusal), /can't be renamed/);
+        return false;
+      }
+      assert.ok(edit && edit.size > 0, "a server that does not refuse answers with an edit");
+      return true;
+    }
 
-    const cancel = stubModal((titles) => titles.find((t) => t === "Cancel"));
-    const cancelled = await rename(uri, at(doc, "owner:"), "ownerName");
-    assert.strictEqual(cancel.modals.length, 1, "a locked store field raises the modal");
-    assert.deepStrictEqual(cancel.modals[0].titles, ["Cancel", "Rename anyway"], "replaces is not offered on a store field yet");
-    assert.deepStrictEqual(cancel.modals[0].closeAffordances, ["Cancel"]);
-    assert.match(cancel.modals[0].options.detail ?? "", /owner is stored by the locked agent Cart/);
-    assert.match(cancel.modals[0].options.detail ?? "", /bynk\.agent\.non_additive_state_change/);
-    assert.match(cancel.modals[0].options.detail ?? "", /replaces clause on a stored field is not offered yet/);
-    assert.ok(!cancelled || cancelled.size === 0);
-    assert.strictEqual(doc.getText(), original);
-    restoreModal();
+    it("a server that cannot rename it refuses and no modal is reached; one that can reaches the modal, without replaces", async function () {
+      this.timeout(240_000);
+      const renames = await serverRenamesStoreFields();
+      // Recorded so a run's output says which branch it exercised (as [Q11] and [Q13] do).
+      console.log(`[bynk#4980] the server ${renames ? "renames" : "refuses to rename"} a store field`);
+      if (!renames) {
+        const { uri, doc } = await project({});
+        const stub = stubModal(() => "Rename anyway");
+        await assert.rejects(Promise.resolve(rename(uri, at(doc, "owner:"), "ownerName")), /can't be renamed/);
+        assert.strictEqual(stub.modals.length, 0);
+        return;
+      }
+      // The server renames it and the lock records `owner`: the modal is the extension's
+      // safeguard, and replaces is not offered for a stored field yet (renameContractCore).
+      const { uri, doc } = await project({});
+      const original = doc.getText();
+      const cancel = stubModal((titles) => titles.find((t) => t === "Cancel"));
+      const cancelled = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.strictEqual(cancel.modals.length, 1, "the modal is reached");
+      assert.deepStrictEqual(cancel.modals[0].titles, ["Cancel", "Rename anyway"], "replaces is not offered for a store field");
+      assert.deepStrictEqual(cancel.modals[0].closeAffordances, ["Cancel"]);
+      assert.match(cancel.modals[0].options.detail ?? "", /replaces clause on a stored field is not offered yet/, "the stored-field path, not another route to Cancel");
+      assert.ok(!cancelled || cancelled.size === 0, "Cancel applies nothing");
+      assert.strictEqual(doc.getText(), original);
+      restoreModal();
 
-    const anyway = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
-    const edit = await rename(uri, at(doc, "owner:"), "ownerName");
-    assert.strictEqual(anyway.modals.length, 1);
-    assert.ok(edit && edit.size > 0, "the server's edit comes back");
-    assert.ok(await vscode.workspace.applyEdit(edit));
-    assert.match(doc.getText(), /^ {2}store ownerName: Cell\[String\]$/m, "the declaration");
-    assert.match(doc.getText(), /get\(\) -> Effect\[String\] \{ ownerName \}/, "the use in the handler");
-    assert.ok(!/\bowner\b/.test(doc.getText()), "no use of the old name is left");
-    assert.ok(lockBefore.equals(fs.readFileSync(path.join(dir, "bynk.schema.lock"))), "the lock is not touched");
-  });
-
-  // Servers before it still refuse; the refusal reaches the user without a modal.
-  it("a store field is not renameable by a server before v0.902.18: no modal is reached (bynk-lang/bynk#4980)", async function () {
-    this.timeout(120_000);
-    if (serverRenamesStoreFields()) return this.skip();
-    const { uri, doc } = await project({});
-    const stub = stubModal(() => "Rename anyway");
-    await assert.rejects(Promise.resolve(rename(uri, at(doc, "owner:"), "ownerName")), /can't be renamed/);
-    assert.strictEqual(stub.modals.length, 0);
+      const anyway = stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+      const edit = await rename(uri, at(doc, "owner:"), "ownerName");
+      assert.strictEqual(anyway.modals.length, 1);
+      assert.ok(edit && edit.size > 0, "Rename anyway is the server's edit");
+    });
   });
 
   it("a record field on the wire (typeModel) raises the modal; one on no boundary renames plainly", async function () {

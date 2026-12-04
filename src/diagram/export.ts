@@ -75,6 +75,12 @@ export interface ExportKind {
 }
 
 export const SEQUENCE_EXPORT: ExportKind = { className: "bynk-diagram bynk-seq", drawingType: "sequence" };
+// The structure pages draw `bynk-struct` roots (`structure/draw.ts`) and timing draws `bynk-timing`,
+// so each export names its own page's class (#280).
+export const ARCHITECTURE_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "architecture" };
+export const COMPONENT_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "component" };
+export const STATE_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "state" };
+export const TIMING_EXPORT: ExportKind = { className: "bynk-diagram bynk-timing", drawingType: "timing" };
 export const DEPLOYMENT_EXPORT: ExportKind = { className: "bynk-diagram bynk-deploy", drawingType: "deployment" };
 
 /** The drawing as one standalone SVG document, at 1:1. */

@@ -14,7 +14,11 @@ version).
 
 ### Changed
 
-- **Pinned server moved to `bynk` v0.902.18** (#302). With it: F2 on a `store` field of an agent now renames the declaration and every use (bynk-lang/bynk#4980); because the field is locked, you are asked first (**Rename anyway** or Cancel; **Rename with replaces** on a `store` field comes later), where `bynk-lsp` v0.884.8 refused with "can't be renamed". The contract-aware rename now asks the server whether `bynk.schema.lock` records a symbol (`bynk/lockedSymbol`) and whether it parses `replaces` (`experimental.fieldReplaces`) instead of reading the lock itself (bynk-lang/bynk#4967, #4968). `bynk deploy --dry-run --format json` now reports a Worker's static assets (bynk-lang/bynk#4965, #4976); the extension does not show them yet. `bynk/agentShape` and structured `data` on `bynk.agent.non_additive_state_change` (bynk-lang/bynk#4983, #4984) are available for the migration-step work (#228, slice 4); nothing reads them yet. `bynkServerMinVersion` is unchanged (v0.434.0).
+- **Pinned server moved to `bynk` v0.902.18** (#302). F2 on a `store` field of an agent now renames the declaration and every use (bynk-lang/bynk#4980); because the field is locked you are asked first (**Rename anyway** or Cancel; **Rename with replaces** on a `store` field comes later), where `bynk-lsp` v0.884.8 refused with "can't be renamed". The contract-aware rename now asks the server whether `bynk.schema.lock` records a symbol (`bynk/lockedSymbol`) and whether it parses `replaces` (`experimental.fieldReplaces`) instead of reading the lock itself (bynk-lang/bynk#4967, #4968). `bynk deploy --dry-run --format json` reports a Worker's static assets (bynk-lang/bynk#4965, #4976); the extension does not show them yet. `bynk/agentShape` and structured `data` on `bynk.agent.non_additive_state_change` (bynk-lang/bynk#4983, #4984) are for the migration-step work (#228, slice 4); nothing reads them yet. `bynkServerMinVersion` is unchanged.
+
+### Fixed
+
+- **Diagram exports carry their own class** (#280). **Save as SVG** and **Save as PNG** from the architecture, component, state and timing diagrams gave the file's root the sequence diagram's `bynk-seq` class and `data-drawing="sequence"`; each now says what it is (`bynk-struct` or `bynk-timing`, and its own drawing type). No style rule depended on `bynk-seq`, so the saved pictures look as before.
 
 ### Added
 
