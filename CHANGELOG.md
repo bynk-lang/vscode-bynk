@@ -14,6 +14,7 @@ version).
 
 ### Changed
 
+- **Minimum supported `bynk` is now v0.902.18** (#308, part 1). `bynkServerMinVersion` moves from v0.434.0 to the current pin. A language server older than that now gets an error saying that a newer bynk is needed and how to update it (point `bynk.executablePath` at a newer binary, update or remove the one on your `PATH`, or download the matching server). Plain rename, which applied below v0.434.0, now applies below v0.902.18. The code paths that served older servers are still present and will be removed in a later change.
 - **Pinned server moved to `bynk` v0.902.18** (#302). F2 on a `store` field of an agent now renames the declaration and every use (bynk-lang/bynk#4980); because the field is locked you are asked first (see the Added entry for **Rename with replaces** on a `store` field), where `bynk-lsp` v0.884.8 refused with "can't be renamed". The contract-aware rename now asks the server whether `bynk.schema.lock` records a symbol (`bynk/lockedSymbol`) and whether it parses `replaces` (`experimental.fieldReplaces`) instead of reading the lock itself (bynk-lang/bynk#4967, #4968). `bynk deploy --dry-run --format json` reports a Worker's static assets (bynk-lang/bynk#4965, #4976), which the deployment diagram shows (see the entry below). `bynk/agentShape` and structured `data` on `bynk.agent.non_additive_state_change` (bynk-lang/bynk#4983, #4984) are read by the migration-step work (#228, slice 4; see the Added entries for **Compare Stored Shape…** and **Rename with replaces** in the migration step).
 
 ### Fixed
