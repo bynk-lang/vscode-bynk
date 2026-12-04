@@ -172,6 +172,42 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     }
   });
 
+  it("puts the error on a Problems entry and a code lens at its .bynk line, saying only name, count and age (P4), and clears both on Stop", async () => {
+    const folder = vscode.workspace.workspaceFolders![0].uri;
+    const uri = vscode.Uri.joinPath(folder, "src", "text.bynk"); // a file the fixture workspace has; line 6 is inside `shout`
+    const mark = `PMARK${Date.now()}x${process.pid}`;
+    process.env.BYNK_FAKE_TAIL_MARK = mark;
+    process.env.BYNK_FAKE_TAIL_FRAME = "src/text.bynk:6:3";
+    process.env.BYNK_FAKE_TAIL_NAME = "<img src=x onerror=alert(1)> for ada@example.com"; // a hostile name: shown as Error
+    const ours = () => vscode.languages.getDiagnostics(uri).filter((d) => d.source === "bynk production");
+    try {
+      await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+      const [problem] = await waitFor(ours, (l) => l.length === 1, "the production Problems entry", 30_000);
+      assert.strictEqual(problem.code, "bynk.production.exception");
+      assert.strictEqual(problem.severity, vscode.DiagnosticSeverity.Warning);
+      assert.strictEqual(problem.range.start.line, 5, "the frame's line");
+      assert.match(problem.message, /^Error × \d+ in the last hour, last seen .+ \(staging\)$/);
+      for (const leak of [mark, "ada@example.com", "<img", "onerror", "text.bynk"]) {
+        assert.ok(!problem.message.includes(leak), `${leak} is in the Problems message: ${problem.message}`);
+      }
+      assert.match(problem.relatedInformation?.[0]?.message ?? "", /working copy when the watch started/);
+
+      const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", uri);
+      const lens = lenses.find((l) => l.command?.command === "bynk.production.revealGroup");
+      assert.ok(lens, "the production lens is offered");
+      assert.match(lens!.command!.title, /^⚠ \d+ production errors? in the last hour \(staging\)$/);
+      assert.ok(!JSON.stringify(lens!.command).includes(mark), "nothing of the message is in the lens command");
+
+      await stop();
+      await waitFor(ours, (l) => l.length === 0, "the Problems entry to go with the watch", 20_000);
+      const after = await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", uri);
+      assert.ok(!after.some((l) => l.command?.command === "bynk.production.revealGroup"), "and the lens");
+    } finally {
+      delete process.env.BYNK_FAKE_TAIL_FRAME;
+      delete process.env.BYNK_FAKE_TAIL_NAME;
+    }
+  });
+
   it("writes nothing under the workspace, and no event text anywhere under VS Code's log folder (P5)", async () => {
     const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
     const listing = () => fs.readdirSync(folder, { recursive: true }).map(String).filter((f) => !f.startsWith(".bynk/") && f !== ".bynk").sort();

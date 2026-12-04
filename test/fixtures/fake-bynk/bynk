@@ -455,10 +455,11 @@ if (args[0] === "--version") {
     } else {
       for (const line of fixture.slice(1)) out(line);
       // `BYNK_FAKE_TAIL_MARK`: a unique string put in an exception's message and a log's text, so a
-      // test can search everywhere the extension could have written for it (P5).
+      // test can search everywhere the extension could have written for it (P5). The exception's
+      // top frame is `BYNK_FAKE_TAIL_FRAME` (`src/a.bynk:3:1`) and its name `BYNK_FAKE_TAIL_NAME`.
       const mark = process.env.BYNK_FAKE_TAIL_MARK;
       if (mark) {
-        out(JSON.stringify({ event: "exception", worker, context, outcome: "exception", method: "GET", route: "/m", status: 500, name: "Error", message: `${mark} for ada@example.com`, frames: ["at f (src/a.bynk:3:1)"] }));
+        out(JSON.stringify({ event: "exception", worker, context, outcome: "exception", method: "GET", route: "/m", status: 500, name: process.env.BYNK_FAKE_TAIL_NAME || "Error", message: `${mark} for ada@example.com`, frames: [`at f (${process.env.BYNK_FAKE_TAIL_FRAME || "src/a.bynk:3:1"})`] }));
         out(JSON.stringify({ event: "log", worker, context, outcome: "ok", method: "GET", route: "/m", status: 200, level: "info", text: `${mark} log text` }));
       }
     }

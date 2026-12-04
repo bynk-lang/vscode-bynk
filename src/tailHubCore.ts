@@ -100,6 +100,8 @@ interface Entry {
   session: TailSession;
   /** Whether a drop has been announced for this session, so it is said once. */
   droppedAnnounced: boolean;
+  /** When the watch started (the extension's clock), for "line as of the build at…". */
+  startedAt: number;
   /** Whether this reconnect sequence has been announced; reset when the stream is back, so one
    *  dropped stream is one notice, not one per attempt (the status bar counts the attempts). */
   reconnectAnnounced: boolean;
@@ -200,6 +202,7 @@ export class TailHubCore {
       key,
       request,
       droppedAnnounced: false,
+      startedAt: this.now(),
       reconnectAnnounced: false,
       session: new TailSession({
         environment: request.environment,
@@ -263,6 +266,18 @@ export class TailHubCore {
       active: sessions.some((s) => s.state !== "stopped"),
       idleMinutes: this.opts.settings().idleMinutes,
     };
+  }
+
+  /** The project root of a watched environment, for placing frames inside the workspace. */
+  rootOf(environment: string): string | undefined {
+    for (const e of this.entries.values()) if (e.request.environment === environment) return e.request.root;
+    return undefined;
+  }
+
+  /** When the earliest live watch started. */
+  startedAt(): number | undefined {
+    const times = [...this.entries.values()].map((e) => e.startedAt);
+    return times.length > 0 ? Math.min(...times) : undefined;
   }
 
   /** The failed sessions' details for **Show details** (only on request, P5). */

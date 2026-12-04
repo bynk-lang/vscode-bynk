@@ -75,7 +75,10 @@ const DESKTOP_BUDGETS = {
   // the session, the hub, the consent text and the status bar), all in `tailHub.ts`,
   // `tailSession.ts` and the `tail*Core.ts` modules so it is easy to move out later. Main is
   // 1087 KiB and the branch merged with it 1109 KiB; 1096 and 1104 KiB were not enough.
-  "extension.js": 1112 * 1024,
+  // 1120 KiB (was 1112): the production errors on the Problems panel, a code lens and a tree
+  // (#223, slice 2) add ~8 KiB of host logic (`tailProblemsCore.ts`, `tailProblems.ts`); main is
+  // 1110 KiB and the branch 1118 KiB. The tail code stays in its own modules, easy to move out later.
+  "extension.js": 1120 * 1024,
   total: 3584 * 1024,
 };
 

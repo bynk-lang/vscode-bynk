@@ -196,6 +196,17 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.match(noticeText(notices[0]), /Watching production on staging/);
   });
 
+  it("knows each watched environment's project root and when the watch started, for placing frames", () => {
+    const hub = make("events");
+    assert.strictEqual(hub.rootOf("staging"), undefined);
+    assert.strictEqual(hub.startedAt(), undefined);
+    assert.ok(watch(hub).ok);
+    clock += 5000;
+    assert.strictEqual(hub.rootOf("staging"), project);
+    assert.strictEqual(hub.rootOf("production"), undefined, "an environment that is not watched has no root");
+    assert.strictEqual(hub.startedAt(), clock - 5000);
+  });
+
   it("refuses what the allow-list or the cap does not accept", () => {
     const hub = make("events");
     assert.strictEqual(hub.start({ root: project, environment: "--help" }).ok, false);
