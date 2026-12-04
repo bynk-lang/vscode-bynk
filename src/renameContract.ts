@@ -4,10 +4,11 @@
 // win; the extension only ever *adds* one insertion (`replaces` on an agent
 // class), and only after the user chose it.
 //
-// An unknown answer (a missing flag, a failed or slow request, an unreadable
-// lock, an old server) is the server's rename, unchanged, with no modal. The
-// logic that can be tested without VS Code is in `renameContractCore.ts` and
-// `renameContractPromptCore.ts`; this module reads documents and the lock, asks,
+// An unknown answer (a missing flag, a failed or slow request, an answer it
+// cannot read) is the server's rename, unchanged, with no modal. The logic that
+// can be tested without VS Code is in `renameContractCore.ts` and
+// `renameContractPromptCore.ts`; this module reads documents, asks the server
+// what the lock records (`bynk/lockedSymbol`; it does not read the lock itself),
 // and edits.
 
 import * as vscode from "vscode";

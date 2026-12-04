@@ -342,8 +342,11 @@ describe("migrationStepCore: readLockedShape", () => {
     it(`refuses ${name}`, () => assert.strictEqual(readLockedShape(text, name === "a class the lock does not name" ? "shop.Basket" : "shop.Cart").state, state));
   }
   it("reads nothing under another class's tables", () => {
-    const two = MIGRATE_INCOMPLETE_LOCK + MIGRATE_INCOMPLETE_LOCK.replace(/shop\.Cart/g, "shop.Basket").replace(/^version = 2\n\n\[events\]\n/, "");
-    assert.deepStrictEqual(readLockedShape(two, "shop.Basket"), { state: "ok", version: 1 });
+    // The Basket half has its own entry and shape version (3), so a reader that leaked across classes would show it.
+    const basket = MIGRATE_INCOMPLETE_LOCK.replace(/shop\.Cart/g, "shop.Basket").replace(/^version = 2\n\n\[events\]\n/, "").replace(/^version = 1$/gm, "version = 3");
+    const two = MIGRATE_INCOMPLETE_LOCK + basket;
+    assert.deepStrictEqual(readLockedShape(two, "shop.Basket"), { state: "ok", version: 3 });
+    assert.deepStrictEqual(readLockedShape(two, "shop.Cart"), { state: "ok", version: 1 });
     assert.strictEqual(readLockedShape(MIGRATE_INCOMPLETE_LOCK, "shop.Basket").state, "unrecorded");
   });
 });
