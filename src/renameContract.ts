@@ -158,7 +158,7 @@ async function classify(
   // too. A server that does not advertise it cannot say, so the rename is the
   // server's own (it fails closed); the extension does not read the lock itself.
   const flags = advertised(deps);
-  if (!flags.lockedSymbol) deps.log("[rename] this server does not advertise bynk/lockedSymbol (needs a newer bynk); renaming without contract checks.");
+  if (!flags.lockedSymbol) deps.log("[rename] this server does not advertise bynk/lockedSymbol (needs a newer bynk); it cannot say what the lock records, so no lock-based check is made.");
   const [lockedSymbol, typeModel] = await Promise.all([
     flags.lockedSymbol ? requestLockedSymbol(deps, found) : Promise.resolve<LockedSymbolResult>({ status: "missing" }),
     needsTypeModel(found.syntax) ? requestTypeModel(deps, found.uri, found) : Promise.resolve<TypeModelAnswer>({ status: "missing" }),

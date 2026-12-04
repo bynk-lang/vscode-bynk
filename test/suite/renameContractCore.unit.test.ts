@@ -428,6 +428,9 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
     }
     const c = classify(record, missing, wireTm);
     assert.ok(c.kind === "field" && !c.lockRecordsField, "a record field is warn-only, never offered replaces");
+    // The warning does not rest on the lock: a wire record field still raises the modal (Rename anyway / Cancel).
+    assert.deepStrictEqual(c.kind === "field" ? c.where : [], ["wire"]);
+    assert.strictEqual(raisesModal(c), true);
   });
 });
 
