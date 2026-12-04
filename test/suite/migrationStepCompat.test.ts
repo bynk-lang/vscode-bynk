@@ -388,8 +388,9 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     const requests: string[] = [];
     const client = {
       initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: { experimental: flags } },
-      sendRequest: (method: string) => {
+      sendRequest: (method: string, _params?: unknown, token?: { isCancellationRequested?: boolean }) => {
         requests.push(method);
+        if (method === "bynk/agentShape") assert.ok(token, "the request carries a cancellation token");
         return method === "bynk/agentShape" ? answer() : Promise.resolve({ changes: [retyped] });
       },
     };
@@ -454,5 +455,50 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
         c.dispose();
       }
     }
+  });
+
+  it("rename offer: a field that already has the clause is not offered the rename (no pick); the step path runs as before", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED.replace("Cell[String]", "Cell[String] replaces owner"), LOCK);
+    const c = publish(p.file, CART_DATA);
+    try {
+      const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
+      noCodeActions();
+      const seen = stubMessages();
+      const pick = stubPick(() => "Rename with replaces");
+      assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.deepStrictEqual(pick.picks, [], "not offered");
+      assert.deepStrictEqual(seen.infos, ["Bynk: The server offered no migration step for this class."]);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("rename offer: a declaration the scan cannot place for certain is not offered the rename", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED.replace("Cell[String]", "Cell[String] where Foo = 1"), LOCK);
+    const c = publish(p.file, CART_DATA);
+    try {
+      const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
+      noCodeActions();
+      stubMessages();
+      const pick = stubPick(() => "Rename with replaces");
+      await writeStep(h, p.root, "shop.Cart");
+      restore();
+      assert.deepStrictEqual(pick.picks, []);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("compare: with no client it says the language server isn't running, not that bynk is too old", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const h = { hub: { getClient: () => undefined, cache: new ModelCache() } as unknown as ViewRefresh, unitFiles: () => [p.file.toString()], projectFile: () => p.file.toString(), roots: () => [p.root] } as StepHost;
+    const seen = stubMessages();
+    assert.strictEqual(await compareShape(h, p.root, "shop.Cart"), false);
+    restore();
+    assert.deepStrictEqual(seen.infos, ["Bynk: the language server isn't running, so the shapes can't be compared."]);
   });
 });

@@ -328,6 +328,37 @@ async function showLockedShape(root: vscode.Uri, cls: string, changed: string): 
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
+let channel: vscode.OutputChannel | undefined;
+/** The output channel's line: what the user cannot act on goes here, not into a message. */
+function log(line: string): void {
+  (channel ??= vscode.window.createOutputChannel("Bynk Migration Step")).appendLine(line);
+}
+
+/** How long a command waits for the server's diagnostics on a file it has just opened
+ *  (the server publishes for open documents), at most. */
+const DIAGNOSTICS_WAIT_MS = 1500;
+
+/** The agent's document, opened (the server is sent a file only when it is open), and
+ *  the compiler's data on the class's diagnostic, waiting briefly for the diagnostics to
+ *  arrive when none is there yet. `undefined` when the server sends none. */
+async function dataOf(uri: vscode.Uri, cls: string): Promise<ReturnType<typeof readNonAdditiveData>> {
+  await vscode.workspace.openTextDocument(uri);
+  const now = diagnosticData(uri, cls);
+  if (now) return now;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, DIAGNOSTICS_WAIT_MS);
+    const sub = vscode.languages.onDidChangeDiagnostics((e) => {
+      if (e.uris.some((u) => u.toString() === uri.toString()) && diagnosticData(uri, cls)) done();
+    });
+    function done(): void {
+      clearTimeout(timer);
+      sub.dispose();
+      resolve();
+    }
+  });
+  return diagnosticData(uri, cls);
+}
+
 /** The compiler's `data` on the class's `non_additive_state_change` diagnostic
  *  (bynk-lang/bynk#4983), read strictly; `undefined` for a server that sends none. */
 function diagnosticData(uri: vscode.Uri, cls: string): ReturnType<typeof readNonAdditiveData> {
@@ -354,10 +385,14 @@ type RenameResult = "applied" | "step" | "compare" | "stopped";
  *  is one insertion in the agent's file, made by the rename work's own scan; it names no
  *  lock. Any refusal along the way is the step alone, as before. */
 async function offerRename(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, unit: string, name: string): Promise<RenameResult> {
-  const offer: RenameOffer = renameOffer(diagnosticData(located.uri, cls), cls, fieldReplacesFlag(host), host.hub.getClient()?.initializeResult?.serverInfo?.version);
+  const offer: RenameOffer = renameOffer(await dataOf(located.uri, cls), cls, fieldReplacesFlag(host), host.hub.getClient()?.initializeResult?.serverInfo?.version);
   if (!offer.ok) return "step";
+  // Offered only when it can be written now (no clause already there, a place the scan is
+  // sure of): otherwise the step alone, as before. The check is made again before the edit.
+  const first = await vscode.workspace.openTextDocument(located.uri);
+  if (!renameInsertion(first.getText(), offer, name).ok) return "step";
   const picked = await vscode.window.showQuickPick(renamePickItems(offer.from, offer.to, advertises(host, "agentShape")), {
-    title: `\`${offer.to}\` looks like \`${offer.from}\` renamed`,
+    title: `"${offer.to}" looks like "${offer.from}" renamed`,
     placeHolder: "Keep the stored data with a replaces clause, or write a migration step",
   });
   if (!picked) return "stopped";
@@ -462,29 +497,34 @@ export async function compareShape(host: StepHost, root: vscode.Uri, cls: string
     return false;
   }
   const client = host.hub.getClient();
-  if (!client || !advertises(host, "agentShape")) {
+  if (!client) {
+    void vscode.window.showInformationMessage("Bynk: the language server isn't running, so the shapes can't be compared.");
+    return false;
+  }
+  if (!advertises(host, "agentShape")) {
     void vscode.window.showInformationMessage(`Bynk: ${NEEDS_NEWER}`);
     return false;
   }
-  const data = diagnosticData(located.uri, cls);
+  const data = await dataOf(located.uri, cls);
   if (!data) {
     void vscode.window.showInformationMessage(`Bynk: ${hasParseError(located.uri) ? "The file has syntax errors, so the server cannot compare the shapes. Fix them first." : NEEDS_NEWER}`);
     return false;
   }
   let raw: unknown;
+  // The request is cancelled when the budget runs out (or on any exit), so a slow server
+  // is not left working for an answer nobody will read.
+  const cancel = new vscode.CancellationTokenSource();
+  const timer = setTimeout(() => cancel.cancel(), SHAPE_BUDGET_MS);
   try {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timed out")), SHAPE_BUDGET_MS);
-    });
-    try {
-      raw = await Promise.race([client.sendRequest<unknown>("bynk/agentShape", { textDocument: { uri: located.uri.toString() }, agent: cls }), timeout]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  } catch {
+    raw = await client.sendRequest<unknown>("bynk/agentShape", { textDocument: { uri: located.uri.toString() }, agent: cls }, cancel.token);
+  } catch (e) {
+    log(`[compare] bynk/agentShape failed for ${cls}: ${String(e)}`);
     void vscode.window.showInformationMessage("Bynk: The language server did not answer, so no shapes are shown.");
     return false;
+  } finally {
+    clearTimeout(timer);
+    cancel.cancel();
+    cancel.dispose();
   }
   const c = comparable(readAgentShape(raw), cls);
   if (!c.ok) {

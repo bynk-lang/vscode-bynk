@@ -234,4 +234,23 @@ describe("Rename with replaces on the non-additive diagnostic (#228 slice 4)", (
     assert.strictEqual(doc.getText(), before);
     await waitFor(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff), (t) => t !== undefined, "the diff editor", 30_000);
   });
+
+  it("run from the row with the agent's file closed, the rename offer and Compare still work", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc, lockPath } = await project("ownerName: Cell[String]");
+    await waitFor(() => refusal(uri), (x) => x !== undefined, "the non-additive diagnostic", 60_000);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const lockBefore = fs.readFileSync(lockPath);
+    // Compare, with nothing of the file open in an editor.
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.compareShape", root, "shop.Cart"), true, "Compare works with the file closed");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // The rename, offered first, with the file closed.
+    const seen = stub((items) => items[0]);
+    await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart");
+    assert.deepStrictEqual(seen.picks[0]?.slice(0, 2), ["Rename with replaces", "Write migration step instead"]);
+    const text = (await vscode.workspace.openTextDocument(uri)).getText();
+    assert.ok(text.includes("store ownerName: Cell[String] replaces owner\n"), text);
+    assert.ok(fs.readFileSync(lockPath).equals(lockBefore));
+    void doc;
+  });
 });

@@ -125,8 +125,8 @@ export const COMPARE_PICK = "Compare Stored Shape…";
  *  second, and the shape comparison last when the server can answer it. */
 export function renamePickItems(from: string, to: string, compare = false): { label: string; detail: string }[] {
   const items = [
-    { label: RENAME_PICK, detail: `\`${to}\` looks like \`${from}\` renamed: add \`replaces ${from}\` to keep the stored data. No step is needed.` },
-    { label: STEP_PICK, detail: "Also transforms the stored value. Writes a `migrate from` step with holes to fill." },
+    { label: RENAME_PICK, detail: `"${to}" looks like "${from}" renamed: add "replaces ${from}" to keep the stored data. No step is needed.` },
+    { label: STEP_PICK, detail: "Also transforms the stored value. Writes a \"migrate from\" step with holes to fill." },
   ];
   if (compare) items.push({ label: COMPARE_PICK, detail: "Open the stored shape beside the declared shape." });
   return items;

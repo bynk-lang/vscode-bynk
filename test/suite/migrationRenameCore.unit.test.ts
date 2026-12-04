@@ -142,6 +142,7 @@ describe("migrationRenameCore: the pick", () => {
   it("leads with the rename and keeps the step second", () => {
     const items = renamePickItems("owner", "ownerName");
     assert.deepStrictEqual(items.map((i) => i.label), [RENAME_PICK, STEP_PICK]);
-    assert.ok(items[0].detail.includes("`owner`") && items[0].detail.includes("`ownerName`"));
+    assert.ok(items[0].detail.includes('"owner"') && items[0].detail.includes('"ownerName"'));
+    for (const i of renamePickItems("owner", "ownerName", true)) assert.ok(!i.label.includes("`") && !i.detail.includes("`"), "plain text: no backticks");
   });
 });
