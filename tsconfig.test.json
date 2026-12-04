@@ -70,6 +70,7 @@
     "src/webview/docview.ts",
     "src/webview/state.ts",
     "src/webview/architecture.ts",
+    "src/webview/domain.ts",
     "src/webview/component.ts",
     "src/webview/model-diff.ts",
     "src/webview/refinedExplorer.ts",

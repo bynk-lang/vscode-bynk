@@ -41,7 +41,8 @@
     "onWebviewPanel:bynkSendRequest",
     "onWebviewPanel:bynkContractDiff",
     "onWebviewPanel:bynkAgentState",
-    "onWebviewPanel:bynkComponentView"
+    "onWebviewPanel:bynkComponentView",
+    "onWebviewPanel:bynkDomainModel"
   ],
   "main": "./out/extension.js",
   "browser": "./out/web/extension.js",
@@ -613,6 +614,12 @@
         "title": "Show Architecture Map",
         "category": "Bynk",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "bynk.showDomainModel",
+        "title": "Show Domain Model",
+        "category": "Bynk",
+        "icon": "$(symbol-class)"
       },
       {
         "command": "bynk.showWireContract",
@@ -1188,6 +1195,10 @@
         },
         {
           "command": "bynk.showArchitectureMap",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.showDomainModel",
           "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
         },
         {

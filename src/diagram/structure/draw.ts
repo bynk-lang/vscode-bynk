@@ -21,6 +21,7 @@ const EDGE_WORD: Record<StructEdge["kind"], string> = {
   assembly: "is wired to",
   invokes: "calls",
   transition: "moves to",
+  has: "has",
 };
 
 const MARK_WORD = { added: "added", changed: "changed", removed: "removed" } as const;
@@ -105,6 +106,7 @@ function drawNode(p: PlacedStructNode, parent: Element): void {
       n.cycle ? "bynk-cycle" : "",
       n.expanded ? "bynk-snode--open" : "",
       n.muted ? "bynk-muted" : "",
+      n.marked ? "bynk-marked" : "",
       n.dimmed ? "bynk-dimmed" : "",
       n.current ? "bynk-current" : "",
       n.diff ? `bynk-diff-${n.diff}` : "",

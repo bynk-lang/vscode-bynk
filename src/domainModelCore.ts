@@ -3,6 +3,8 @@
 // Mermaid export and the cursor entry point will all read. Pure: no `vscode`, no Node,
 // so the web build and the page can import it.
 //
+import type { DomainPayload } from "./webview/domainTypes";
+
 // Nothing here guesses. A fact the answer lacks (a field's target type, a
 // multiplicity, a unit's kind) is absent from the model, not derived from text; the
 // design's section 10 lists what to ask upstream. What the model does do is the
@@ -314,6 +316,39 @@ export function parseTypeModel(raw: unknown): ParseResult {
   if (Array.isArray(raw.units)) for (const unit of raw.units) if (typeof unit === "string") units.add(unit);
   for (const type of types.values()) units.add(type.unit);
   return { ok: true, model: { types, units: [...units].sort(), edges }, notes };
+}
+
+/** What the page says when the server cannot answer. */
+export const NEEDS_NEWER_SERVER =
+  "Show Domain Model needs a newer `bynk`: this language server does not answer `bynk/typeModel` (it arrived in v0.875.0). Point `bynk.executablePath` at a newer binary, or update the one on your `PATH`.";
+export const NOT_ANALYSED = "The server has not analysed this project yet. Save a Bynk file, or use Refresh, in a moment.";
+
+export interface TypeModelAsk {
+  /** The server advertised `experimental.typeModel`. */
+  capable: boolean;
+  /** An explicit command (or a restore's first draw): the reader is waiting for an answer. A live
+   *  refresh is not fresh: it must not blank a good drawing for a moment's trouble. */
+  fresh: boolean;
+  load(): Promise<unknown>;
+}
+
+/** What to hand the panel for one ask of the server.
+ *  - A server that cannot answer is a notice, always: there is no good drawing to keep.
+ *  - A request that fails, or a `null` answer (no committed round yet): a notice for the explicit
+ *    command; on a live refresh the error is rethrown and a `null` returned, which is how the live
+ *    flow keeps showing the last good drawing (`liveFlow.ts`), with no toast either.
+ *  - Otherwise the answer, as the server sent it (the page reads it with `parseTypeModel`). */
+export async function typeModelPayload(ask: TypeModelAsk): Promise<DomainPayload | null> {
+  if (!ask.capable) return { kind: "notice", message: NEEDS_NEWER_SERVER };
+  let answer: unknown;
+  try {
+    answer = await ask.load();
+  } catch (e) {
+    if (!ask.fresh) throw e;
+    return { kind: "notice", message: `The type model could not be read: ${String(e)}` };
+  }
+  if (answer === null || answer === undefined) return ask.fresh ? { kind: "notice", message: NOT_ANALYSED } : null;
+  return { kind: "answer", answer };
 }
 
 /** `experimental.typeModel === true` on the initialise result: the server's own word that

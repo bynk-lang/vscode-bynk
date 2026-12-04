@@ -1,0 +1,203 @@
+// `DomainModel` (the `bynk/typeModel` answer, read by `domainModelCore.ts`) → the structure
+// IR: the domain model as a UML class diagram (docs/design/domain-model-diagram.md, 4.1).
+//
+// - Each unit is a group, folded by default; opened, it holds a class box per type.
+//   The type model gives no unit kind (finding F3), so a unit has no stereotype.
+// - A box has a stereotype (`«record»`), the name, the boundary marks in words under it,
+//   and a compartment: a record's fields, a sum's variants, a refined, alias or opaque
+//   type's base. The text is the server's, verbatim, so `lines: List[Line]` says its own
+//   multiplicity; no edge label does, until the server gives per-field targets (F1).
+// - A `has` edge runs from a type to each declared type it mentions. Between folded units
+//   the edges are lifted to the units and counted. A self-reference is no edge (a self-loop
+//   does not lay out); the box's tooltip says it.
+//
+// Pure: no DOM, no `vscode`.
+
+import { clip, marksOf, type DomainModel, type DomainType } from "../../domainModelCore";
+import type { ArchLoc } from "../../webview/architectureTypes";
+import type { StructDiagram, StructEdge, StructItem, StructNode, StructNodeKind } from "./ir";
+
+export interface DomainOptions {
+  /** The units (by name) the reader opened. */
+  expanded: ReadonlySet<string>;
+}
+
+export const ids = {
+  unit: (unit: string): string => `u:${unit}`,
+  type: (id: string): string => `t:${id}`,
+  item: (id: string, index: number): string => `i:${id}/${index}`,
+  edge: (from: string, to: string): string => `has:${from}>${to}`,
+};
+
+/** The most type boxes drawn without asking. A project past it opens folded and an expansion that
+ *  would pass it asks first (design 4.6); the number is a starting point, to be tuned from a
+ *  measurement of layout time on a large project. */
+export const TYPE_CAP = 150;
+/** The most compartment lines of one box; the rest are summed as "… and N more". */
+export const MAX_LINES = 15;
+/** A compartment line is clipped to this many characters. */
+export const LINE_WIDTH = 72;
+
+/** Whether drawing `count` types needs the reader's say-so: past the cap, and, when they have already
+ *  accepted a size (`accepted`, 0 for none), well past what they accepted (the cap again beyond it),
+ *  so one yes to 151 types is no yes to 1000 (design 4.6). */
+export function needsConfirmation(count: number, accepted: number): boolean {
+  return count > TYPE_CAP && (accepted === 0 || count > accepted + TYPE_CAP);
+}
+
+/** What the reader has accepted after folding units back to `count` drawn types: nothing, once the
+ *  drawing is back within the cap. */
+export function acceptedAfterFold(count: number, accepted: number): number {
+  return count <= TYPE_CAP ? 0 : accepted;
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const KIND_NODE: Record<DomainType["kind"], StructNodeKind> = {
+  record: "record",
+  sum: "sum",
+  refined: "refined",
+  alias: "alias",
+  opaque: "opaque",
+  other: "type",
+};
+
+function loc(type: DomainType): ArchLoc | null {
+  return type.loc;
+}
+
+function fieldLine(field: { name: string; type: string; default: boolean }): string {
+  return `${field.name}: ${field.type}${field.default ? " = …" : ""}`;
+}
+
+/** The compartment's lines for a type, before clipping. */
+function lines(type: DomainType): string[] {
+  switch (type.kind) {
+    case "record":
+      return type.fields.map(fieldLine);
+    case "sum":
+      return type.variants.map((v) => (v.fields.length > 0 ? `${v.name}(${v.fields.map((f) => `${f.name}: ${f.type}`).join(", ")})` : v.name));
+    case "alias":
+      return type.refines ? [`= ${type.refines.base}`] : [];
+    case "refined":
+      return type.refines ? [`${type.refines.base}${type.refines.predicates.length > 0 ? ` where ${type.refines.predicates.join(", ")}` : ""}`] : [];
+    case "opaque":
+      return type.refines ? [`opaque ${type.refines.base}${type.refines.predicates.length > 0 ? ` where ${type.refines.predicates.join(", ")}` : ""}`] : [];
+    default:
+      return [];
+  }
+}
+
+function items(type: DomainType): StructItem[] {
+  const all = lines(type);
+  const shown = all.slice(0, MAX_LINES);
+  const out: StructItem[] = shown.map((text, i) => ({
+    ref: { id: ids.item(type.id, i), loc: loc(type) },
+    text: clip(text, LINE_WIDTH),
+    role: "attribute" as const,
+  }));
+  const more = all.length - shown.length + type.moreMembers;
+  if (more > 0) out.push({ ref: { id: ids.item(type.id, MAX_LINES), loc: null }, text: `… and ${more} more`, role: "attribute" });
+  return out;
+}
+
+/** The tooltip lines under a box's description. */
+function noteOf(type: DomainType): string {
+  const parts: string[] = [];
+  if (type.doc) parts.push(type.doc);
+  parts.push(type.id);
+  for (const mark of marksOf(type)) {
+    if (mark.kind === "stored") parts.push(`Stored in ${mark.detail.join(", ")}.`);
+    else if (mark.kind === "locked") parts.push(`Reached from a locked ${mark.detail[0] ?? "entry"}, so bynk.schema.lock pins it.`);
+    else parts.push("Reaches a wire contract, directly or through what it contains.");
+  }
+  if (type.references.includes(type.id)) parts.push("References itself.");
+  if (type.external.length > 0) parts.push(`Also mentions ${type.external.join(", ")}, which the project does not declare.`);
+  return parts.join("\n");
+}
+
+function typeNode(type: DomainType): StructNode {
+  const marks = marksOf(type);
+  return {
+    ref: { id: ids.type(type.id), loc: loc(type) },
+    kind: KIND_NODE[type.kind],
+    name: type.name,
+    stereotype: type.kind === "other" ? (type.rawKind ?? "type") : type.kind,
+    detail: marks.length > 0 ? marks.map((m) => m.text).join(" · ") : null,
+    children: [],
+    expandable: false,
+    expanded: false,
+    cycle: false,
+    items: items(type),
+    ...(marks.length > 0 ? { marked: true } : {}),
+    note: noteOf(type),
+  };
+}
+
+function unitDetail(types: DomainType[]): string | null {
+  if (types.length === 0) return "no types";
+  const wire = types.filter((t) => t.boundary.wire).length;
+  return `${plural(types.length, "type")}${wire > 0 ? ` · ${wire} on the wire` : ""}`;
+}
+
+/** How many type boxes `expanded` would draw. */
+export function visibleTypeCount(model: DomainModel, expanded: ReadonlySet<string>): number {
+  let n = 0;
+  for (const type of model.types.values()) if (expanded.has(type.unit)) n++;
+  return n;
+}
+
+/** The model as a structure diagram. */
+export function toDomainDiagram(model: DomainModel, opts: DomainOptions): StructDiagram {
+  const byUnit = new Map<string, DomainType[]>();
+  for (const type of model.types.values()) {
+    const list = byUnit.get(type.unit);
+    if (list) list.push(type);
+    else byUnit.set(type.unit, [type]);
+  }
+  const open = (unit: string): boolean => opts.expanded.has(unit) && (byUnit.get(unit)?.length ?? 0) > 0;
+
+  const nodes: StructNode[] = model.units.map((unit) => {
+    const types = byUnit.get(unit) ?? [];
+    const expanded = open(unit);
+    return {
+      ref: { id: ids.unit(unit), loc: null },
+      kind: "unit",
+      name: unit,
+      stereotype: null,
+      detail: unitDetail(types),
+      children: expanded ? types.map(typeNode) : [],
+      expandable: types.length > 0,
+      expanded,
+      cycle: false,
+    };
+  });
+
+  // An edge ends at the type's box when its unit is open, else at the unit's.
+  const end = (id: string): { id: string; folded: boolean } | undefined => {
+    const type = model.types.get(id);
+    if (!type) return undefined;
+    return open(type.unit) ? { id: ids.type(id), folded: false } : { id: ids.unit(type.unit), folded: true };
+  };
+  const counts = new Map<string, { source: string; target: string; count: number; lifted: boolean }>();
+  for (const edge of model.edges) {
+    if (edge.from === edge.to) continue;
+    const a = end(edge.from);
+    const b = end(edge.to);
+    if (!a || !b || a.id === b.id) continue;
+    const key = ids.edge(a.id, b.id);
+    const entry = counts.get(key);
+    if (entry) entry.count++;
+    else counts.set(key, { source: a.id, target: b.id, count: 1, lifted: a.folded || b.folded });
+  }
+  const edges: StructEdge[] = [...counts.entries()].map(([key, e]) => ({
+    ref: { id: key, loc: null },
+    kind: "has",
+    source: e.source,
+    target: e.target,
+    // A lifted edge stands for several references: say how many, in words, not by line weight.
+    label: e.lifted && e.count > 1 ? `×${e.count}` : null,
+    cycle: false,
+  }));
+  return { nodes, edges };
+}
