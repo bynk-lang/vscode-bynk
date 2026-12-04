@@ -140,7 +140,7 @@ export function toMermaid(model: SequenceModel, opts: { fullLabels?: boolean } =
       return;
     }
     // Model-diagrams slice 3: a `?`'s early return is a Mermaid `break`.
-    const keyword = block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt";
+    const keyword = block.kind === "Loop" ? "loop" : block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt";
     block.branches.forEach((branch, branchIndex) => {
       lines.push(`    ${branchIndex === 0 ? keyword : "else"} ${escapeLabel(branch.label)}`);
       const branchMessages = branch.messageIds

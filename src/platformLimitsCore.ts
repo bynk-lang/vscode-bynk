@@ -26,6 +26,7 @@ export type LimitId =
   | "kvValue"
   | "queueMessage"
   | "durableObjectValue"
+  | "durableObjectLegacyValue"
   | "requestBody"
   | "responseBody"
   | "workerSize";
@@ -91,6 +92,15 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
     paid: 8 * MB,
     source: "https://developers.cloudflare.com/durable-objects/platform/limits/",
     note: "Bynk's agents are SQLite-backed: 8 MB for a key and its value combined (also the maximum row, string and BLOB size). The legacy key-value-backed classes allow only 128 KiB per value (2 KiB per key).",
+  },
+  {
+    id: "durableObjectLegacyValue",
+    label: "legacy (key-value-backed) Durable Object value size",
+    unit: "bytes",
+    free: 128 * KB,
+    paid: 128 * KB,
+    source: "https://developers.cloudflare.com/durable-objects/platform/limits/",
+    note: "A class created before bynk v0.309.11 (`new_classes`) is key-value-backed. The models do not say which a deployed class is, so hints name both limits.",
   },
   {
     id: "requestBody",

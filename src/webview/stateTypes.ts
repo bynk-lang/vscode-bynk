@@ -80,6 +80,12 @@ export interface EffectWrite {
   /** The written key or item, when a plain name or literal. */
   key: string | null;
   range: Range;
+  /** #225 (bynk-lang/bynk#3803): the type the write stores, as source text (`List[Line]`); omitted
+   *  for a write that stores none. Checked before use: it comes off the wire. */
+  valueType?: unknown;
+  /** #225: `valueType` as a reference into the model's `types` and `instantiations`, when the type
+   *  has a wire shape. Checked before use. */
+  valueRef?: unknown;
 }
 
 /** #2198: one merged path through a handler. */
@@ -119,6 +125,10 @@ export interface AgentStateModel {
   /** #3608 (v0.633.5): the agent's `invariant`s and `transition`s; omitted by
    *  the server when it declares neither, and from an older server. */
   invariants?: AgentInvariant[];
+  /** #225 (bynk-lang/bynk#3803): the wire contract's type table for the agent's `store` types,
+   *  which the writes' `valueRef`s point into; omitted when there is no named or generic type. */
+  types?: unknown;
+  instantiations?: unknown;
 }
 
 /** #145: a live instance of the agent, as `bynk dev inspect agents` lists it. */
