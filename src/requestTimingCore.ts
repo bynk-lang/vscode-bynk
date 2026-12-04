@@ -78,6 +78,9 @@ export interface TimingBar {
 }
 
 export interface Timeline {
+  /** #224: where the request came from when it is not the local dev server (`production sample, staging`);
+   *  said in the title of an export. */
+  origin?: string;
   /** The request this draws. */
   requestId: string;
   route: string;
@@ -228,7 +231,8 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
         ...(calleeInfo ? { callee: calleeInfo.id } : {}),
       });
       if (step.kind === "call" && step.request !== undefined) {
-        const calleeTrace = source.nested[step.request];
+        // `nested` is keyed by source-qualified key, not by the raw request id the step names.
+        const calleeTrace = calleeInfo ? source.nested[calleeInfo.id] : undefined;
         if (calleeTrace && !used.has(calleeTrace.id)) {
           nestedAt.set(i, place(calleeTrace, pos.start, depth + 2, `${rowKey}#${i}:${calleeTrace.id}`));
         } else if (!calleeTrace) {
@@ -264,6 +268,7 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
   const end = bars.reduce((m, b) => Math.max(m, b.end), 0);
   const trace = source.trace;
   return {
+    ...(trace.source?.kind === "production" ? { origin: `production sample, ${trace.source.environment}` } : {}),
     requestId: trace.id,
     route: trace.route,
     context: trace.context,
@@ -338,6 +343,24 @@ export function formatDelta(delta: number): string {
 /** A row of the trace picker: when it ran, what, and how it went. */
 export function traceChoiceLabel(t: TraceView, time: string): string {
   return `${t.route} · ${t.status} · ${formatMs(t.durationMs)} · ${time}`;
+}
+
+/** What `bynk.showRequestTiming` was given. A trace key (`dev:…`, `prod:…`) reads as a URI to the
+ *  virtual-workspace guard, which takes a command's first string argument for one and would refuse the
+ *  command as "unavailable", so a key travels in an object (`{ id, compareId }`). A bare string is the
+ *  older form: a request id for the palette or a script, and it names a **local** trace (`dev:<id>`), so
+ *  an old caller keeps working and can never reach a production one. */
+export function showTimingArgs(arg: unknown, compare?: unknown): { id?: string; compareId?: string } {
+  const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+  if (typeof arg === "object" && arg !== null) {
+    const o = arg as { id?: unknown; compareId?: unknown };
+    return { id: text(o.id), compareId: text(o.compareId) };
+  }
+  const local = (v: unknown): string | undefined => {
+    const t = text(v);
+    return t === undefined ? undefined : `dev:${t}`;
+  };
+  return { id: local(arg), compareId: local(compare) };
 }
 
 /** Whether two traces are the same route in the same Worker: what a comparison needs.
@@ -427,11 +450,15 @@ function ganttSections(t: Timeline, title: string, deltas: Record<string, number
  *  failing step is `crit` (red), a pending one `active`, the rest `done`; a
  *  critical-path step is marked ★ (the `crit` tag is taken). */
 export function toMermaidGantt(timeline: Timeline, comparison?: Comparison): string {
+  // #224: an export of a production request says so in its title and a comment, so a copied chart is not
+  // mistaken for a local measurement. A comparison names every origin it draws.
+  const origins = [...new Set([timeline.origin, comparison?.a.origin, comparison?.b.origin].filter((o): o is string => !!o))];
   const lines = [
     "gantt",
-    `  title ${ganttText(comparison ? `${timeline.route}: two requests` : `${timeline.route} → ${timeline.status}, ${formatMs(timeline.durationMs)}`)}`,
+    `  title ${ganttText(`${comparison ? `${timeline.route}: two requests` : `${timeline.route} → ${timeline.status}, ${formatMs(timeline.durationMs)}`}${origins.length > 0 ? ` (${origins.join("; ")})` : ""}`)}`,
     "  dateFormat x",
     `  axisFormat ${ganttAxisFormat(comparison ? comparison.end : timeline.end)}`,
+    ...origins.map((o) => `  %% ${o}: measured on Cloudflare, not on your machine.`),
     `  %% ${TIMING_NOTE}`,
     "  %% Times are rounded to whole milliseconds. ★ marks the longest chain; a red bar failed, an active one was still pending.",
   ];

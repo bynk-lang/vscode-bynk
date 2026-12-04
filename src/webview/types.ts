@@ -115,6 +115,9 @@ export interface SequencePayload {
   /** #143: bumped each time the user asks to see a trace (Show trace); the page
    *  then follows the latest request again. */
   traceIntent?: number;
+  /** #224: one sentence about the production watch (sampling configured, requests seen); plain text.
+   *  Absent when no production environment is watched. */
+  productionNote?: string;
   /** #144: the last coverage run's lines for this file; client-only, never on
    *  the wire. Absent when there is no run, or it did not measure the file. */
   coverage?: ModelCoverage;

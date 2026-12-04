@@ -52,6 +52,12 @@ export interface ShowTimingMessage {
   compareId?: string;
 }
 
+/** #224: open `bynk.toml` at the `[deploy.environments.<environment>]` table, from the production note. */
+export interface OpenSamplingMessage {
+  type: "openSampling";
+  environment: string;
+}
+
 /** Something the page could not do, to show the user. */
 export interface PageErrorMessage {
   type: "error";
@@ -79,12 +85,21 @@ export function isCopyText(message: unknown): message is CopyTextMessage {
   return m?.type === "copyText" && typeof m.text === "string" && m.text.length <= MAX_COPY;
 }
 
-const MAX_ID = 256;
+/** A trace key is `prod:<environment>:<worker>:<id>`: each part is bounded where it is made (128, 128, 64). */
+const MAX_ID = 512;
 
 export function isShowTiming(message: unknown): message is ShowTimingMessage {
   const m = message as { type?: unknown; id?: unknown; compareId?: unknown } | null | undefined;
   if (m?.type !== "showTiming" || typeof m.id !== "string" || m.id === "" || m.id.length > MAX_ID) return false;
   return m.compareId === undefined || (typeof m.compareId === "string" && m.compareId !== "" && m.compareId.length <= MAX_ID);
+}
+
+/** An environment name as `bynk deploy --env` takes one (no leading `-`, no space or path character). */
+const ENVIRONMENT = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+export function isOpenSampling(message: unknown): message is OpenSamplingMessage {
+  const m = message as { type?: unknown; environment?: unknown } | null | undefined;
+  return m?.type === "openSampling" && typeof m.environment === "string" && ENVIRONMENT.test(m.environment);
 }
 
 export function isHighlight(message: unknown): message is HighlightMessage {

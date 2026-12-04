@@ -164,15 +164,15 @@ describe("Bynk dev server (#2094)", () => {
       await vscode.commands.executeCommand("bynk.startDevServer");
       await started;
       assert.ok(fake.read().some((e) => e.argv?.includes("--trace-events")), "the session asks the driver for traces");
-      const all = await waitFor(traces, (t) => t.some((x) => x.id === "r1"), "the request trace to arrive");
-      const r1 = all.find((t) => t.id === "r1")!;
+      const all = await waitFor(traces, (t) => t.some((x) => x.id === "dev:r1"), "the request trace to arrive");
+      const r1 = all.find((t) => t.id === "dev:r1")!;
       assert.strictEqual(r1.route, "GET /a");
       assert.strictEqual(r1.status, 500);
       assert.deepStrictEqual(r1.steps.map((s) => s.target), ["other.authorise", "Ledger.tally"]);
       assert.ok(r1.steps[0].at?.uri.endsWith("/src/shop.bynk"), "a span resolves into the project");
       assert.deepStrictEqual(r1.steps[0].at?.range.start, { line: 4, character: 4 }, "1-based line and column become 0-based");
       assert.strictEqual(r1.steps[1].at, null, "a step with no span has no location");
-      assert.deepStrictEqual(r1.callees[0].id, "c1", "the caller's step is joined to the callee's request");
+      assert.deepStrictEqual(r1.callees[0].id, "dev:c1", "the caller's step is joined to the callee's request (by its source-qualified key)");
       assert.strictEqual(r1.fault?.message, "Error: boom");
       assert.ok(r1.fault?.frames[0].at, "a .bynk frame links to its source");
       assert.strictEqual(r1.fault?.frames[1].at, null, "a frame outside .bynk does not");
@@ -213,7 +213,9 @@ describe("Bynk dev server (#2094)", () => {
       assert.ok(v !== undefined, `expected ${what}`);
       return v;
     };
-    const timing = (...args: string[]) => vscode.commands.executeCommand<Snapshot | undefined>("bynk.showRequestTiming", ...args);
+    // Keys go in an object: as a bare string, `dev:r1` reads as a URI to the virtual-workspace guard.
+    const timing = (id?: string, compareId?: string) =>
+      vscode.commands.executeCommand<Snapshot | undefined>("bynk.showRequestTiming", id === undefined ? undefined : { id, ...(compareId ? { compareId } : {}) });
     process.env.BYNK_FAKE_DEV = "traces";
     process.env.BYNK_FAKE_TRACE_SECOND = "1";
     try {
@@ -222,15 +224,15 @@ describe("Bynk dev server (#2094)", () => {
       await started;
       await waitFor(
         () => vscode.commands.executeCommand<Array<{ id: string }>>("bynk._requestTraces").then((t) => t ?? []),
-        (t) => t.some((x) => x.id === "r2"),
+        (t) => t.some((x) => x.id === "dev:r2"),
         "both requests to arrive",
       );
 
       // No argument: the newest request.
       const newest = await timing();
-      assert.strictEqual(newest?.requestId, "r2");
+      assert.strictEqual(newest?.requestId, "dev:r2");
 
-      const one = need(await timing("r1"));
+      const one = need(await timing("dev:r1"));
       assert.strictEqual(one.route, "GET /a");
       assert.deepStrictEqual(
         one.timeline.rows.map((r) => [r.label, r.kind, r.depth]),
@@ -259,14 +261,14 @@ describe("Bynk dev server (#2094)", () => {
       );
       assert.strictEqual(one.timeline.end, 12.5);
       assert.strictEqual(one.timeline.unjoined, 0);
-      assert.deepStrictEqual(one.choices.sort(), ["r1", "r2"], "the page can pick and compare traces of this route");
+      assert.deepStrictEqual(one.choices.sort(), ["dev:r1", "dev:r2"], "the page can pick and compare traces of this route");
 
       // The panel's own view of what it holds.
       const held = need(await vscode.commands.executeCommand<Snapshot | undefined>("bynk._requestTiming"));
-      assert.strictEqual(held.requestId, "r1");
+      assert.strictEqual(held.requestId, "dev:r1");
 
       // Two traces of the route, stacked.
-      const both = need(await timing("r1", "r2"));
+      const both = need(await timing("dev:r1", "dev:r2"));
       const cmp = need(both.comparison);
       assert.strictEqual(cmp.totalDelta, -9, "r2 took 3.5 ms against r1's 12.5");
       const tally = need(cmp.b.bars.find((b) => b.label === "Ledger.tally"));

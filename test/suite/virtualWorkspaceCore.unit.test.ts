@@ -59,6 +59,19 @@ describe("virtual workspace guard (unit)", () => {
     });
   });
 
+  describe("a trace key as a command argument (#224)", () => {
+    it("reads as a URI when it is the first string, so the guard would refuse the command", () => {
+      for (const key of ["dev:r1", "prod:staging:staging-shop-orders:5d5e"]) {
+        const scheme = targetSchemeOf([key]);
+        assert.ok(scheme !== undefined && !checkTarget(scheme, []).ok, `${key} is taken for a URI with scheme ${scheme}`);
+      }
+    });
+    it("is not read as one inside an object, which is how `bynk.showRequestTiming` takes it", () => {
+      assert.strictEqual(targetSchemeOf([{ id: "dev:r1", compareId: "prod:staging:w:1" }]), undefined);
+      assert.ok(checkTarget(targetSchemeOf([{ id: "dev:r1" }]), []).ok);
+    });
+  });
+
   describe("targetSchemeOf", () => {
     it("reads the scheme of a Uri argument", () => {
       assert.strictEqual(targetSchemeOf([{ scheme: "vscode-vfs" }]), "vscode-vfs");

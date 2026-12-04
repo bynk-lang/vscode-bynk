@@ -44,6 +44,37 @@ export interface TraceFault {
   frames: string[];
 }
 
+/** Where a trace came from: the local dev server, or a deployed Worker watched through `bynk tail`
+ *  (#224). Set by the host, never read from an event. */
+export type TraceSource = { kind: "dev" } | { kind: "production"; environment: string; worker: string };
+
+/** A trace's key: source-qualified, so a dev id and a production id, or the ids of two Workers, can
+ *  never collide (a request id is four hex characters on the wire). The pages treat it as opaque:
+ *  it is the `id` of a `TraceView`, and what they send back to pick or compare a trace. */
+export function traceKey(trace: Pick<RequestTrace, "id" | "source">): string {
+  const s = trace.source;
+  return s && s.kind === "production" ? `prod:${s.environment}:${s.worker}:${trace.id}` : `dev:${trace.id}`;
+}
+
+/** The source a key names (`undefined` for anything that is not a key). The id may itself contain
+ *  `:`, so only the first two separators of a production key are structure. */
+export function parseTraceKey(key: string): { source: TraceSource; id: string } | undefined {
+  if (key.startsWith("dev:")) return key.length > 4 ? { source: { kind: "dev" }, id: key.slice(4) } : undefined;
+  const m = /^prod:([^:]+):([^:]+):(.+)$/.exec(key);
+  return m ? { source: { kind: "production", environment: m[1], worker: m[2] }, id: m[3] } : undefined;
+}
+
+/** "Local" or "production (staging)": what a picker row and a note call a source. */
+export function sourceLabel(source: TraceSource | undefined): string {
+  return source && source.kind === "production" ? `production (${source.environment})` : "Local";
+}
+
+export function sameSource(a: TraceSource | undefined, b: TraceSource | undefined): boolean {
+  const x = a ?? { kind: "dev" as const };
+  const y = b ?? { kind: "dev" as const };
+  return x.kind === "dev" ? y.kind === "dev" : y.kind === "production" && x.environment === y.environment;
+}
+
 export interface RequestTrace {
   /** The worker directory that served it, as in `serving`. */
   context: string;
@@ -60,6 +91,12 @@ export interface RequestTrace {
   fault: TraceFault | null;
   /** When the editor received it (milliseconds); not on the wire. */
   receivedAt: number;
+  /** Where it came from; absent is the local dev server. */
+  source?: TraceSource;
+  /** The project root its `.bynk` paths resolve against, set by the host when it is recorded (not on the
+   *  wire). Kept **on the trace**, so a trace from one project never resolves against another's root, and
+   *  it goes when the trace is evicted. */
+  root?: string;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -205,30 +242,93 @@ export function routeMatchesPattern(concrete: string, pattern: string): boolean 
   return c.segments.length === p.segments.length;
 }
 
+export interface TraceStoreLimits {
+  perHandler: number;
+  handlers: number;
+  /** An estimate of the bytes held; the oldest are dropped past it. Unbounded when absent. */
+  maxBytes?: number;
+}
+
+/** A cheap estimate of what a trace holds (not an exact size): enough to bound memory. */
+export function estimateTraceBytes(trace: RequestTrace): number {
+  let n = 256 + trace.route.length + trace.id.length;
+  for (const step of trace.steps) n += 120 + step.target.length + (step.span ? step.span.file.length : 0);
+  if (trace.fault) {
+    n += trace.fault.message.length;
+    for (const f of trace.fault.frames) n += f.length;
+  }
+  return n;
+}
+
 export class TraceStore {
   private readonly byHandler = new Map<string, RequestTrace[]>();
-  private readonly ids = new Map<string, RequestTrace>();
+  private readonly keys = new Map<string, RequestTrace>();
+  /** Production only: a request by environment and id, whichever Worker served it, so a call into
+   *  another Worker finds its callee. Never crosses an environment. */
+  private readonly byEnvironment = new Map<string, RequestTrace[]>();
+  private bytes = 0;
+  private readonly limits: TraceStoreLimits;
+
+  constructor(limits: Partial<TraceStoreLimits> = {}) {
+    this.limits = { perHandler: MAX_TRACES_PER_HANDLER, handlers: MAX_TRACED_HANDLERS, ...limits };
+  }
 
   /** Add a trace; returns it. A route used again moves to the back of the eviction order. */
   add(trace: RequestTrace): RequestTrace {
-    const key = `${trace.context}\u0000${routeShape(trace.route)}`;
+    const source = trace.source && trace.source.kind === "production" ? `prod:${trace.source.environment}:${trace.source.worker}` : "dev";
+    const key = `${source}\u0000${trace.context}\u0000${routeShape(trace.route)}`;
     const list = this.byHandler.get(key) ?? [];
     this.byHandler.delete(key);
     list.push(trace);
-    this.ids.set(trace.id, trace);
-    while (list.length > MAX_TRACES_PER_HANDLER) this.forget(list.shift());
-    this.byHandler.set(key, list);
-    while (this.byHandler.size > MAX_TRACED_HANDLERS) {
-      const oldest = this.byHandler.keys().next().value;
-      if (oldest === undefined) break;
-      for (const t of this.byHandler.get(oldest) ?? []) this.forget(t);
-      this.byHandler.delete(oldest);
+    this.keys.set(traceKey(trace), trace);
+    if (trace.source && trace.source.kind === "production") {
+      const env = `${trace.source.environment}\u0000${trace.id}`;
+      this.byEnvironment.set(env, [...(this.byEnvironment.get(env) ?? []), trace]);
     }
+    this.bytes += estimateTraceBytes(trace);
+    while (list.length > this.limits.perHandler) this.forget(list.shift());
+    this.byHandler.set(key, list);
+    while (this.byHandler.size > this.limits.handlers) this.dropOldestHandler();
+    // The byte budget: the oldest handler's oldest trace goes first (never the one just added).
+    while (this.limits.maxBytes !== undefined && this.bytes > this.limits.maxBytes && this.size() > 1) this.dropOldestTrace(trace);
     return trace;
   }
 
+  private size(): number {
+    let n = 0;
+    for (const l of this.byHandler.values()) n += l.length;
+    return n;
+  }
+
+  private dropOldestHandler(): void {
+    const oldest = this.byHandler.keys().next().value;
+    if (oldest === undefined) return;
+    for (const t of this.byHandler.get(oldest) ?? []) this.forget(t);
+    this.byHandler.delete(oldest);
+  }
+
+  private dropOldestTrace(keep: RequestTrace): void {
+    for (const [handler, list] of this.byHandler) {
+      const victim = list.find((t) => t !== keep);
+      if (!victim) continue;
+      list.splice(list.indexOf(victim), 1);
+      this.forget(victim);
+      if (list.length === 0) this.byHandler.delete(handler);
+      return;
+    }
+  }
+
   private forget(trace: RequestTrace | undefined): void {
-    if (trace && this.ids.get(trace.id) === trace) this.ids.delete(trace.id);
+    if (!trace) return;
+    this.bytes -= estimateTraceBytes(trace);
+    const key = traceKey(trace);
+    if (this.keys.get(key) === trace) this.keys.delete(key);
+    if (trace.source && trace.source.kind === "production") {
+      const env = `${trace.source.environment}\u0000${trace.id}`;
+      const rest = (this.byEnvironment.get(env) ?? []).filter((t) => t !== trace);
+      if (rest.length > 0) this.byEnvironment.set(env, rest);
+      else this.byEnvironment.delete(env);
+    }
   }
 
   /** Every trace, newest first. */
@@ -236,14 +336,53 @@ export class TraceStore {
     return [...this.byHandler.values()].flat().sort((a, b) => b.receivedAt - a.receivedAt);
   }
 
-  /** One trace by its request id, without walking the store. */
+  /** One trace by its source-qualified key (`traceKey`), without walking the store. */
+  byKey(key: string): RequestTrace | undefined {
+    return this.keys.get(key);
+  }
+
+  /** One local trace by its request id. */
   byId(id: string): RequestTrace | undefined {
-    return this.ids.get(id);
+    return this.keys.get(`dev:${id}`);
+  }
+
+  /** A production request by environment and id, whichever Worker served it. A request id is short, so
+   *  two Workers can reuse one within a watch: with `caller`, only a request that names it as its
+   *  parent qualifies, and of those the newest received no later than the caller (a callee completes
+   *  first), else the earliest after it (the callee's Worker is a separate stream and can arrive late).
+   *  Without `caller`, the newest. */
+  inEnvironment(environment: string, id: string, caller?: RequestTrace): RequestTrace | undefined {
+    const all = this.byEnvironment.get(`${environment}\u0000${id}`) ?? [];
+    if (!caller) return all[all.length - 1];
+    const mine = all.filter((t) => t !== caller && (t.parent === null || t.parent === caller.id));
+    const before = mine.filter((t) => t.receivedAt <= caller.receivedAt);
+    if (before.length > 0) return before.reduce((a, b) => (b.receivedAt >= a.receivedAt ? b : a));
+    return mine.reduce<RequestTrace | undefined>((a, b) => (a === undefined || b.receivedAt < a.receivedAt ? b : a), undefined);
+  }
+
+  /** The estimated bytes held. */
+  get estimatedBytes(): number {
+    return this.bytes;
+  }
+
+  /** Forget the traces of one production environment (Stop), or all of them. */
+  clearEnvironment(environment?: string): void {
+    for (const [handler, list] of [...this.byHandler]) {
+      const kept = list.filter((t) => {
+        const drop = environment === undefined || (t.source?.kind === "production" && t.source.environment === environment);
+        if (drop) this.forget(t);
+        return !drop;
+      });
+      if (kept.length === 0) this.byHandler.delete(handler);
+      else this.byHandler.set(handler, kept);
+    }
   }
 
   clear(): void {
     this.byHandler.clear();
-    this.ids.clear();
+    this.keys.clear();
+    this.byEnvironment.clear();
+    this.bytes = 0;
   }
 }
 
@@ -268,7 +407,10 @@ export interface FrameView {
 
 export interface TraceView {
   context: string;
+  /** The source-qualified key (`traceKey`), opaque to the page. */
   id: string;
+  /** Where it came from; absent is the local dev server. */
+  source?: TraceSource;
   parent: string | null;
   route: string;
   status: number;
@@ -318,14 +460,15 @@ export function toTraceView(
     if (s.request) {
       const callee = joined(s.request);
       if (callee) {
-        callees[i] = { id: callee.id, context: callee.context, route: callee.route, status: callee.status, durationMs: callee.durationMs };
+        callees[i] = { id: traceKey(callee), context: callee.context, route: callee.route, status: callee.status, durationMs: callee.durationMs };
       }
     }
     return { ...rest, at: span ? locate(span.file, span.line, span.col) : null };
   });
   return {
     context: trace.context,
-    id: trace.id,
+    id: traceKey(trace),
+    ...(trace.source ? { source: trace.source } : {}),
     parent: trace.parent,
     route: trace.route,
     status: trace.status,

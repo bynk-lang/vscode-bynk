@@ -100,7 +100,9 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
       const real = items.filter((i) => typeof i === "string" || i.kind !== vscode.QuickPickItemKind.Separator);
       offered.push(real.map((i) => (typeof i === "string" ? i : i.label)));
       if (opts?.canPickMany) return real.filter((i) => typeof i !== "string" && !/Retry/.test(i.label));
-      return real.find((i) => typeof i !== "string" && i.label.includes(wanted)) ?? real[0];
+      // A list that lacks the handler wanted is the server's partial answer while it is still analysing the
+      // project: cancel, so nothing is inserted and `insert` asks again, rather than taking the first item.
+      return real.find((i) => typeof i !== "string" && i.label.includes(wanted));
     };
     win.showInputBox = async (o: vscode.InputBoxOptions) => o.value;
     win.showInformationMessage = async () => "Write";
@@ -153,7 +155,10 @@ describe("Insert Handler Call for a cron and a queue handler (#213)", () => {
     await insert(doc, 4, "outbox.message");
 
     // Every kind is listed, grouped; the schedule is the exact expression.
-    assert.ok(offered[0].includes('sweeper.schedule("*/5 * * * *")') && offered[0].includes('sweeper.schedule("0 * * * *")') && offered[0].includes("outbox.message(…)"), JSON.stringify(offered[0]));
+    assert.ok(
+      offered.some((l) => l.includes('sweeper.schedule("*/5 * * * *")') && l.includes('sweeper.schedule("0 * * * *")') && l.includes("outbox.message(…)")),
+      JSON.stringify(offered),
+    );
     assert.strictEqual(doc.cellAt(2).document.getText().includes('let response <- sweeper.schedule("0 * * * *")'), true, doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(2).document.getText().startsWith("// @handler"), doc.cellAt(2).document.getText());
     assert.ok(doc.cellAt(4).document.getText().includes('let response <- outbox.message(EmailJob { to: "sample", subject: "sample" })'), doc.cellAt(4).document.getText());

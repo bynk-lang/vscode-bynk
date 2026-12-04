@@ -88,8 +88,12 @@ export interface HubOptions {
   notify?: (notice: Notice) => void;
   /** The summary changed (the status bar). */
   onChange?: () => void;
-  /** Applied events, for the consumers (slices 2 and 4). Exceptions are also kept in `groups`. */
-  onEvents?: (environment: string, events: Received[]) => void;
+  /** Applied events, for the consumers: the production traces (#224) take the `request` events.
+   *  Exceptions are also kept in `groups`. `worker` is the one `tail_started` named. */
+  onEvents?: (environment: string, worker: string | undefined, events: Received[]) => void;
+  /** An environment's data was cleared by Stop (or all of it, when `environment` is undefined): the
+   *  consumers forget what they held for it. */
+  onCleared?: (environment: string | undefined) => void;
   /** Passed to each session (tests make them fast). */
   sessionOptions?: Partial<TailSessionOptions>;
 }
@@ -136,6 +140,8 @@ export class TailHubCore {
   readonly groups = new ErrorGroups();
   private readonly entries = new Map<string, Entry>();
   private requests = 0;
+  /** Sampled requests seen, per environment: what the pages' note says is "seen" (apart from configured). */
+  private readonly requestsByEnvironment = new Map<string, number>();
   /** Stops still finishing. A start is refused meanwhile: a stop can take seconds (SIGTERM ignored,
    *  then SIGKILL), and a start that replaced an entry being stopped would be dropped from the hub
    *  by that stop while its process kept running. */
@@ -211,7 +217,7 @@ export class TailHubCore {
         messages: settings.messages,
         now: this.now,
         random: this.opts.random,
-        onEvents: (batch) => this.apply(request.environment, batch),
+        onEvents: (batch) => this.apply(request.environment, entry.session.info().worker, batch),
         onChange: (info) => this.sessionChanged(entry, info),
         ...this.opts.sessionOptions,
       }),
@@ -244,7 +250,14 @@ export class TailHubCore {
       removed.add(e.request.environment);
     }
     this.groups.clear(environment);
-    if (environment === undefined) this.requests = 0;
+    if (environment === undefined) {
+      this.requests = 0;
+      this.requestsByEnvironment.clear();
+    } else {
+      this.requests -= this.requestsByEnvironment.get(environment) ?? 0;
+      this.requestsByEnvironment.delete(environment);
+    }
+    this.opts.onCleared?.(environment);
     if (!this.active) this.disarmIdle();
     for (const name of names) if (removed.has(name)) this.opts.notify?.({ kind: "stopped", environment: name, idle });
     this.opts.onChange?.();
@@ -266,6 +279,16 @@ export class TailHubCore {
       active: sessions.some((s) => s.state !== "stopped"),
       idleMinutes: this.opts.settings().idleMinutes,
     };
+  }
+
+  /** Sampled requests seen in `environment` in this watch. */
+  requestsSeen(environment: string): number {
+    return this.requestsByEnvironment.get(environment) ?? 0;
+  }
+
+  /** The environments with a session that is not over, in the order they started. */
+  environments(): string[] {
+    return [...new Set([...this.entries.values()].filter((e) => e.session.info().state !== "stopped").map((e) => e.request.environment))];
   }
 
   /** The project root a Worker's frames resolve against. Keyed by environment **and Worker**: two
@@ -296,13 +319,16 @@ export class TailHubCore {
     void this.stop();
   }
 
-  private apply(environment: string, batch: Received[]): void {
+  private apply(environment: string, worker: string | undefined, batch: Received[]): void {
     this.touch();
     for (const { event, at } of batch) {
       if (event.event === "exception") this.groups.add(environment, event, at);
-      else if (event.event === "request") this.requests += 1;
+      else if (event.event === "request") {
+        this.requests += 1;
+        this.requestsByEnvironment.set(environment, (this.requestsByEnvironment.get(environment) ?? 0) + 1);
+      }
     }
-    this.opts.onEvents?.(environment, batch);
+    this.opts.onEvents?.(environment, worker, batch);
     // Drops happen without a state change (the framer and the queue count them), so look here too.
     for (const entry of this.entries.values()) this.noteDropped(entry, entry.session.info());
     this.opts.onChange?.();
@@ -366,6 +392,8 @@ export class TailHubCore {
 // -- Text (P1, P8, P9, P10, 4.3) --
 
 export interface ConsentInput {
+  /** A sentence on the configured sampling, for **Watch Production Traces…** (5.2). */
+  samplingLine?: string;
   environment: string;
   /** The Workers to be read: the deployed names where known, else the context. */
   workers: string[];
@@ -383,6 +411,7 @@ export function consentText(input: ConsentInput): { message: string; detail: str
       `Reads exceptions and sampled request traces from ${workers} through \`bynk tail\`. It is kept in memory only, never saved, is cleared when you stop, and ${idle}.`,
       "Wrangler uses the Cloudflare account it is logged in to (or CLOUDFLARE_ACCOUNT_ID); the extension never stores, reads or asks for a credential.",
       "Cost and limits: tailing is not stored by Cloudflare and is not documented as billed. It takes one of a Worker's 10 live-log slots, counted with dashboard sessions and other tails, so two windows are two slots. Under heavy traffic Cloudflare may drop messages without saying so, so counts are lower bounds. A sampled request adds one log line to the Worker (it counts toward Workers Logs if that is enabled). Starting rebuilds the project once.",
+      ...(input.samplingLine ? [input.samplingLine] : []),
       "Lines are mapped through the code in your working copy, which may differ from what is deployed.",
       "Redaction of exception text is best effort.",
     ].join("\n\n"),

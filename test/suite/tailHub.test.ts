@@ -208,6 +208,63 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     }
   });
 
+  describe("production traces (#224, slice 4)", () => {
+    interface TraceViewLike { id: string; source?: { kind: string; environment?: string }; route: string; callees: Record<string, { id: string }> }
+    const traces = () => vscode.commands.executeCommand<TraceViewLike[]>("bynk._requestTraces");
+    const production = async () => (await traces()).filter((t) => t.source?.kind === "production");
+    const answers = (buttons: Record<string, string | undefined>) => {
+      // showInformationMessage(message, ...buttons): answer by what the message says.
+      window.showInformationMessage = (message: string) => Promise.resolve(Object.entries(buttons).find(([needle]) => message.includes(needle))?.[1]);
+    };
+
+    it("watches traces: a sampled request is a production trace with a source-qualified id, joined to its callee, and Stop clears it", async () => {
+      answers({ "No `trace_sample` was found": "Watch anyway" }); // the fixture's bynk.toml sets no trace_sample
+      await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
+      const held = await waitFor(production, (l) => l.length >= 2, "the sampled requests as production traces", 30_000);
+      const root = held.find((t) => t.id.endsWith(":5d5e"))!;
+      assert.strictEqual(root.id, "prod:staging:staging-shop-orders:5d5e", "qualified by source, environment and Worker");
+      assert.strictEqual(root.source?.environment, "staging");
+      assert.strictEqual(root.route, "POST /orders/:id", "the declared pattern, as bynk reports it");
+      assert.strictEqual(root.callees["0"]?.id, "prod:staging:staging-shop-orders:9a41", "joined to its callee within the same environment");
+      assert.ok(held.every((t) => t.id.startsWith("prod:")), "nothing here is a local id");
+
+      await stop();
+      await waitFor(production, (l) => l.length === 0, "the production traces to go with the watch", 20_000);
+    });
+
+    it("says nothing will arrive without sampling, and does not start unless asked to watch anyway", async () => {
+      const said: string[] = [];
+      window.showInformationMessage = (message: string) => (said.push(message), Promise.resolve(undefined)); // dismissed
+      await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
+      assert.ok(said.some((m) => /No `trace_sample` was found for staging/.test(m) && /Exceptions still will/.test(m) && /trace_sample/.test(m)), said.join(" | "));
+      await new Promise((r) => setTimeout(r, 500));
+      assert.strictEqual(tails().length, 0, "dismissing starts nothing");
+      assert.strictEqual((await summary()).hasStatusItem, false);
+    });
+
+    it("refuses to watch traces while bynk.production.status hides them", async () => {
+      await config().update("status", "error", vscode.ConfigurationTarget.Global);
+      try {
+        const said: string[] = [];
+        window.showInformationMessage = (message: string) => (said.push(message), Promise.resolve(undefined));
+        await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
+        assert.ok(said.some((m) => /hides them/.test(m) && /`all`/.test(m)), said.join(" | "));
+        assert.strictEqual(tails().length, 0);
+      } finally {
+        await config().update("status", undefined, vscode.ConfigurationTarget.Global);
+      }
+    });
+
+    it("opens bynk.toml from the note's link, inside the workspace", async () => {
+      answers({});
+      await vscode.commands.executeCommand("bynk.production.openSampling", "staging");
+      const file = vscode.window.activeTextEditor?.document.uri.fsPath ?? "";
+      const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
+      assert.ok(file.startsWith(folder) && file.endsWith("bynk.toml"), file);
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    });
+  });
+
   it("writes nothing under the workspace, and no event text anywhere under VS Code's log folder (P5)", async () => {
     const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
     const listing = () => fs.readdirSync(folder, { recursive: true }).map(String).filter((f) => !f.startsWith(".bynk/") && f !== ".bynk").sort();

@@ -32,7 +32,9 @@ import { sequenceCoverage, tallyText } from "../modelCoverageCore";
 import { applyCoverageMarks, coverageBar } from "./coverageMarks";
 import { toMermaid } from "./mermaid-gen";
 import { hasShortLabels } from "../sequenceLabelCore";
-import { compareTraces, formatMs, type Mark, overlayTrace, type StepView, type TraceView } from "../requestTraceCore";
+import { compareTraces, formatMs, type Mark, overlayTrace, sameSource, sourceLabel, type StepView, type TraceView } from "../requestTraceCore";
+import { CROSS_SOURCE_NOTE, productionTimingNote } from "../tailSamplingCore";
+import { activeFilter, filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
 import type { Position, Range, RevealMessage, SequencePayload } from "./types";
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -70,6 +72,9 @@ const ranges = new Map<string, Range>();
  *  with. Kept across live updates. */
 let traceChoice: "latest" | "off" | { id: string } = "latest";
 let compareId: string | undefined;
+/** #224: which source the picker lists: Local when there are local traces (so an existing view does not
+ *  change), else everything; or what the user chose. */
+let traceSource: SourceFilter = "auto";
 /** The last `traceIntent` seen: a new one resets the choice to the latest request. */
 let seenIntent = 0;
 /** #144: whether the coverage overlay is drawn (when there is coverage). */
@@ -193,17 +198,25 @@ function tracesOf(p: SequencePayload | null): TraceView[] {
   return p?.traces ?? [];
 }
 
-function selectedTrace(): TraceView | undefined {
+/** The traces the picker lists: the chosen source's. */
+function visibleTraces(): TraceView[] {
   const traces = tracesOf(payload);
+  traceSource = activeFilter(traceSource, sourcesOf(traces));
+  return filterBySource(traces, traceSource);
+}
+
+function selectedTrace(): TraceView | undefined {
+  const visible = visibleTraces();
   if (traceChoice === "off") return undefined;
-  if (traceChoice === "latest") return traces[0];
+  if (traceChoice === "latest") return visible[0];
   const id = traceChoice.id;
-  return traces.find((t) => t.id === id) ?? traces[0];
+  return tracesOf(payload).find((t) => t.id === id) ?? visible[0];
 }
 
 function describeTrace(t: TraceView): string {
   const time = new Date(t.receivedAt).toLocaleTimeString();
-  return `${t.route} · ${t.status} · ${formatMs(t.durationMs)} · ${time}`;
+  const where = t.source?.kind === "production" ? `${sourceLabel(t.source)} · ` : "";
+  return `${where}${t.route} · ${t.status} · ${formatMs(t.durationMs)} · ${time}`;
 }
 
 function option(value: string, text: string, selected: boolean): HTMLOptionElement {
@@ -224,6 +237,27 @@ function renderTraceBar(): void {
   }
   traceBar.hidden = false;
   const chosen = selectedTrace();
+  const visible = visibleTraces();
+  // #224: where the traces come from, when there is more than one source.
+  const sources = sourcesOf(traces);
+  if (sources.length > 1 || sources.some((x) => x.kind === "production")) {
+    const src = document.createElement("label");
+    src.append("Source ");
+    const pick = document.createElement("select");
+    pick.id = "bynk-trace-source";
+    pick.setAttribute("aria-label", "Where the request traces come from");
+    const effective = traceSource === "auto" ? (sources.some((x) => x.kind === "dev") ? "dev" : "all") : traceSource === "all" ? "all" : sourceValue(traceSource);
+    for (const x of sources) pick.append(option(sourceValue(x), x.kind === "dev" ? "Local" : sourceLabel(x), effective === sourceValue(x)));
+    pick.append(option("all", "All", effective === "all"));
+    pick.addEventListener("change", () => {
+      traceSource = sourceFromValue(pick.value);
+      traceChoice = "latest";
+      compareId = undefined;
+      live?.rerender();
+    });
+    src.append(pick);
+    traceBar.append(src);
+  }
   const label = document.createElement("label");
   label.append("Request trace ");
   const select = document.createElement("select");
@@ -231,7 +265,7 @@ function renderTraceBar(): void {
   select.setAttribute("aria-label", "Request trace");
   select.append(option("latest", "Latest request", traceChoice === "latest"));
   select.append(option("off", "No trace", traceChoice === "off"));
-  for (const t of traces) {
+  for (const t of visible) {
     select.append(option(`id:${t.id}`, describeTrace(t), typeof traceChoice === "object" && t.id === traceChoice.id));
   }
   select.addEventListener("change", () => {
@@ -268,6 +302,19 @@ function renderTraceBar(): void {
       post({ type: "showTiming", id: c.id, ...(compareId ? { compareId } : {}) });
     });
     traceBar.append(timing);
+  }
+  // #224: what the production watch is (sampling configured, requests seen), and a link to the setting.
+  const note = payload?.productionNote;
+  if (note) {
+    const para = document.createElement("p");
+    para.className = "bynk-trace-note";
+    para.textContent = note;
+    traceBar.append(para);
+    const prod = chosen?.source?.kind === "production" ? chosen.source : traces.find((t) => t.source?.kind === "production")?.source;
+    const env = prod && prod.kind === "production" ? prod.environment : undefined;
+    if (env) {
+      traceBar.append(toolbarButton("Open the sampling setting", "Open bynk.toml at this environment's trace_sample", "bynk-open-sampling", () => post({ type: "openSampling", environment: env })));
+    }
   }
 }
 
@@ -352,8 +399,14 @@ function renderTraceDetails(): void {
   tracePanel.hidden = false;
   const head = document.createElement("p");
   head.className = trace.status >= 500 ? "bynk-trace-fail" : "";
-  head.textContent = `${trace.route} → ${trace.status} in ${formatMs(trace.durationMs)}${trace.steps.length === 0 ? " (no calls recorded)" : ""}`;
+  head.textContent = `${trace.source?.kind === "production" ? `${sourceLabel(trace.source)}: ` : ""}${trace.route} → ${trace.status} in ${formatMs(trace.durationMs)}${trace.steps.length === 0 ? " (no calls recorded)" : ""}`;
   tracePanel.append(head);
+  if (trace.source?.kind === "production") {
+    const caveat = document.createElement("p");
+    caveat.className = "bynk-trace-note";
+    caveat.textContent = productionTimingNote(trace.source.environment);
+    tracePanel.append(caveat);
+  }
 
   if (trace.fault) {
     const box = document.createElement("div");
@@ -387,6 +440,12 @@ function renderTraceDetails(): void {
   const { unmatched } = overlayTrace(payload.model, payload.uri, trace);
   const off = new Set(unmatched);
   const other = compareId ? tracesOf(payload).find((t) => t.id === compareId) : undefined;
+  if (other && !sameSource(trace.source, other.source)) {
+    const caveat = document.createElement("p");
+    caveat.className = "bynk-trace-note";
+    caveat.textContent = CROSS_SOURCE_NOTE;
+    tracePanel.append(caveat);
+  }
   const table = document.createElement("table");
   table.className = "bynk-trace-steps";
   if (other) {

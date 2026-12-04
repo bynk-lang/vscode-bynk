@@ -110,6 +110,19 @@ describe("parseTailEvent: malformed and unknown input", () => {
     }
   });
 
+  it("bounds a request's ids, which a trace key is built from", () => {
+    const long = "x".repeat(300);
+    const line = JSON.stringify({ event: "request", context: long, id: long, parent: long, route: "GET /", status: 200, duration_ms: 1, steps: [{ kind: "call", target: "a.b", span: null, ms: 1, outcome: "ok", request: long }], truncated: false, fault: null });
+    const e = parse(line);
+    assert.ok(e?.event === "request");
+    if (e?.event === "request") {
+      assert.strictEqual(e.trace.id.length, 64);
+      assert.strictEqual(e.trace.context.length, 64);
+      assert.strictEqual(e.trace.parent?.length, 64);
+      assert.strictEqual(e.trace.steps[0].request?.length, 64, "a callee's id is cut the same way, so the join still matches");
+    }
+  });
+
   it("reads a line of 600 KiB without trouble (the framer, not the parser, enforces the cap)", () => {
     const big = ex({ message: "x".repeat(600 * 1024) });
     const e = parse(big) as TailException;

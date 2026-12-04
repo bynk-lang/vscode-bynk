@@ -17,10 +17,10 @@ import { registerLocalCommand } from "./virtualWorkspace";
 
 import { cpuNote } from "./cpuNoteCore";
 import { diagramMessages } from "./diagramHost";
-import { buildComparison, buildTimeline, type Comparison, type Timeline } from "./requestTimingCore";
-import { newestTraceId, onDidChangeRequestTraces, timingChoices, timingSource } from "./requestTraces";
+import { buildComparison, buildTimeline, type Comparison, showTimingArgs, type Timeline } from "./requestTimingCore";
+import { newestTraceId, onDidChangeRequestTraces, productionNoteText, timingChoices, timingSource } from "./requestTraces";
 import { currentPlan } from "./platformLimits";
-import { isShowTiming } from "./sequenceMessages";
+import { isOpenSampling, isShowTiming } from "./sequenceMessages";
 import { getNonce, isRevealMessage, renderWebviewHtml, revealLocation } from "./webviewHost";
 import type { TimingPayload, TimingUpdate } from "./webview/timingTypes";
 
@@ -42,7 +42,16 @@ function payloadFor(id: string, compareId: string | undefined): TimingPayload | 
   // Only a trace of the same route and Worker is offered, and only one it can be compared with.
   const compare = compareId !== undefined && compareId !== id && choices.some((c) => c.id === compareId) ? timingSource(compareId) : undefined;
   const note = cpuNote(source.trace, currentPlan());
-  return { source, ...(compare ? { compare } : {}), choices, ...(note ? { cpuNote: note } : {}) };
+  const production = productionNoteText();
+  const environment = source.trace.source?.kind === "production" ? source.trace.source.environment : undefined;
+  return {
+    source,
+    ...(compare ? { compare } : {}),
+    choices,
+    ...(note ? { cpuNote: note } : {}),
+    ...(production ? { productionNote: production } : {}),
+    ...(environment ? { productionEnvironment: environment } : {}),
+  };
 }
 
 /** Whether a comparison was asked for and refused: the other trace is not of
@@ -99,6 +108,8 @@ export function registerRequestTiming(context: vscode.ExtensionContext): void {
           void revealLocation(message.uri, message.range);
         } else if (isShowTiming(message)) {
           show(message.id, message.compareId);
+        } else if (isOpenSampling(message)) {
+          void vscode.commands.executeCommand("bynk.production.openSampling", message.environment);
         }
       });
       created.webview.html = renderWebviewHtml({
@@ -147,10 +158,13 @@ export function registerRequestTiming(context: vscode.ExtensionContext): void {
       const update: TimingUpdate = { type: "timing", payload: fresh };
       void panel.webview.postMessage(update);
     }),
-    // `id`, when given (from a message or a test), is a request id; the palette gives none.
-    registerLocalCommand("bynk.showRequestTiming", (id?: unknown, compareId?: unknown) =>
-      show(typeof id === "string" ? id : undefined, typeof compareId === "string" ? compareId : undefined),
-    ),
+    // `{ id, compareId }`, when given (from the sequence page or a test), are source-qualified trace keys
+    // (`TraceView.id`); the palette gives none. A key goes in an object because a first string argument
+    // that looks like `dev:r1` is read by the virtual-workspace guard as a URI and refused.
+    registerLocalCommand("bynk.showRequestTiming", (arg?: unknown, compare?: unknown) => {
+      const { id, compareId } = showTimingArgs(arg, compare);
+      return show(id, compareId);
+    }),
     // Not in package.json: what the open page was given, for the integration tests.
     registerLocalCommand("bynk._requestTiming", () => (shown ? snapshot(shown) : undefined)),
   );
