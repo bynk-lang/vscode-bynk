@@ -13,7 +13,7 @@ export type ParticipantKind = "Entry" | "Capability" | "Context" | "Agent" | "Ac
  *  note over the entry lifeline, not an arrow. */
 export type MessageKind = "Call" | "Return" | "Send" | "StateWrite";
 /** `Break` (model-diagrams slice 3): a `?`, the handler's early return. */
-export type AltKind = "If" | "Match" | "Collapsed" | "Break";
+export type AltKind = "If" | "Match" | "Collapsed" | "Break" | "Loop";
 
 export interface Position {
   line: number;
@@ -67,6 +67,9 @@ export interface Message {
   /** Model-diagrams slice 3: for a call to an agent or a consumed context.
    *  Absent from older servers. */
   callee?: Callee | null;
+  /** #225 (bynk-lang/bynk#3791): set when the call may run once per element of a collection;
+   *  `null` or absent for a call that runs once. Checked before use: it comes off the wire. */
+  repeated?: unknown;
 }
 
 export interface Branch {

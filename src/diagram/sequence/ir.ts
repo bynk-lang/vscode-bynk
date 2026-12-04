@@ -83,8 +83,9 @@ export interface Operand {
 export interface FragmentEvent {
   type: "fragment";
   ref: SourceRef;
-  /** `break` (model-diagrams slice 3): a `?`'s early return. */
-  operator: "alt" | "opt" | "break";
+  /** `break` (model-diagrams slice 3): a `?`'s early return. `loop` (#225): calls that may
+   *  run once per element of a collection (bynk-lang/bynk#3791). */
+  operator: "alt" | "opt" | "break" | "loop";
   operands: Operand[];
 }
 

@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Subrequest, agent `store` and KV/queue payload hints** (#225, the rest of the platform limits). Each is built on a fact the pinned server states, and is left out without it. A handler whose calls sit inside a fold, map, loop or recursion gets an Information diagnostic and a `may make one subrequest per item of …` CodeLens (from the sequence model's repeated-call marking, bynk-lang/bynk#3791), and **Show Sequence Diagram** draws a `loop` fragment around those calls, foldable from the keyboard like an `alt`. An agent `store` write whose value is a `Bytes`, `List` or `Map` the type does not bound is marked "may exceed a Durable Object value limit", naming both the SQLite-backed (8 MB) and the legacy key-value-backed (128 KB) limit, since the model does not say which a deployed class is (bynk-lang/bynk#3803). A KV put or queue send of such a value is marked at the write (bynk-lang/bynk#3804). The figures follow `bynk.platform.plan` and the one limits table; `bynk.platform.limitHints` turns the diagnostics and the lens off.
+
 ### Changed
 
 - **Code for servers older than v0.902.18 removed** (#308, part 2). The extension no longer reads `bynk.schema.lock` itself to decide a rename, no longer falls back on the server's version for field `replaces`, and no longer opens a read-only locked-shape document for a server without the migration-step action. Each of these now rests on the server saying so (`bynk/lockedSymbol`, `experimental.fieldReplaces`); a server that does not leaves the rename as its own and says it needs a newer bynk. Nothing changes for a v0.902.18 or later server.

@@ -12,10 +12,11 @@
 // oversized body before the Worker runs, whether the handler reads it raw or as
 // JSON, so a hint would sit on every upload endpoint with nothing to act on.
 //
-// Not flagged, because the models do not say where the value goes: a value
-// written to KV (the architecture model names a KV capability, not which value
-// is written to it), stored in an agent (`bynk/agentStateModel` names a write's
-// field, not its type), or emitted as an event. A bare `String` is not flagged
+// Where a value is written is a model fact too, so the producer side has its own
+// modules: `producerHintsCore.ts` (KV puts and queue sends, from
+// `bynk/architectureModel`) and `storeHintsCore.ts` (agent `store` writes, from
+// `bynk/agentStateModel`). An emitted event is not flagged: its transport is not in
+// the model. A bare `String` is not flagged
 // either: every `String` is unbounded, and flagging each would flag them all.
 // A `Bytes` bounded by a `MaxLength`/`Length` predicate on a named type is not
 // flagged. When in doubt, no hint.
@@ -54,7 +55,10 @@ interface Index {
   insts: Map<string, WcModel["instantiations"][number]>;
 }
 
-function index(model: WcModel): Index {
+/** The parts of a wire contract the walk reads: also carried by `bynk/agentStateModel`. */
+export type TypeTable = Pick<WcModel, "types" | "instantiations">;
+
+function index(model: TypeTable): Index {
   return {
     types: new Map(model.types.map((t) => [t.name, t.body])),
     insts: new Map(model.instantiations.map((i) => [i.key, i])),
@@ -153,7 +157,7 @@ function walk(ref: WcRef, path: string, idx: Index, seen: Set<string>, out: Unbo
 }
 
 /** The unbounded places in what reaches a handler as `param`. */
-export function unboundedIn(ref: WcRef, path: string, model: WcModel): Unbounded[] {
+export function unboundedIn(ref: WcRef, path: string, model: TypeTable): Unbounded[] {
   const out: Unbounded[] = [];
   walk(ref, path, index(model), new Set(), out);
   return out;

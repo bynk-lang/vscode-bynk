@@ -23,7 +23,7 @@
 
 import type { AltBlock, Callee, Message, MessageKind, Participant, ParticipantKind, Range, SequenceModel, Trigger } from "../../webview/types";
 import { messageLabel } from "../../sequenceLabelCore";
-import type { ArrowKind, CalleeLink, FoundMessage, Lifeline, LifelineKind, NoteTone, SequenceDiagram, SequenceEvent } from "./ir";
+import type { ArrowKind, CalleeLink, FoundMessage, FragmentEvent, Lifeline, LifelineKind, NoteTone, SequenceDiagram, SequenceEvent } from "./ir";
 
 const LIFELINE: Record<ParticipantKind, { kind: LifelineKind; stereotype: string | null }> = {
   Actor: { kind: "actor", stereotype: null },
@@ -133,7 +133,7 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
     return {
       type: "fragment",
       ref: { id: ids.block(block.id), range: block.range },
-      operator: block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt",
+      operator: fragmentOperator(block),
       operands,
     };
   };
@@ -144,6 +144,13 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   );
   const found = foundMessage(model.trigger, lifelines);
   return found ? { lifelines, events, found } : { lifelines, events };
+}
+
+/** The UML operator for a block: `loop` and `break` by kind, else `opt` for one branch, `alt` for more. */
+function fragmentOperator(block: AltBlock): FragmentEvent["operator"] {
+  if (block.kind === "Loop") return "loop";
+  if (block.kind === "Break") return "break";
+  return block.branches.length <= 1 ? "opt" : "alt";
 }
 
 /** A handler with no principal starts from a found message labelled by its
