@@ -388,6 +388,82 @@ if (args[0] === "--version") {
   }
   process.stdout.write("fake bynk revert: reverted (no Cloudflare in tests)\n");
   process.exit(0);
+} else if (args[0] === "tail" && args.includes("json") && !args.includes("--help")) {
+  // `bynk tail --format json` (#223/#224): the stream, as a canned run, never touching Cloudflare.
+  // `BYNK_FAKE_TAIL` chooses what the run does:
+  //   events (default)  a `tail_started`, then the recorded events (test/fixtures/tail), then stays up
+  //   drop              a `tail_started`, then exits 1 (a dropped stream)
+  //   drop-once         the first run drops after `tail_started`, every later run streams
+  //   fail              exits 1 before `tail_started`, with a stderr line
+  //   login             exits 1 before `tail_started`, saying Wrangler needs a login
+  //   fail-retry        the first run drops after `tail_started`; every later run exits before it
+  //   flood             many exceptions and an oversized line, then stays up
+  //   garbage           lines that are not JSON, mixed with events, then stays up
+  //   ignore-term       as events, but ignores SIGTERM (so only SIGKILL ends it)
+  // A run's `--env`, `--context` and `--` arguments are in the log (`BYNK_FAKE_LOG`).
+  const mode = process.env.BYNK_FAKE_TAIL || "events";
+  const fixture = fs.readFileSync(require("path").join(__dirname, "..", "tail", "bynk-tail-events.jsonl"), "utf8").split("\n").filter(Boolean);
+  const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+  const env = arg("--env") || "default";
+  const context = arg("--context") || "shop.orders";
+  const worker = `${env}-${context.replace(/\./g, "-")}`;
+  const started = JSON.stringify({ event: "tail_started", worker, context, status: [], method: [] });
+  // Which run this is, so a mode can behave differently on a retry: one line per run in a file.
+  const runs = (() => {
+    const file = process.env.BYNK_FAKE_LOG ? process.env.BYNK_FAKE_LOG + ".tail-runs" : undefined;
+    if (!file) return 1;
+    fs.appendFileSync(file, "x\n");
+    return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).length;
+  })();
+  const sleeper = require("child_process").spawn("sleep", ["300"], { stdio: "ignore" });
+  sleeper.unref();
+  record({ grandchild: sleeper.pid });
+  const out = (line) => process.stdout.write(line + "\n");
+  const stay = () => setInterval(() => {}, 1000);
+  if (mode !== "ignore-term") {
+    process.on("SIGTERM", () => {
+      record({ signal: "SIGTERM" });
+      try { process.kill(sleeper.pid); } catch {}
+      process.exit(143);
+    });
+  } else {
+    process.on("SIGTERM", () => record({ signal: "SIGTERM (ignored)" }));
+  }
+  if (mode === "fail" || (mode === "fail-retry" && runs > 1)) {
+    process.stderr.write("bynk: error: could not run wrangler tail: fake failure\n");
+    process.exit(1);
+  } else if (mode === "login") {
+    process.stderr.write("fake wrangler: not logged in (run `wrangler login`)\n");
+    process.exit(1);
+  } else if (mode === "drop" || (mode === "drop-once" && runs === 1) || mode === "fail-retry") {
+    out(started);
+    setTimeout(() => process.exit(1), 100);
+  } else {
+    out(started);
+    if (mode === "flood") {
+      const count = Number(process.env.BYNK_FAKE_TAIL_COUNT || 5000);
+      const exc = (i) => JSON.stringify({ event: "exception", worker, context, outcome: "exception", method: "GET", route: "/orders/:id", status: 500, name: "Error", message: `order ${i} failed`, frames: ["at f (src/a.bynk:10:1)"] });
+      for (let i = 0; i < count; i++) out(exc(i));
+      out(JSON.stringify({ event: "exception", worker, context, outcome: null, method: null, route: null, status: null, name: "Error", message: "x".repeat(600 * 1024), frames: [] }));
+      out(exc("last"));
+    } else if (mode === "garbage") {
+      out("Tail is starting up");
+      for (const line of fixture.slice(1)) {
+        out(line);
+        out("not json at all");
+      }
+    } else {
+      for (const line of fixture.slice(1)) out(line);
+      // `BYNK_FAKE_TAIL_MARK`: a unique string put in an exception's message and a log's text, so a
+      // test can search everywhere the extension could have written for it (P5).
+      const mark = process.env.BYNK_FAKE_TAIL_MARK;
+      if (mark) {
+        out(JSON.stringify({ event: "exception", worker, context, outcome: "exception", method: "GET", route: "/m", status: 500, name: "Error", message: `${mark} for ada@example.com`, frames: ["at f (src/a.bynk:3:1)"] }));
+        out(JSON.stringify({ event: "log", worker, context, outcome: "ok", method: "GET", route: "/m", status: 200, level: "info", text: `${mark} log text` }));
+      }
+    }
+    stay();
+  }
 } else if (args[0] === "tail") {
   // `bynk tail --help` is the extension's probe that the driver has `tail`; a real
   // tail would stream a deployed Worker's logs, so here it only prints a line.

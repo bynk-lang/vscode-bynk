@@ -43,6 +43,7 @@ import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
 import { provideContractAwareRename } from "./renameContract";
 import { registerDeploymentDiagram } from "./deploymentDiagram";
+import { registerProductionWatch } from "./tailHub";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
@@ -151,6 +152,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // #218: the request timing diagram, a plain panel over the trace store.
   registerRequestTiming(context);
   registerDeploymentDiagram(context, viewRefresh, () => client);
+  // #223/#224: the production watch (`bynk tail`), off until the user asks for it.
+  registerProductionWatch(context);
   const liveViews: Record<string, LivePanel<unknown>> = {
     bynkSequenceDiagram: registerSequenceDiagram(context, viewRefresh) as LivePanel<unknown>,
     bynkDocumentation: registerDocumentationView(context, viewRefresh) as LivePanel<unknown>,

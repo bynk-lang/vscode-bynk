@@ -1,0 +1,200 @@
+// #223/#224 slice 1: the production watch inside a real VS Code, against the stand-in `bynk`
+// (test/fixtures/fake-bynk). Nothing contacts Cloudflare. Checks the status bar item exists exactly
+// while a session does, that Stop leaves no process and no data, that the consent modal says what the
+// design requires, and that nothing about the stream is written where the extension could write it
+// (P5), including whether VS Code writes OutputChannel content to its log folder.
+
+import * as assert from "assert";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+import * as vscode from "vscode";
+
+import { alive, useFakeBynk } from "./fakeBynk";
+import { waitFor } from "./util";
+
+interface Summary {
+  sessions: Array<{ environment: string; state: string }>;
+  errors: number;
+  requests: number;
+  active: boolean;
+  hasStatusItem: boolean;
+}
+
+const summary = () => vscode.commands.executeCommand<Summary>("bynk._productionSummary");
+const WATCH = { environment: "staging", context: "shop.orders" };
+
+/** Every file under `dir`, read as text (capped), for a search of where text could have landed. */
+function scan(dir: string, needle: string): string[] {
+  const hits: string[] = [];
+  const walk = (d: string, depth: number) => {
+    if (depth > 6) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p, depth + 1);
+      else if (e.isFile()) {
+        try {
+          if (fs.statSync(p).size <= 8 * 1024 * 1024 && fs.readFileSync(p, "utf8").includes(needle)) hits.push(p);
+        } catch {
+          /* unreadable */
+        }
+      }
+    }
+  };
+  walk(dir, 0);
+  return hits;
+}
+
+describe("Bynk production watch (#223/#224, slice 1)", function () {
+  this.timeout(120_000);
+  let fake: Awaited<ReturnType<typeof useFakeBynk>>;
+  const config = () => vscode.workspace.getConfiguration("bynk.production");
+  const window = vscode.window as unknown as { showWarningMessage: unknown; showInformationMessage: unknown };
+  const realWarning = window.showWarningMessage;
+  const realInfo = window.showInformationMessage;
+  let seen = 0;
+  const tails = () => fake.read().slice(seen).filter((e) => e.argv?.[0] === "tail" && e.argv.includes("json"));
+  const pids = () => [...new Set(tails().map((e) => e.pid!))];
+  const grandchildren = () => fake.read().slice(seen).flatMap((e) => (e.grandchild ? [e.grandchild] : []));
+  const running = () => [...pids(), ...grandchildren()].filter(alive);
+  const stop = () => vscode.commands.executeCommand("bynk.production.stop");
+
+  before(async function () {
+    if (process.platform === "win32") this.skip();
+    fake = await useFakeBynk();
+  });
+
+  beforeEach(async () => {
+    seen = fake.read().length;
+    // The modal is exercised on its own below; the other tests start without it.
+    await config().update("confirmStart", false, vscode.ConfigurationTarget.Global);
+    process.env.BYNK_FAKE_TAIL = "events";
+    // The announcements are information messages; the test must not wait on a toast.
+    window.showInformationMessage = () => Promise.resolve(undefined);
+  });
+
+  afterEach(async () => {
+    window.showWarningMessage = realWarning;
+    window.showInformationMessage = realInfo;
+    await stop();
+    await config().update("confirmStart", undefined, vscode.ConfigurationTarget.Global);
+    delete process.env.BYNK_FAKE_TAIL;
+    delete process.env.BYNK_FAKE_TAIL_MARK;
+  });
+
+  after(async () => {
+    await stop();
+    await fake?.restore();
+  });
+
+  it("shows the status item exactly while a session exists, and Stop leaves nothing behind", async () => {
+    assert.strictEqual((await summary()).hasStatusItem, false, "nothing is streaming at the start");
+    await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+    await waitFor(summary, (s) => s.hasStatusItem && s.errors >= 1, "the watch to stream and show its item", 30_000);
+    const s = await summary();
+    assert.strictEqual(s.sessions[0].environment, "staging");
+    assert.ok(s.requests >= 2, "the sampled requests were counted");
+    const [run] = tails();
+    assert.deepStrictEqual(run.argv!.slice(0, 2).map((a, i) => (i === 0 ? a : "<root>")), ["tail", "<root>"]);
+    assert.deepStrictEqual(run.argv!.slice(2), ["--env", "staging", "--context", "shop.orders", "--format", "json"]);
+
+    await stop();
+    await waitFor(running, (l) => l.length === 0, "the child and its process tree to exit", 20_000);
+    const after = await summary();
+    assert.strictEqual(after.hasStatusItem, false, "the status item goes with the last session");
+    assert.strictEqual(after.sessions.length, 0);
+    assert.strictEqual(after.errors, 0, "the data goes with the session");
+  });
+
+  it("watch asks first: the modal says what it reads, where it is kept, whose account and the cost; cancel starts nothing", async () => {
+    await config().update("confirmStart", true, vscode.ConfigurationTarget.Global);
+    let shown: { message: string; options: { modal?: boolean; detail?: string } } | undefined;
+    window.showWarningMessage = (message: string, options: { modal?: boolean; detail?: string }) => {
+      shown = { message, options };
+      return Promise.resolve(undefined); // Cancel
+    };
+    await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+    assert.ok(shown, "the extension asked");
+    assert.match(shown!.message, /staging/);
+    assert.strictEqual(shown!.options.modal, true);
+    const detail = shown!.options.detail ?? "";
+    for (const sentence of [/memory only/, /never saved/, /60 minutes/, /Cloudflare account it is logged in to/, /never stores, reads or asks for a credential/, /10 live-log slots/, /lower bounds/]) {
+      assert.match(detail, sentence);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    assert.strictEqual(tails().length, 0, "Cancel starts no process");
+    assert.strictEqual((await summary()).hasStatusItem, false);
+  });
+
+  it("Watch in the modal starts the watch", async () => {
+    await config().update("confirmStart", true, vscode.ConfigurationTarget.Global);
+    window.showWarningMessage = () => Promise.resolve("Watch");
+    await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+    await waitFor(summary, (s) => s.hasStatusItem, "the watch to start", 30_000);
+  });
+
+  it("allows one Worker by default: a second watch is refused and says why", async () => {
+    await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+    await waitFor(summary, (s) => s.sessions.length === 1, "the first watch", 30_000);
+    const said: string[] = [];
+    window.showInformationMessage = (m: string) => (said.push(m), Promise.resolve(undefined));
+    await vscode.commands.executeCommand("bynk.production.watch", { environment: "staging", context: "shop.pay" });
+    assert.ok(said.some((m) => /maxWorkers/.test(m)), `said: ${said.join(" | ")}`);
+    assert.strictEqual((await summary()).sessions.length, 1);
+    assert.strictEqual(pids().length, 1, "no second process");
+  });
+
+  it("a start that fails before it begins shows the failure and the status item, and Stop clears it", async () => {
+    process.env.BYNK_FAKE_TAIL = "login";
+    const errors: string[] = [];
+    const realError = (vscode.window as unknown as { showErrorMessage: unknown }).showErrorMessage;
+    (vscode.window as unknown as { showErrorMessage: unknown }).showErrorMessage = (m: string) => (errors.push(m), Promise.resolve(undefined));
+    try {
+      await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+      await waitFor(summary, (s) => s.sessions[0]?.state === "failed", "the failure", 30_000);
+      assert.ok(errors.some((m) => /watch on staging stopped/.test(m)), errors.join(" | "));
+      assert.strictEqual((await summary()).hasStatusItem, true, "the failure stays visible until Stop");
+      await stop();
+      assert.strictEqual((await summary()).hasStatusItem, false);
+      assert.strictEqual(tails().length, 1, "it was not retried");
+    } finally {
+      (vscode.window as unknown as { showErrorMessage: unknown }).showErrorMessage = realError;
+    }
+  });
+
+  it("writes nothing under the workspace, and no event text anywhere under VS Code's log folder (P5)", async () => {
+    const folder = vscode.workspace.workspaceFolders![0].uri.fsPath;
+    const listing = () => fs.readdirSync(folder, { recursive: true }).map(String).filter((f) => !f.startsWith(".bynk/") && f !== ".bynk").sort();
+    const before = listing();
+    const mark = `MARK${Date.now()}x${process.pid}`;
+    process.env.BYNK_FAKE_TAIL_MARK = mark;
+    await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+    await waitFor(summary, (s) => s.errors >= 2, "the marked exception", 30_000);
+    await new Promise((r) => setTimeout(r, 1500)); // let any buffered log writes land
+    await stop();
+    assert.deepStrictEqual(listing(), before, "the workspace is untouched");
+
+    const logDir = await vscode.commands.executeCommand<string>("bynk._productionLogDir");
+    const window1 = path.resolve(logDir, "..", "..");
+    // The probe: does VS Code write an OutputChannel's content to its log folder? The design
+    // assumes it does, which is why no channel receives event content.
+    const probe = `PROBE${Date.now()}y${process.pid}`;
+    const channel = vscode.window.createOutputChannel("bynk-tail-probe");
+    channel.appendLine(probe);
+    await new Promise((r) => setTimeout(r, 2000));
+    const probeHits = scan(window1, probe);
+    channel.dispose();
+    // eslint-disable-next-line no-console
+    console.log(`[production watch] output-channel probe under ${window1}: ${probeHits.length > 0 ? `CONFIRMED, written to ${probeHits[0]}` : "NOT FOUND (the scan could not see an output channel's content)"}`);
+
+    for (const needle of [mark, "ada@example.com"]) {
+      assert.deepStrictEqual(scan(window1, needle), [], `${needle} reached a file under ${window1}`);
+    }
+  });
+});
