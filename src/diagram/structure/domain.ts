@@ -20,6 +20,9 @@ import type { StructDiagram, StructEdge, StructItem, StructNode, StructNodeKind 
 export interface DomainOptions {
   /** The units (by name) the reader opened. */
   expanded: ReadonlySet<string>;
+  /** Every unit that holds a type is open and cannot be folded: a filtered view shows what matched,
+   *  not a row of closed groups. */
+  fixedOpen?: boolean;
 }
 
 export const ids = {
@@ -155,7 +158,7 @@ export function toDomainDiagram(model: DomainModel, opts: DomainOptions): Struct
     if (list) list.push(type);
     else byUnit.set(type.unit, [type]);
   }
-  const open = (unit: string): boolean => opts.expanded.has(unit) && (byUnit.get(unit)?.length ?? 0) > 0;
+  const open = (unit: string): boolean => (opts.fixedOpen || opts.expanded.has(unit)) && (byUnit.get(unit)?.length ?? 0) > 0;
 
   const nodes: StructNode[] = model.units.map((unit) => {
     const types = byUnit.get(unit) ?? [];
@@ -167,7 +170,7 @@ export function toDomainDiagram(model: DomainModel, opts: DomainOptions): Struct
       stereotype: null,
       detail: unitDetail(types),
       children: expanded ? types.map(typeNode) : [],
-      expandable: types.length > 0,
+      expandable: types.length > 0 && !opts.fixedOpen,
       expanded,
       cycle: false,
     };

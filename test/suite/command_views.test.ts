@@ -119,8 +119,11 @@ describe("Bynk project view commands (#44)", () => {
     this.timeout(60_000);
     const s = await opens("bynk.showDomainModel", [shop.toString()], DOMAIN, (u) => u === shop.toString(), "the domain model", (p) => (p.payload as { kind?: string } | undefined)?.kind === "answer");
     assert.strictEqual(s.target?.uri, shop.toString());
-    const payload = s.payload as { kind: string; answer?: unknown };
+    const payload = s.payload as { kind: string; answer?: unknown; at?: { uri: string; seq: number } };
     assert.strictEqual(payload.kind, "answer", "the server answered, not a notice");
+    // Run with a file shown, the command carries the cursor for the page to open on the type there.
+    assert.strictEqual(payload.at?.uri, shop.toString());
+    assert.ok((payload.at?.seq ?? 0) >= 1);
     const read = parseTypeModel(payload.answer);
     assert.ok(read.ok);
     assert.deepStrictEqual(read.model.units, ["orders", "shop"]);

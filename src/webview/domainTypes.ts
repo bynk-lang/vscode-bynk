@@ -4,6 +4,15 @@
 // draw (a server that cannot answer, no analysis yet, a failed request), which the page
 // shows as a banner with the toolbar's Refresh beside it.
 
+/** Where the editor's cursor was when the reader ran the command: the page opens on the type there.
+ *  `seq` is new for each explicit command, so the page applies a hint once, not on every refresh. */
+export interface CursorHint {
+  uri: string;
+  line: number;
+  character: number;
+  seq: number;
+}
+
 export type DomainPayload =
-  | { kind: "answer"; answer: unknown }
+  | { kind: "answer"; answer: unknown; at?: CursorHint }
   | { kind: "notice"; message: string };

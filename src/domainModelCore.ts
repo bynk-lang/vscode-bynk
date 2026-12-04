@@ -3,7 +3,7 @@
 // Mermaid export and the cursor entry point will all read. Pure: no `vscode`, no Node,
 // so the web build and the page can import it.
 //
-import type { DomainPayload } from "./webview/domainTypes";
+import type { CursorHint, DomainPayload } from "./webview/domainTypes";
 
 // Nothing here guesses. A fact the answer lacks (a field's target type, a
 // multiplicity, a unit's kind) is absent from the model, not derived from text; the
@@ -351,6 +351,13 @@ export async function typeModelPayload(ask: TypeModelAsk): Promise<DomainPayload
   return { kind: "answer", answer };
 }
 
+/** `payload` with the cursor the explicit command ran at, for the page to open on the type there. The
+ *  hint is kept as given for a live refresh (`at` undefined means none), so the page, which applies each
+ *  `seq` once, does not jump back to the cursor on every refresh. A notice carries none. */
+export function withCursor(payload: DomainPayload | null, at: CursorHint | undefined): DomainPayload | null {
+  return payload && payload.kind === "answer" && at ? { ...payload, at } : payload;
+}
+
 /** `experimental.typeModel === true` on the initialise result: the server's own word that
  *  it answers `bynk/typeModel`. Shared with the rename classifier. */
 export function hasTypeModelCapability(experimental: unknown): boolean {
@@ -400,6 +407,41 @@ export function neighbourhood(model: DomainModel, id: string, hops: number, dire
     frontier = next;
   }
   return distance;
+}
+
+/** Whether two document URIs name the same file, tolerating how two producers of a `file:` URI differ:
+ *  `%3A` for the colon of a drive, and the case of the drive letter (`c` from `Uri.toString()`, `C` from a
+ *  server that builds the URI from a path). */
+export function sameUri(a: string, b: string): boolean {
+  if (a === b) return true;
+  const norm = (u: string): string => {
+    let s: string;
+    try {
+      s = decodeURIComponent(u);
+    } catch {
+      s = u;
+    }
+    return s.replace(/^file:\/\/\/([A-Za-z]):/, (_m, d: string) => `file:///${d.toLowerCase()}:`);
+  };
+  return norm(a) === norm(b);
+}
+
+/** The id of the type whose declaration holds `position` in `uri`: the innermost, when declarations nest
+ *  (they do not today), else `undefined`. By the declaration's whole extent, so a cursor in a field is in
+ *  its type. */
+export function typeAt(model: DomainModel, uri: string, position: Position): string | undefined {
+  let best: { id: string; size: number } | undefined;
+  for (const type of model.types.values()) {
+    const extent = type.extent;
+    if (!extent || !sameUri(extent.uri, uri)) continue;
+    const { start, end } = extent.range;
+    const afterStart = position.line > start.line || (position.line === start.line && position.character >= start.character);
+    const beforeEnd = position.line < end.line || (position.line === end.line && position.character <= end.character);
+    if (!afterStart || !beforeEnd) continue;
+    const size = (end.line - start.line) * 100000 + (end.character - start.character);
+    if (!best || size < best.size) best = { id: type.id, size };
+  }
+  return best?.id;
 }
 
 // ---------------------------------------------------------------------------

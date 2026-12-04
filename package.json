@@ -1485,6 +1485,11 @@
           "group": "bynk@1"
         },
         {
+          "command": "bynk.showDomainModel",
+          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
+          "group": "bynk@2"
+        },
+        {
           "command": "bynk.copyPlaygroundLink",
           "when": "editorLangId == bynk",
           "group": "bynk@4"
