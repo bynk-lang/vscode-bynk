@@ -235,4 +235,150 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     assert.deepStrictEqual(seen.infos, [accepted], "announced once");
     assert.strictEqual(h.asked(), 4);
   });
+
+  // #228 slice 4: the rename offer on a fake host (the real server's data is in migrationRename.test.ts).
+  const RENAMED = SRC.replace("owner: Cell[Int]", "ownerName: Cell[String]");
+  const CART_DATA = {
+    agent: "shop.Cart",
+    lockedVersion: 1,
+    removed: [{ name: "owner", kind: "Cell", type: "String" }],
+    retyped: [],
+    rekinded: [],
+    renameHints: [{ from: "owner", to: "ownerName" }],
+    renameAmbiguous: false,
+  };
+
+  /** Diagnostics on the file as the client delivers them: the code and the compiler's `data`. */
+  function publish(file: vscode.Uri, data: unknown): vscode.DiagnosticCollection {
+    const c = vscode.languages.createDiagnosticCollection("bynk-test-rename");
+    const d = new vscode.Diagnostic(new vscode.Range(0, 0, 0, 1), "agent `Cart`'s stored state changed", vscode.DiagnosticSeverity.Error);
+    d.code = "bynk.agent.non_additive_state_change";
+    if (data !== undefined) (d as vscode.Diagnostic & { data?: unknown }).data = data;
+    c.set(file, [d]);
+    return c;
+  }
+
+  function stubPick(choose: (labels: string[]) => string | undefined): { picks: string[][] } {
+    const seen = { picks: [] as string[][] };
+    (vscode.window as unknown as Record<string, unknown>).showQuickPick = (items: { label: string }[]) => {
+      seen.picks.push(items.map((i) => i.label));
+      const label = choose(seen.picks[seen.picks.length - 1]);
+      return Promise.resolve(items.find((i) => i.label === label));
+    };
+    return seen;
+  }
+  const realPick = (vscode.window as unknown as Record<string, unknown>).showQuickPick;
+  const realApply = (vscode.workspace as unknown as Record<string, unknown>).applyEdit;
+  afterEach(() => {
+    (vscode.window as unknown as Record<string, unknown>).showQuickPick = realPick;
+    (vscode.workspace as unknown as Record<string, unknown>).applyEdit = realApply;
+  });
+
+  it("rename offer: a server that sends no data on the diagnostic shows no pick (the step only, as before)", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const c = publish(p.file, undefined);
+    try {
+      const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
+      noCodeActions();
+      const seen = stubMessages();
+      const pick = stubPick(() => "Rename with replaces");
+      assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.deepStrictEqual(pick.picks, []);
+      assert.deepStrictEqual(seen.infos, ["Bynk: The server offered no migration step for this class."]);
+      assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), RENAMED);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("rename offer: data that does not read, an ambiguous hint, and an older server each show no pick", async function () {
+    this.timeout(60_000);
+    const bad: [string, unknown, string][] = [
+      ["malformed data", { agent: "shop.Cart" }, "0.902.18"],
+      ["an ambiguous hint", { ...CART_DATA, renameHints: [], renameAmbiguous: true }, "0.902.18"],
+      ["data for another class", { ...CART_DATA, agent: "shop.Other" }, "0.902.18"],
+      ["a server too old to parse the clause", CART_DATA, "0.700.0"],
+    ];
+    for (const [what, data, version] of bad) {
+      const p = project(RENAMED, LOCK);
+      const c = publish(p.file, data);
+      try {
+        const h = host(p, version, () => ({ changes: [retyped] }));
+        noCodeActions();
+        stubMessages();
+        const pick = stubPick(() => "Rename with replaces");
+        await writeStep(h, p.root, "shop.Cart");
+        restore();
+        assert.deepStrictEqual(pick.picks, [], what);
+        assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), RENAMED, what);
+      } finally {
+        c.dispose();
+      }
+    }
+  });
+
+  it("rename offer: the one rename is offered first; the edit is one insertion in the agent's file and the lock is untouched", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const lockBefore = fs.readFileSync(p.lockPath);
+    const c = publish(p.file, CART_DATA);
+    try {
+      const seenData = vscode.languages.getDiagnostics(p.file).map((d) => (d as vscode.Diagnostic & { data?: unknown }).data);
+      assert.deepStrictEqual(seenData, [CART_DATA], "the extension host keeps the diagnostic's data");
+      const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
+      const edited: string[] = [];
+      const workspaceNs = vscode.workspace as unknown as Record<string, unknown>;
+      workspaceNs.applyEdit = async (e: vscode.WorkspaceEdit) => {
+        edited.push(...[...e.entries()].map(([u]) => u.fsPath));
+        return (realApply as (e: vscode.WorkspaceEdit) => Thenable<boolean>).call(vscode.workspace, e);
+      };
+      stubMessages();
+      const pick = stubPick((labels) => labels[0]);
+      assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.deepStrictEqual(pick.picks, [["Rename with replaces", "Write migration step instead"]]);
+      assert.deepStrictEqual(edited, [p.filePath]);
+      const doc = await vscode.workspace.openTextDocument(p.file);
+      assert.ok(doc.getText().includes("store ownerName: Cell[String] replaces owner\n"), doc.getText());
+      assert.ok(fs.readFileSync(p.lockPath).equals(lockBefore), "the lock is byte-identical");
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("rename offer: Escape writes nothing; a refused edit is retried once, then nothing is applied and the message says so", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const c = publish(p.file, CART_DATA);
+    try {
+      const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
+      stubMessages();
+      stubPick(() => undefined);
+      assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
+      assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), RENAMED, "Escape wrote nothing");
+
+      let applies = 0;
+      (vscode.workspace as unknown as Record<string, unknown>).applyEdit = () => {
+        applies++;
+        return Promise.resolve(false);
+      };
+      const seen = stubMessages();
+      const warnings: string[] = [];
+      (vscode.window as unknown as Record<string, unknown>).showWarningMessage = (m: string) => {
+        warnings.push(m);
+        return Promise.resolve(undefined);
+      };
+      stubPick((labels) => labels[0]);
+      assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.strictEqual(applies, 2, "one retry");
+      assert.deepStrictEqual(warnings, ["Bynk: The file changed; nothing was applied."]);
+      assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), RENAMED);
+      void seen;
+    } finally {
+      c.dispose();
+    }
+  });
 });

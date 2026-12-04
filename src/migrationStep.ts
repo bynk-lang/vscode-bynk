@@ -33,6 +33,8 @@ import {
   type NoStepReason,
   type StepState,
 } from "./migrationStepCore";
+import { editSetAvoidsLocks } from "./renameContractCore";
+import { readNonAdditiveData, renameInsertion, renameOffer, renamePickItems, RENAME_PICK, STEP_PICK, type RenameOffer } from "./migrationRenameCore";
 import type { ViewRefresh } from "./viewRefresh";
 import type { CdChange } from "./webview/contractDiffTypes";
 
@@ -325,6 +327,66 @@ async function showLockedShape(root: vscode.Uri, cls: string, changed: string): 
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
+/** The compiler's `data` on the class's `non_additive_state_change` diagnostic
+ *  (bynk-lang/bynk#4983), read strictly; `undefined` for a server that sends none. */
+function diagnosticData(uri: vscode.Uri, cls: string): ReturnType<typeof readNonAdditiveData> {
+  for (const d of vscode.languages.getDiagnostics(uri)) {
+    const code = typeof d.code === "object" ? String(d.code.value) : String(d.code ?? "");
+    if (code !== "bynk.agent.non_additive_state_change") continue;
+    const data = readNonAdditiveData((d as vscode.Diagnostic & { data?: unknown }).data);
+    if (data?.agent === cls) return data;
+  }
+  return undefined;
+}
+
+/** Whether the server advertises field `replaces` (`experimental.fieldReplaces`). */
+function fieldReplacesFlag(host: StepHost): boolean | undefined {
+  const experimental = host.hub.getClient()?.initializeResult?.capabilities?.experimental as { fieldReplaces?: unknown } | undefined;
+  return experimental?.fieldReplaces === true ? true : undefined;
+}
+
+type RenameResult = "applied" | "step" | "stopped";
+
+/** **Rename with replaces**, offered before the step when the compiler's data names one
+ *  rename (Q7(a)). A quick pick leads with the cheaper fix; Escape does nothing. The edit
+ *  is one insertion in the agent's file, made by the rename work's own scan; it names no
+ *  lock. Any refusal along the way is the step alone, as before. */
+async function offerRename(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, unit: string, name: string): Promise<RenameResult> {
+  const offer: RenameOffer = renameOffer(diagnosticData(located.uri, cls), cls, fieldReplacesFlag(host), host.hub.getClient()?.initializeResult?.serverInfo?.version);
+  if (!offer.ok) return "step";
+  const picked = await vscode.window.showQuickPick(renamePickItems(offer.from, offer.to), {
+    title: `\`${offer.to}\` looks like \`${offer.from}\` renamed`,
+    placeHolder: "Keep the stored data with a replaces clause, or write a migration step",
+  });
+  if (!picked) return "stopped";
+  if (picked.label === STEP_PICK) return "step";
+  if (picked.label !== RENAME_PICK) return "stopped";
+  let at = located;
+  for (let round = 0; round < 2; round++) {
+    const doc = await vscode.workspace.openTextDocument(at.uri);
+    const insertion = renameInsertion(doc.getText(), offer, name);
+    if (!insertion.ok) {
+      void vscode.window.showInformationMessage(`Bynk: could not write \`replaces ${offer.from}\`: ${insertion.reason} Write the step instead, or add the clause by hand.`);
+      return "stopped";
+    }
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(at.uri, doc.positionAt(insertion.offset), insertion.text, { label: `Keep stored data: replaces ${offer.from}`, needsConfirmation: false });
+    if (!editSetAvoidsLocks([...edit.entries()].map(([u]) => u.toString()))) {
+      void vscode.window.showErrorMessage("Bynk: the edit would change a lock file, so nothing was applied.");
+      return "stopped";
+    }
+    if (await vscode.workspace.applyEdit(edit)) {
+      void vscode.window.showInformationMessage(`Bynk: added \`replaces ${offer.from}\` to \`${offer.to}\`. The stored data is kept; no step is needed.`);
+      return "applied";
+    }
+    const again = round === 0 ? await locate(host, root, unit, name) : undefined;
+    if (!again) break;
+    at = again;
+  }
+  void vscode.window.showWarningMessage(`Bynk: ${noStepMessage({ why: "file-changed" })}`);
+  return "stopped";
+}
+
 /** **Write Migration Step…** for one class (4.2). Returns whether a step was written. */
 export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): Promise<boolean> {
   const dot = cls.lastIndexOf(".");
@@ -341,6 +403,8 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
     void vscode.window.showInformationMessage(`Bynk: ${acceptedMessage(cls, pending.state.from)}`);
     return false;
   }
+  const renamed = await offerRename(host, root, located, cls, unit, name);
+  if (renamed !== "step") return false;
   const expectedFrom = pending?.state.from;
   let result: Attempt = { kind: "retry" };
   for (let round = 0; round < 2 && result.kind === "retry"; round++) {
