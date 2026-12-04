@@ -617,6 +617,43 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.deepStrictEqual(dom.posted, [], "nothing selected, nothing asked");
   });
 
+  it("the buttons work on the type that had focus, though pressing one moves focus to it", async () => {
+    await start({ kind: "answer", answer: REAL });
+    await openOrders();
+    const order = REAL_MODEL.types.get("shop.orders.Order")!.loc!;
+    const box = q('[data-bynk-ref="t:shop.orders.State"]') as SVGElement;
+    // A real press moves focus to the button before it clicks.
+    const pressFromButton = (id: string): void => {
+      const b = dom.document.getElementById(id) as HTMLElement;
+      b.focus();
+      assert.strictEqual(dom.document.activeElement, b, "the button has focus, as in a browser");
+      click(b);
+    };
+    (q('[data-bynk-ref="t:shop.orders.Order"]') as SVGElement).focus();
+    dom.posted.length = 0;
+    pressFromButton("bynk-impact-selected");
+    assert.deepStrictEqual(dom.posted.slice(-1)[0], { type: "showImpact", uri: order.uri, position: order.range.start });
+    box.focus();
+    pressFromButton("bynk-focus-selected");
+    await until(() => q("#bynk-focus-label")?.textContent === "Neighbourhood of State:");
+    assert.strictEqual(q("#bynk-focus-label")?.textContent, "Neighbourhood of State:");
+  });
+
+  it("forgets the selected type when the diagram is replaced by the list", async () => {
+    await start({ kind: "answer", answer: REAL });
+    await openOrders();
+    (q('[data-bynk-ref="t:shop.orders.Order"]') as SVGElement).focus();
+    press("bynk-filter-boundary");
+    await until(() => !has("t:shop.orders.Unused"));
+    press("bynk-list-toggle");
+    await until(() => q(".bynk-list"));
+    press("bynk-list-toggle");
+    await until(() => q("svg.bynk-struct[role=group]"));
+    dom.posted.length = 0;
+    press("bynk-impact-selected");
+    assert.deepStrictEqual(dom.posted, [], "the list view forgot it");
+  });
+
   it("a box is named in a sentence", async () => {
     await start({ kind: "answer", answer: REAL });
     await openOrders();

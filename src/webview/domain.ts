@@ -195,6 +195,7 @@ function legend(): HTMLElement {
  *  too (the next drawing puts it back). */
 function showMessage(root: HTMLElement, text: string, className?: string): void {
   drawing = undefined;
+  selectedType = undefined;
   viewport.minimapElement.remove();
   root.replaceChildren(paragraph(text, className));
 }
@@ -278,14 +279,18 @@ function typeOfRef(ref: string | null): string | undefined {
   return undefined;
 }
 
+/** The type whose box (or compartment line) last had focus. A button in the bar takes focus from the box
+ *  when it is pressed, so the box cannot be asked for at that moment: it is remembered as it is focused. */
+let selectedType: string | undefined;
+
 function focusSelected(): void {
-  const id = typeOfRef(focusedRef(viewport.element));
+  const id = selectedType;
   if (id && model?.types.has(id)) change({ focus: { id, hops: view.focus?.hops ?? MIN_HOPS, direction: view.focus?.direction ?? "both" } });
 }
 
 /** Show Impact for the type the selected element belongs to. */
 function impactSelected(): void {
-  const id = typeOfRef(focusedRef(viewport.element));
+  const id = selectedType;
   const loc = id ? model?.types.get(id)?.loc : undefined;
   if (loc) showImpact(loc);
 }
@@ -467,6 +472,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   if (filtered.types.size === 0) {
     // Nothing matches: keep the filters so they can be changed, in place of the diagram.
     drawing = undefined;
+    selectedType = undefined;
     viewport.minimapElement.remove();
     empty.textContent = "No types match the filters.";
     root.replaceChildren(above, filtersBar, empty);
@@ -476,6 +482,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   if (listMode) {
     // The same types as nested text: no layout, so it costs nothing however large the project.
     drawing = undefined;
+    selectedType = undefined;
     viewport.minimapElement.remove();
     root.replaceChildren(above, filtersBar, listView(filtered));
     return;
@@ -511,6 +518,10 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
       },
       hover: (loc) => post({ type: "highlight", uri: loc?.uri ?? "", range: loc?.range ?? null }),
     });
+    // Remember which type has focus (a unit, or nothing, clears it): see `selectedType`.
+    viewport.element.addEventListener("focusin", (e) => {
+      selectedType = typeOfRef((e.target as Element | null)?.getAttribute?.("data-bynk-ref") ?? null);
+    });
     // F: the neighbourhood of the selected type; I: its impact; Escape: leave the neighbourhood.
     viewport.element.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -529,6 +540,8 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   viewport.show(drawing);
   initTabOrder(viewport.element);
   restoreFocus(viewport.element, keep);
+  // A redraw that no longer has the remembered type's box forgets it.
+  if (selectedType && !locs.has(`t:${selectedType}`)) selectedType = undefined;
 }
 
 live = startLiveView<DomainPayload>(vscodeApi, "__BYNK_DOMAIN_MODEL__", render);
