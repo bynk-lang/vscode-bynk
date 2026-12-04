@@ -142,11 +142,15 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
   it("allows one Worker by default: a second watch is refused and says why", async () => {
     await vscode.commands.executeCommand("bynk.production.watch", WATCH);
     await waitFor(summary, (s) => s.sessions.length === 1, "the first watch", 30_000);
+    // The stand-in logs its own start a moment after the spawn: wait for it, so the count below
+    // is of a settled run and not a race.
+    await waitFor(pids, (l) => l.length === 1, "the first `bynk tail` to log its start", 30_000);
     const said: string[] = [];
     window.showInformationMessage = (m: string) => (said.push(m), Promise.resolve(undefined));
     await vscode.commands.executeCommand("bynk.production.watch", { environment: "staging", context: "shop.pay" });
     assert.ok(said.some((m) => /maxWorkers/.test(m)), `said: ${said.join(" | ")}`);
     assert.strictEqual((await summary()).sessions.length, 1);
+    await new Promise((r) => setTimeout(r, 1000)); // time enough for a second process to have logged
     assert.strictEqual(pids().length, 1, "no second process");
   });
 
