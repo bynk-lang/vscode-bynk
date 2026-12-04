@@ -12,6 +12,7 @@ import { findProjectRoot, projectContexts, spawnBynk } from "./cli";
 import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
+import { registerProductionProblems, type ProductionErrorsUi } from "./tailProblems";
 import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, TailHubCore, type WatchRequest } from "./tailHubCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 import { workerScopes } from "./workerGroups";
@@ -31,12 +32,18 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
   void vscode.commands.executeCommand("setContext", "bynk.production.watching", false);
   const roots = new Set<string>();
 
+  let problems: ProductionErrorsUi | undefined;
   const hub: TailHubCore = new TailHubCore({
     settings,
     spawn: (args, root) => spawnBynk(args, root),
     notify: (n) => announce(n),
-    onChange: () => refreshStatus(),
+    onChange: () => {
+      refreshStatus();
+      problems?.refresh();
+    },
   });
+  // The Problems entries, the lens and the tree (slice 2): all empty and hidden unless a watch holds data.
+  problems = registerProductionProblems(context, hub);
 
   /** The status bar item exists exactly while a session does (4.3): its presence answers "is this
    *  streaming?". */
