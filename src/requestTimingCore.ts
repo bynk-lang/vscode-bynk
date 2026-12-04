@@ -41,13 +41,21 @@ export const STARTS_NOTE =
 export const PARTLY_NOTE =
   "Some steps report a start time and some do not: those that do are drawn where they started, the rest after the step before them, so overlap and gaps are shown only where reported.";
 
-/** Whether the steps of a timeline reported when they started. */
-export type StartTimes = "none" | "partly" | "all";
+/** The note when no timeline has a step: nothing to place, and nothing to say about the runtime. */
+export const EMPTY_NOTE = "No steps were recorded for this request, so there is nothing to place on the timeline.";
 
-/** The note a diagram of `timelines` carries (a comparison has two): the strictest of them. */
+/** Whether the steps of a timeline reported when they started; `empty` for a request with no steps,
+ *  which says nothing either way. */
+export type StartTimes = "none" | "partly" | "all" | "empty";
+
+/** The note a diagram of `timelines` carries (a comparison has two). A timeline with no steps is left
+ *  out of the vote: it has no step to say anything about, so it neither claims an older runtime nor
+ *  turns a fully timed comparison into a partly timed one. */
 export function timingNote(timelines: readonly Pick<Timeline, "starts">[]): string {
-  if (timelines.every((t) => t.starts === "all")) return STARTS_NOTE;
-  if (timelines.every((t) => t.starts === "none")) return TIMING_NOTE;
+  const voting = timelines.filter((t) => t.starts !== "empty");
+  if (voting.length === 0) return EMPTY_NOTE;
+  if (voting.every((t) => t.starts === "all")) return STARTS_NOTE;
+  if (voting.every((t) => t.starts === "none")) return TIMING_NOTE;
   return PARTLY_NOTE;
 }
 
@@ -101,7 +109,7 @@ export interface Timeline {
   /** #224: where the request came from when it is not the local dev server (`production sample, staging`);
    *  said in the title of an export. */
   origin?: string;
-  /** Whether the steps reported when they started (`start_ms`): none, some, or all of them. */
+  /** Whether the steps reported when they started (`start_ms`): none, some, or all of them (`empty`: no steps). */
   starts: StartTimes;
   /** The request this draws. */
   requestId: string;
@@ -158,8 +166,8 @@ export function participantOf(target: string): string {
   return dot > 0 ? target.slice(0, dot) : target;
 }
 
-/** Where each step of one request starts and ends: end to end in order, from
- *  `origin`. The one place the "no start offset" assumption lives. */
+/** Where each step of one request starts and ends, from `origin`: at its reported `startMs` when it
+ *  has one, otherwise right after the step before it. The one place a step's position is decided. */
 export function layoutSteps(steps: readonly Pick<StepView, "ms" | "startMs">[], origin: number): Array<{ start: number; end: number }> {
   let at = origin;
   return steps.map((s) => {
@@ -295,7 +303,7 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
   const trace = source.trace;
   return {
     ...(trace.source?.kind === "production" ? { origin: `production sample, ${trace.source.environment}` } : {}),
-    starts: reported.length === 0 ? "none" : unreported.length === 0 ? "all" : "partly",
+    starts: reported.length + unreported.length === 0 ? "empty" : reported.length === 0 ? "none" : unreported.length === 0 ? "all" : "partly",
     requestId: trace.id,
     route: trace.route,
     context: trace.context,

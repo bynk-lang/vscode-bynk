@@ -45,6 +45,23 @@ export interface PlacedRow {
   depth: number;
   y: number;
   labelX: number;
+  /** Sub-lanes the row needs: bars that overlap in time (concurrent steps to one target) take their
+   *  own, so none is painted over another. At least 1; the row is `lanes * ROW_H` tall. */
+  lanes: number;
+}
+
+/** Each bar's sub-lane within its row, by greedy interval packing: bars in start order, each taking
+ *  the first lane whose last bar has ended by its start. Bars that only touch share a lane. */
+export function assignLanes(bars: readonly Pick<TimingBar, "id" | "start" | "end">[]): { lanes: Map<string, number>; count: number } {
+  const lanes = new Map<string, number>();
+  const ends: number[] = [];
+  for (const b of [...bars].sort((a, c) => a.start - c.start || a.end - c.end)) {
+    let lane = ends.findIndex((end) => end <= b.start);
+    if (lane < 0) lane = ends.length;
+    ends[lane] = b.end;
+    lanes.set(b.id, lane);
+  }
+  return { lanes, count: Math.max(1, ends.length) };
 }
 
 export interface PlacedHeading {
@@ -115,16 +132,19 @@ export function layoutTiming(input: TimingInput, measure: TextMeasurer): TimingS
   for (const { timeline, heading } of timelines) {
     headings.push({ text: heading, y: y + HEADING_H - 8, failed: timeline.status >= 500 });
     y += HEADING_H;
-    const rowY = new Map<string, number>();
-    for (const r of timeline.rows) {
-      rowY.set(r.id, y);
-      rows.push({ id: r.id, label: r.label, detail: r.detail, kind: r.kind, depth: r.depth, y, labelX: PAD + r.depth * INDENT });
-      y += ROW_H;
-    }
     const byRow = new Map<string, TimingBar[]>();
     for (const b of timeline.bars) byRow.set(b.row, [...(byRow.get(b.row) ?? []), b]);
+    const rowY = new Map<string, number>();
+    const laneOf = new Map<string, number>();
+    for (const r of timeline.rows) {
+      const packed = assignLanes(byRow.get(r.id) ?? []);
+      for (const [id, lane] of packed.lanes) laneOf.set(id, lane);
+      rowY.set(r.id, y);
+      rows.push({ id: r.id, label: r.label, detail: r.detail, kind: r.kind, depth: r.depth, y, labelX: PAD + r.depth * INDENT, lanes: packed.count });
+      y += ROW_H * packed.count;
+    }
     for (const b of timeline.bars) {
-      const top = (rowY.get(b.row) ?? 0) + (ROW_H - BAR_H) / 2;
+      const top = (rowY.get(b.row) ?? 0) + (laneOf.get(b.id) ?? 0) * ROW_H + (ROW_H - BAR_H) / 2;
       const x = x0 + b.start * scale;
       const w = Math.max(MIN_BAR, (b.end - b.start) * scale);
       const text = formatMs(b.ms);
@@ -137,7 +157,8 @@ export function layoutTiming(input: TimingInput, measure: TextMeasurer): TimingS
       } else {
         // After the bar, when no later bar on the same row starts before the text ends.
         const room = x + w + 4 + textW;
-        const clash = (byRow.get(b.row) ?? []).some((o) => o !== b && o.start >= b.start && x0 + o.start * scale < room + 4);
+        // Only a bar in the same lane can collide with it.
+        const clash = (byRow.get(b.row) ?? []).some((o) => o !== b && laneOf.get(o.id) === laneOf.get(b.id) && o.start >= b.start && x0 + o.start * scale < room + 4);
         if (!clash && room <= width - 4) {
           placement = "after";
           labelX = x + w + 4;

@@ -20,6 +20,7 @@ import {
   tickLabel,
   TIMING_NOTE,
   STARTS_NOTE,
+  EMPTY_NOTE,
   PARTLY_NOTE,
   timingNote,
   showTimingArgs,
@@ -444,5 +445,20 @@ describe("start_ms: a reported start is drawn where it began (slice 5)", () => {
     const t = buildTimeline({ trace: caller, nested: { "dev:c1": callee } });
     assert.strictEqual(t.starts, "partly");
     assert.strictEqual(t.bars.find((b) => b.label === "Db.q")!.start, 3, "the callee's step begins where the call did");
+  });
+});
+
+describe("start_ms review fixes (slice 5)", () => {
+  const root = (steps: Array<Partial<StepView> & { target: string; ms: number }>): TraceView => view({ id: "dev:r1", durationMs: 10, steps: steps.map((s) => step(s)) });
+
+  it("leaves a request with no steps out of the note's vote", () => {
+    const empty = buildTimeline({ trace: root([]), nested: {} });
+    const all = buildTimeline({ trace: root([{ target: "A.x", ms: 1, startMs: 0 }]), nested: {} });
+    const none = buildTimeline({ trace: root([{ target: "A.x", ms: 1 }]), nested: {} });
+    assert.strictEqual(empty.starts, "empty");
+    assert.strictEqual(timingNote([empty]), EMPTY_NOTE, "no claim about the runtime's age");
+    assert.ok(!EMPTY_NOTE.includes("older"));
+    assert.strictEqual(timingNote([empty, all]), STARTS_NOTE, "every step that exists was timed");
+    assert.strictEqual(timingNote([empty, none]), TIMING_NOTE);
   });
 });
