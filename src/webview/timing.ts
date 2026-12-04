@@ -135,7 +135,7 @@ function renderLegend(r: TimingRender, cpu?: CpuNote, payload?: TimingPayload): 
   legend.replaceChildren();
   const t = r.timeline;
   const note = para(timingNote(r.comparison ? [r.comparison.a, r.comparison.b] : [r.timeline]), "bynk-timing-note");
-  note.title = "A step's duration is always reported; its start time only by a newer runtime (bynk-lang/bynk#3787).";
+  note.title = "A step's duration is always reported; its start time only by a runtime from bynk v0.799.0 (bynk-lang/bynk#3787).";
   legend.append(note);
   const key = document.createElement("p");
   key.className = "bynk-timing-key";

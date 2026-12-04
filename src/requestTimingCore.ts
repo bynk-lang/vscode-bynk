@@ -7,7 +7,7 @@
 // What the data supports. A `request` event (bynk v0.639.1, `bynk/src/trace.rs`
 // `TraceStep`, ADR 0860) gives each step a duration, `ms`, and the order the
 // steps ran in. A newer runtime also gives `start_ms`, the offset from the
-// request's start (optional, bynk-lang/bynk#3787). Where a step reports it, the
+// request's start (optional; bynk v0.799.0, bynk-lang/bynk#3787). Where a step reports it, the
 // step is drawn there, so overlap and gaps show. Where it does not, nothing here
 // pretends otherwise: the step is laid after the one before it, and a call
 // step's callee (joined by `request`/`parent`, v0.632.2) starts where that call
@@ -31,7 +31,7 @@ import {
 /** The truthful-timing caveat, shown in the legend and written into exports, when no step reports a
  *  start time. */
 export const TIMING_NOTE =
-  "Durations only; start times not reported. Steps are drawn end to end in the order they ran, so overlap and gaps between them are not shown. Per-step start times are proposed in bynk-lang/bynk#3787.";
+  "Durations only; start times not reported. Steps are drawn end to end in the order they ran, so overlap and gaps between them are not shown. A runtime from bynk v0.799.0 (bynk-lang/bynk#3787) reports them; this trace is from an older one.";
 
 /** The caveat when every step reports a start time. */
 export const STARTS_NOTE =
