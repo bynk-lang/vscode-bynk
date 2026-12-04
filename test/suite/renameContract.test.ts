@@ -690,8 +690,8 @@ describe("contract-aware rename (#227)", () => {
 
   // A server newer than the pin, as far as the middleware can tell: its
   // capabilities and what `bynk/lockedSymbol` answers (recorded answers of
-  // bynk-lang/bynk main at 449db57e, `locked_symbol_request.rs`). The real server
-  // at v0.884.8 advertises neither, so the host tests above cover the fallback.
+  // bynk-lang/bynk main at 449db57e, `locked_symbol_request.rs`). A real server
+  // at v0.884.8 advertised neither, so the host tests above cover the fallback.
   describe("a server that advertises lockedSymbol and fieldReplaces (faked client)", () => {
     const answerFor = (raw: unknown) => async (method: string) => {
       assert.strictEqual(method, "bynk/lockedSymbol");
