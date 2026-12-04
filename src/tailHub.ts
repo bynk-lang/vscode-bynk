@@ -9,6 +9,8 @@
 import * as vscode from "vscode";
 
 import { findProjectRoot, projectContexts, spawnBynk } from "./cli";
+import { clearProductionTraces, recordProductionTrace, setProductionInfoProvider } from "./requestTraces";
+import { readTraceSample, type Sampling, tracesPrecheck } from "./tailSamplingCore";
 import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
@@ -33,6 +35,8 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
   const roots = new Set<string>();
 
   let problems: ProductionErrorsUi | undefined;
+  /** What `bynk.toml` said about each watched environment's `trace_sample` when its watch started. */
+  const sampling = new Map<string, Sampling>();
   const hub: TailHubCore = new TailHubCore({
     settings,
     spawn: (args, root) => spawnBynk(args, root),
@@ -41,6 +45,31 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
       refreshStatus();
       problems?.refresh();
     },
+    // #224: a sampled request goes to the production trace store, tagged with its environment and Worker
+    // (the source is set here, never read from the event). In memory only.
+    onEvents: (environment, worker, batch) => {
+      const root = worker !== undefined ? hub.rootOf(environment, worker) : undefined;
+      if (root === undefined) return;
+      const safeWorker = (worker ?? "").replace(/[:\s]/g, "_").slice(0, 128);
+      for (const { event, at } of batch) {
+        if (event.event === "request") {
+          recordProductionTrace({ ...event.trace, receivedAt: at, source: { kind: "production", environment, worker: safeWorker } }, vscode.Uri.file(root));
+        }
+      }
+    },
+    // Stop clears the production traces of that environment, with everything else it held (3.5).
+    onCleared: (environment) => {
+      clearProductionTraces(environment);
+      if (environment === undefined) sampling.clear();
+      else sampling.delete(environment);
+    },
+  });
+  // What the sequence and timing pages say about the watch: sampling configured, apart from requests seen (5.5).
+  setProductionInfoProvider(() => {
+    const environments = hub.environments();
+    return environments.length === 0
+      ? undefined
+      : { environments: environments.map((name) => ({ name, sampling: sampling.get(name) ?? { kind: "absent" as const }, seen: hub.requestsSeen(name) })) };
   });
   // The Problems entries, the lens and the tree (slice 2): all empty and hidden unless a watch holds data.
   problems = registerProductionProblems(context, hub);
@@ -117,7 +146,35 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
     return names.length > 0 ? names : ctx ? [ctx] : [];
   }
 
-  async function watch(preset?: Preset): Promise<{ started: boolean }> {
+  /** The manifest's text, read-only; `undefined` when there is none. */
+  async function readManifest(root: vscode.Uri): Promise<string | undefined> {
+    try {
+      return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.toml")));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Open `bynk.toml` at the environment's `[deploy.environments.<env>]` table (a lexical scan, in the
+   *  workspace's own manifest: never a path outside it). The extension does not edit it. */
+  async function openSampling(environment: unknown): Promise<void> {
+    const root = await findProjectRoot();
+    if (!root || typeof environment !== "string") return;
+    const text = await readManifest(root);
+    const read = readTraceSample(text ?? "", environment);
+    const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(root, "bynk.toml"), { preview: false });
+    if (read.headerLine !== undefined) {
+      const at = new vscode.Position(read.headerLine, 0);
+      editor.selection = new vscode.Selection(at, at);
+      editor.revealRange(new vscode.Range(at, at), vscode.TextEditorRevealType.InCenter);
+    } else {
+      void vscode.window.showInformationMessage(
+        `Bynk: bynk.toml has no [deploy.environments.${environment}] table. Add \`trace_sample = 0.01\` under it (it takes effect at the next \`bynk deploy --env ${environment}\`).`,
+      );
+    }
+  }
+
+  async function watch(preset?: Preset, opts: { traces?: boolean } = {}): Promise<{ started: boolean }> {
     const root = await findProjectRoot();
     if (!root) {
       void vscode.window.showErrorMessage("Bynk: no bynk.toml found in the workspace.");
@@ -158,8 +215,30 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
     }
 
     const current = settings();
+    // What the manifest configures for sampling (known for the pages' note whichever command started it).
+    const manifest = await readManifest(root);
+    const read = readTraceSample(manifest ?? "", environment);
+    let samplingLine: string | undefined;
+    if (opts.traces) {
+      const check = tracesPrecheck({ environment, sampling: read.sampling, status: current.status });
+      if (check.kind === "status") {
+        void vscode.window.showInformationMessage(`Bynk: ${check.message}`);
+        return { started: false };
+      }
+      if (check.kind === "no-sampling") {
+        // Exceptions still arrive, so the watch can go on; the user chooses.
+        const choice = await vscode.window.showInformationMessage(`Bynk: ${check.message}`, "Watch anyway", "Open bynk.toml");
+        if (choice === "Open bynk.toml") {
+          await openSampling(environment);
+          return { started: false };
+        }
+        if (choice !== "Watch anyway") return { started: false };
+      } else {
+        samplingLine = check.line;
+      }
+    }
     if (current.confirmStart) {
-      const text = consentText({ environment, workers: await recordedWorkers(root, environment, ctx), idleMinutes: current.idleMinutes });
+      const text = consentText({ environment, workers: await recordedWorkers(root, environment, ctx), idleMinutes: current.idleMinutes, ...(samplingLine ? { samplingLine } : {}) });
       const choice = await vscode.window.showWarningMessage(text.message, { modal: true, detail: text.detail }, "Watch");
       if (choice !== "Watch") return { started: false };
     }
@@ -171,6 +250,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
       return { started: false };
     }
     roots.add(root.fsPath);
+    sampling.set(environment, read.sampling);
     return { started: true };
   }
 
@@ -205,6 +285,8 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
 
   context.subscriptions.push(
     registerLocalCommand("bynk.production.watch", (preset?: Preset) => watch(preset)),
+    registerLocalCommand("bynk.production.watchTraces", (preset?: Preset) => watch(preset, { traces: true })),
+    registerLocalCommand("bynk.production.openSampling", (environment?: unknown) => openSampling(environment)),
     registerLocalCommand("bynk.production.stop", () => hub.stop()),
     registerLocalCommand("bynk.production.menu", () => menu()),
     // Test seams (not contributed): what the hub holds, and where the extension's log folder is.

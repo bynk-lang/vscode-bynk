@@ -78,6 +78,9 @@ export interface TimingBar {
 }
 
 export interface Timeline {
+  /** #224: where the request came from when it is not the local dev server (`production sample, staging`);
+   *  said in the title of an export. */
+  origin?: string;
   /** The request this draws. */
   requestId: string;
   route: string;
@@ -264,6 +267,7 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
   const end = bars.reduce((m, b) => Math.max(m, b.end), 0);
   const trace = source.trace;
   return {
+    ...(trace.source?.kind === "production" ? { origin: `production sample, ${trace.source.environment}` } : {}),
     requestId: trace.id,
     route: trace.route,
     context: trace.context,
@@ -427,11 +431,15 @@ function ganttSections(t: Timeline, title: string, deltas: Record<string, number
  *  failing step is `crit` (red), a pending one `active`, the rest `done`; a
  *  critical-path step is marked ★ (the `crit` tag is taken). */
 export function toMermaidGantt(timeline: Timeline, comparison?: Comparison): string {
+  // #224: an export of a production request says so in its title and a comment, so a copied chart is not
+  // mistaken for a local measurement. A comparison names every origin it draws.
+  const origins = [...new Set([timeline.origin, comparison?.a.origin, comparison?.b.origin].filter((o): o is string => !!o))];
   const lines = [
     "gantt",
-    `  title ${ganttText(comparison ? `${timeline.route}: two requests` : `${timeline.route} → ${timeline.status}, ${formatMs(timeline.durationMs)}`)}`,
+    `  title ${ganttText(`${comparison ? `${timeline.route}: two requests` : `${timeline.route} → ${timeline.status}, ${formatMs(timeline.durationMs)}`}${origins.length > 0 ? ` (${origins.join("; ")})` : ""}`)}`,
     "  dateFormat x",
     `  axisFormat ${ganttAxisFormat(comparison ? comparison.end : timeline.end)}`,
+    ...origins.map((o) => `  %% ${o}: measured on Cloudflare, not on your machine.`),
     `  %% ${TIMING_NOTE}`,
     "  %% Times are rounded to whole milliseconds. ★ marks the longest chain; a red bar failed, an active one was still pending.",
   ];

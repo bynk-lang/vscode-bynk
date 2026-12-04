@@ -337,3 +337,33 @@ describe("Copy as Mermaid: a gantt chart", () => {
     assert.ok(CRITICAL_NOTE.includes("every step runs in turn"), "and why it is not called the critical path");
   });
 });
+
+describe("an export of a production request (#224)", () => {
+  const prodSource = { kind: "production" as const, environment: "staging", worker: "staging-shop" };
+
+  it("says so in its title and a comment, so a copied chart is not taken for a local measurement", () => {
+    const t = buildTimeline({ trace: view({ id: "prod:staging:staging-shop:r1", source: prodSource }), nested: {} });
+    assert.strictEqual(t.origin, "production sample, staging");
+    const text = toMermaidGantt(t);
+    assert.match(text, /title GET \/a → 200, 10 ms \(production sample, staging\)/);
+    assert.match(text, /%% production sample, staging: measured on Cloudflare, not on your machine\./);
+  });
+
+  it("says nothing for a local request", () => {
+    const t = buildTimeline({ trace: view({ id: "dev:r1" }), nested: {} });
+    assert.strictEqual(t.origin, undefined);
+    assert.ok(!/production sample/.test(toMermaidGantt(t)));
+  });
+
+  it("names every origin a comparison draws", () => {
+    const a = { trace: view({ id: "dev:a" }), nested: {} };
+    const b = { trace: view({ id: "prod:staging:staging-shop:b", source: prodSource }), nested: {} };
+    const text = toMermaidGantt(buildComparison(a, b).a, buildComparison(a, b));
+    assert.match(text, /two requests \(production sample, staging\)/);
+    assert.match(text, /%% production sample, staging: measured on Cloudflare/);
+  });
+
+  it("matches a production pattern route with the local concrete path of the same route (slice 3's rule, across sources)", () => {
+    assert.ok(sameRouteShape(view({ id: "dev:a", route: "GET /orders/42" }), view({ id: "prod:s:w:b", route: "GET /orders/:id", source: prodSource })));
+  });
+});

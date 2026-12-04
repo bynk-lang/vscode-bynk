@@ -95,6 +95,11 @@ describe("consentText (P1, P8, P9, P10)", () => {
     assert.match(detail, /rebuilds the project/);
     assert.match(detail, /best effort/);
   });
+  it("adds the configured sampling for a traces watch", () => {
+    const line = "Sampling is configured at 1% of requests for staging (from bynk.toml).";
+    assert.ok(consentText({ environment: "staging", workers: [], idleMinutes: 60, samplingLine: line }).detail.includes(line));
+    assert.ok(!consentText({ environment: "staging", workers: [], idleMinutes: 60 }).detail.includes("Sampling is configured"));
+  });
   it("says so when there is no idle stop", () => {
     assert.match(consentText({ environment: "e", workers: [], idleMinutes: 0 }).detail, /no idle stop/);
   });
@@ -205,6 +210,30 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.strictEqual(hub.rootOf("staging", "anything"), project, "one session in the environment: its root");
     assert.strictEqual(hub.rootOf("production", "staging-shop-orders"), undefined, "an environment that is not watched has no root");
     assert.strictEqual(hub.startedAt(), clock - 5000);
+  });
+
+  it("hands the consumers the Worker with each batch, counts sampled requests per environment, and tells them what Stop cleared", async () => {
+    settings = { ...settings, maxWorkers: 2 };
+    const seen: Array<[string, string | undefined, string[]]> = [];
+    const cleared: Array<string | undefined> = [];
+    const hub = make("events", {
+      onEvents: (env, worker, batch) => void seen.push([env, worker, batch.map((b) => b.event.event)]),
+      onCleared: (env) => void cleared.push(env),
+    });
+    assert.ok(watch(hub, "staging").ok && watch(hub, "production", "shop.pay").ok);
+    await until(() => hub.requestsSeen("staging") + hub.requestsSeen("production"), (n) => n >= 4, "the sampled requests of both environments");
+    assert.strictEqual(hub.requestsSeen("staging"), 2);
+    assert.strictEqual(hub.summary().requests, 4);
+    assert.deepStrictEqual(hub.environments().sort(), ["production", "staging"]);
+    assert.ok(seen.some(([env, worker]) => env === "staging" && worker === "staging-shop-orders"), JSON.stringify(seen));
+    assert.ok(seen.some(([, , kinds]) => kinds.includes("request")));
+    await hub.stop("staging");
+    assert.deepStrictEqual(cleared, ["staging"]);
+    assert.strictEqual(hub.requestsSeen("staging"), 0);
+    assert.strictEqual(hub.summary().requests, 2, "only staging's count went");
+    await hub.stop();
+    assert.deepStrictEqual(cleared, ["staging", undefined]);
+    assert.strictEqual(hub.summary().requests, 0);
   });
 
   it("keys the root by environment and Worker: two projects watching one environment never cross-resolve", async () => {

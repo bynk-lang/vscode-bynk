@@ -165,7 +165,7 @@ describe("parseFrameLocation and toTraceView", () => {
     const v = toTraceView(t, (f) => (f.startsWith("..") ? undefined : `file:///p/${f}`), (id) => (id === "c1" ? callee : undefined));
     assert.deepStrictEqual(v.steps[0].at, { uri: "file:///p/src/a.bynk", range: { start: { line: 2, character: 4 }, end: { line: 2, character: 4 } } });
     assert.strictEqual(v.steps[1].at, null, "a path that leaves the project is not located");
-    assert.deepStrictEqual(v.callees[0], { id: "c1", context: "payment", route: "POST /authorise", status: 200, durationMs: 2 });
+    assert.deepStrictEqual(v.callees[0], { id: "dev:c1", context: "payment", route: "POST /authorise", status: 200, durationMs: 2 });
     assert.ok(v.fault?.frames[0].at);
     assert.strictEqual(v.fault?.frames[1].at, null);
   });

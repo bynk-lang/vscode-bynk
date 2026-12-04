@@ -12,7 +12,7 @@ import type { SequenceDiagram } from "../../src/diagram/sequence/ir";
 import { layoutSequence, type PlacedFragment, type PlacedMessage } from "../../src/diagram/sequence/layout";
 import { DEFAULT_FOLD_DEPTH, elementAt, foldedSet, fragmentDepths, hiddenBy, rangesOf } from "../../src/diagram/sequence/render";
 import { clampZoom, fitZoom, minimapRect, scrollForMinimapPoint, wantsMinimap, ZOOM_MAX, ZOOM_MIN } from "../../src/diagram/viewport";
-import { fileStem, isCopyText, isHighlight, isPageError, isSaveFile, isShowTiming } from "../../src/sequenceMessages";
+import { fileStem, isCopyText, isHighlight, isOpenSampling, isPageError, isSaveFile, isShowTiming } from "../../src/sequenceMessages";
 import type { SequenceModel } from "../../src/webview/types";
 
 const R = (line: number, character = 0, endLine = line, endChar = character + 4) => ({
@@ -224,8 +224,20 @@ describe("showTiming message (#218)", () => {
     assert.ok(!isShowTiming({ type: "showTiming", id: 1 }));
     assert.ok(!isShowTiming({ type: "showTiming", id: "r1", compareId: 2 }));
     assert.ok(!isShowTiming({ type: "showTiming", id: "r1", compareId: "" }));
-    assert.ok(!isShowTiming({ type: "showTiming", id: "x".repeat(300) }));
+    assert.ok(isShowTiming({ type: "showTiming", id: "x".repeat(300) }), "a source-qualified key can be long");
+    assert.ok(!isShowTiming({ type: "showTiming", id: "x".repeat(600) }));
     assert.ok(!isShowTiming({ type: "reveal", id: "r1" }));
     assert.ok(!isShowTiming(null));
+  });
+});
+
+describe("openSampling message (#224)", () => {
+  it("accepts an environment name as bynk deploy takes one, and nothing else", () => {
+    for (const environment of ["staging", "production", "prod-eu.1", "A_b"]) assert.ok(isOpenSampling({ type: "openSampling", environment }), environment);
+    for (const environment of ["", "--help", "a b", "a/b", "../x", "x".repeat(200), 5, null, undefined, {}, ["staging"]]) {
+      assert.ok(!isOpenSampling({ type: "openSampling", environment }), JSON.stringify(environment));
+    }
+    assert.ok(!isOpenSampling({ type: "other", environment: "staging" }));
+    assert.ok(!isOpenSampling(null));
   });
 });

@@ -20,10 +20,10 @@ import type { LanguageClient } from "vscode-languageclient/node";
 
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { diagramMessages } from "./diagramHost";
-import { isOpenSequence, isShowTiming } from "./sequenceMessages";
+import { isOpenSequence, isOpenSampling, isShowTiming } from "./sequenceMessages";
 import { modelCoverage } from "./modelCoverage";
 import type { ViewRefresh } from "./viewRefresh";
-import { allTraceViews, bumpTraceIntent, latestTraceTarget, onDidChangeRequestTraces, traceIntent, tracesFor } from "./requestTraces";
+import { allTraceViews, bumpTraceIntent, latestTraceTarget, onDidChangeRequestTraces, productionNoteText, traceIntent, tracesFor } from "./requestTraces";
 import { allowedPageUri, revealLocation } from "./webviewHost";
 import type { SequenceModel, SequencePayload } from "./webview/types";
 
@@ -55,6 +55,11 @@ export function registerSequenceDiagram(
       // #218: the trace picker's Show Request Timing.
       if (isShowTiming(message)) {
         void vscode.commands.executeCommand("bynk.showRequestTiming", message.id, message.compareId);
+        return;
+      }
+      // #224: the production note's link to the sampling setting.
+      if (isOpenSampling(message)) {
+        void vscode.commands.executeCommand("bynk.production.openSampling", message.environment);
         return;
       }
       if (isOpenSequence(message) && allowedPageUri(message.uri)) {
@@ -154,7 +159,10 @@ async function requestSequence(
 /** #143: the payload with the traces that belong on its handler. */
 function withTraces(payload: SequencePayload): SequencePayload {
   const traces = tracesFor(payload.model, payload.uri);
-  const { traces: _old, traceIntent: _intent, ...rest } = payload;
+  const { traces: _old, traceIntent: _intent, productionNote: _note, ...rest } = payload;
   const intent = traceIntent();
-  return traces.length > 0 ? { ...rest, traces, ...(intent > 0 ? { traceIntent: intent } : {}) } : rest;
+  const note = productionNoteText();
+  return traces.length > 0
+    ? { ...rest, traces, ...(intent > 0 ? { traceIntent: intent } : {}), ...(note ? { productionNote: note } : {}) }
+    : rest;
 }

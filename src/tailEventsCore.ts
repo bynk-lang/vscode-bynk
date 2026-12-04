@@ -13,6 +13,9 @@ import { cleanFrame, MAX_FRAMES, type MessageMode, redactMessage, safeName } fro
 
 export type LogLevel = "info" | "warn" | "error";
 
+/** The longest request id kept (a trace key is built from it). */
+export const MAX_ID = 64;
+
 /** At most this many steps of a `request` are kept (bynk keeps 200, `bynk-cli.md:509-511`). */
 export const MAX_STEPS = 200;
 
@@ -151,6 +154,11 @@ export function parseTailEvent(line: string, opts: ParseOptions): TailEvent | un
         trace.truncated = true; // more steps happened than are listed
       }
       if (parseStatus(trace.status) === null) trace.status = 0;
+      // Ids are part of a trace key (`prod:<environment>:<worker>:<id>`), which is bounded where it is made.
+      trace.id = trace.id.slice(0, MAX_ID);
+      trace.context = trace.context.slice(0, MAX_ID);
+      if (trace.parent !== null) trace.parent = trace.parent.slice(0, MAX_ID);
+      for (const step of trace.steps) if (step.request !== undefined) step.request = step.request.slice(0, MAX_ID);
       // A fault's message is Worker-authored text like an exception's (fact 5, P6).
       if (trace.fault) {
         trace.fault = {

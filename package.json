@@ -829,6 +829,11 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.production.watchTraces",
+        "title": "Watch Production Traces…",
+        "category": "Bynk"
+      },
+      {
         "command": "bynk.production.stop",
         "title": "Stop Watching Production",
         "category": "Bynk",
@@ -1315,6 +1320,10 @@
         },
         {
           "command": "bynk.production.watch",
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.production.watchTraces",
           "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
         },
         {

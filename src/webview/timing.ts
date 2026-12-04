@@ -19,7 +19,9 @@ import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import type { CpuNote } from "../cpuNoteCore";
 import { CRITICAL_NOTE, TIMING_NOTE, toMermaidGantt } from "../requestTimingCore";
-import { formatMs, type TraceLocation } from "../requestTraceCore";
+import { formatMs, sameSource, sourceLabel, type TraceLocation } from "../requestTraceCore";
+import { CROSS_SOURCE_NOTE, productionTimingNote } from "../tailSamplingCore";
+import { filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
 import type { TimingPayload, TimingUpdate } from "./timingTypes";
 
 interface VsCodeApi {
@@ -58,6 +60,8 @@ const legend = document.createElement("section");
 legend.className = "bynk-timing-legend";
 legend.setAttribute("aria-label", "Legend");
 let wired = false;
+/** #224: which source the picker lists: Local when there are local traces, else everything. */
+let sourceFilter: SourceFilter = "auto";
 
 function option(value: string, text: string, selected: boolean): HTMLOptionElement {
   const o = document.createElement("option");
@@ -75,12 +79,32 @@ function renderPicker(p: TimingPayload): void {
   };
   const id = p.source.trace.id;
   const compareId = p.compare?.trace.id;
+  // #224: where the requests come from, when there is more than one source. The request on show stays listed.
+  const sources = sourcesOf(p.choices);
+  if (sources.length > 1) {
+    const src = document.createElement("label");
+    src.append("Source ");
+    const picker = document.createElement("select");
+    picker.id = "bynk-timing-source";
+    picker.setAttribute("aria-label", "Where the requests come from");
+    const effective = sourceFilter === "auto" ? (sources.some((x) => x.kind === "dev") ? "dev" : "all") : sourceFilter === "all" ? "all" : sourceValue(sourceFilter);
+    for (const x of sources) picker.append(option(sourceValue(x), x.kind === "dev" ? "Local" : sourceLabel(x), effective === sourceValue(x)));
+    picker.append(option("all", "All", effective === "all"));
+    picker.addEventListener("change", () => {
+      sourceFilter = sourceFromValue(picker.value);
+      renderPicker(p);
+    });
+    src.append(picker);
+    pickerBar.append(src);
+  }
+  const shown = filterBySource(p.choices, sourceFilter);
+  const listed = shown.some((c) => c.id === id) ? shown : [...p.choices.filter((c) => c.id === id), ...shown];
   const pick = document.createElement("label");
   pick.append("Request ");
   const select = document.createElement("select");
   select.id = "bynk-timing-select";
   select.setAttribute("aria-label", "Request");
-  for (const c of p.choices) select.append(option(c.id, c.label, c.id === id));
+  for (const c of listed) select.append(option(c.id, c.label, c.id === id));
   select.addEventListener("change", () => choose(select.value, undefined));
   pick.append(select);
   pickerBar.append(pick);
@@ -106,7 +130,7 @@ function para(text: string, cls?: string): HTMLParagraphElement {
 }
 
 /** The legend: what the colours mean, and, always, what the timing does not say. */
-function renderLegend(r: TimingRender, cpu?: CpuNote): void {
+function renderLegend(r: TimingRender, cpu?: CpuNote, payload?: TimingPayload): void {
   legend.replaceChildren();
   const t = r.timeline;
   const note = para(TIMING_NOTE, "bynk-timing-note");
@@ -126,6 +150,23 @@ function renderLegend(r: TimingRender, cpu?: CpuNote): void {
   }
   legend.append(key, para(CRITICAL_NOTE, "bynk-timing-note"));
   if (cpu) legend.append(para(cpu.text, "bynk-timing-note bynk-timing-cpu"));
+  // #224: a production request is measured on Cloudflare; a comparison across sources says so.
+  const own = payload?.source.trace.source;
+  if (own?.kind === "production") legend.append(para(productionTimingNote(own.environment), "bynk-timing-note"));
+  if (payload?.compare && !sameSource(own, payload.compare.trace.source)) legend.append(para(CROSS_SOURCE_NOTE, "bynk-timing-note"));
+  if (payload?.productionNote) {
+    legend.append(para(payload.productionNote, "bynk-timing-note"));
+    const environment = payload.productionEnvironment;
+    if (environment) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.id = "bynk-open-sampling";
+      open.textContent = "Open the sampling setting";
+      open.title = "Open bynk.toml at this environment's trace_sample";
+      open.addEventListener("click", () => vscodeApi.postMessage({ type: "openSampling", environment }));
+      legend.append(open);
+    }
+  }
   if (r.comparison) {
     const d = r.comparison.totalDelta;
     legend.append(
@@ -155,7 +196,7 @@ function render(root: HTMLElement, next: TimingPayload): void {
   locations.clear();
   for (const [id, loc] of current.locations) locations.set(id, loc);
   renderPicker(next);
-  renderLegend(current, next.cpuNote);
+  renderLegend(current, next.cpuNote, next);
   if (actionsBar.parentElement !== root || viewport.element.parentElement !== root) {
     root.replaceChildren(pickerBar, actionsBar, viewport.element, legend);
     document.body.appendChild(viewport.minimapElement);
