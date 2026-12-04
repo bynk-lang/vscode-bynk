@@ -49,6 +49,60 @@ function describe(found: Unbounded[]): string {
   return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
+function isPos(v: unknown): v is Pos {
+  return typeof v === "object" && v !== null && Number.isInteger((v as Pos).line) && Number.isInteger((v as Pos).character);
+}
+
+function isWrite(v: unknown): v is WriteLike {
+  if (typeof v !== "object" || v === null) return false;
+  const w = v as WriteLike;
+  return typeof w.field === "string" && typeof w.op === "string" && typeof w.range === "object" && w.range !== null && isPos(w.range.start) && isPos(w.range.end);
+}
+
+/** The parts of `bynk/agentStateModel` the hints read; all of it comes off the wire. */
+export interface StateLike {
+  effects?: unknown;
+  types?: unknown;
+  instantiations?: unknown;
+}
+
+const isObjectWith = (key: string) => (v: unknown): boolean => typeof v === "object" && v !== null && typeof (v as Record<string, unknown>)[key] === "string";
+
+/** The model's type table, keeping only the entries that name themselves; anything else is no fact. */
+export function typeTableOf(state: StateLike): TypeTable {
+  const list = (v: unknown, key: string): unknown[] => (Array.isArray(v) ? v.filter(isObjectWith(key)) : []);
+  // The entries' shapes are the server's; `unboundedIn` reads them defensively.
+  return { types: list(state.types, "name"), instantiations: list(state.instantiations, "key") } as unknown as TypeTable;
+}
+
+/** Every write of every handler in the state model, each once. Effect rows are merged paths through
+ *  a handler, so a write before a branch is listed in every row through it: it is kept by its
+ *  field and range, and a malformed write is dropped. */
+export function writesOf(state: StateLike): WriteLike[] {
+  const seen = new Set<string>();
+  const out: WriteLike[] = [];
+  if (!Array.isArray(state.effects)) return out;
+  for (const e of state.effects as { rows?: unknown }[]) {
+    if (typeof e !== "object" || e === null || !Array.isArray(e.rows)) continue;
+    for (const r of e.rows as { writes?: unknown }[]) {
+      if (typeof r !== "object" || r === null || !Array.isArray(r.writes)) continue;
+      for (const w of r.writes) {
+        if (!isWrite(w)) continue;
+        const at = `${w.field}@${w.range.start.line}:${w.range.start.character}-${w.range.end.line}:${w.range.end.character}`;
+        if (seen.has(at)) continue;
+        seen.add(at);
+        out.push(w);
+      }
+    }
+  }
+  return out;
+}
+
+/** The hints for one agent's state model: its writes, once each, against its own type table. */
+export function storeHintsFor(state: StateLike, plan: Plan): StoreHint[] {
+  return storeHints(writesOf(state), typeTableOf(state), plan);
+}
+
 /** The hints for one agent: its writes (every handler's) against its type table. The plan only
  *  chooses the figures; both Durable Object limits are the same on both plans today. */
 export function storeHints(writes: readonly WriteLike[], table: TypeTable, plan: Plan): StoreHint[] {

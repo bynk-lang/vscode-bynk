@@ -4,8 +4,8 @@
 
 import * as assert from "assert";
 
-import { producerHints, unboundedInType } from "../../src/producerHintsCore";
-import { storeHints } from "../../src/storeHintsCore";
+import { producerHints, unboundedInType, within, writesIn } from "../../src/producerHintsCore";
+import { storeHints, storeHintsFor, writesOf } from "../../src/storeHintsCore";
 import { parseRepetition, subrequestHints } from "../../src/subrequestHintsCore";
 import type { WcInst, WcType } from "../../src/webview/wireContractTypes";
 
@@ -122,5 +122,64 @@ describe("producer-side payload hints (#225)", () => {
     assert.deepStrictEqual(unboundedInType("Map[String,"), []);
     assert.deepStrictEqual(unboundedInType(""), []);
     assert.deepStrictEqual(unboundedInType("List[Int]]"), []);
+  });
+});
+
+describe("agent state model to store hints (#225)", () => {
+  const w = (field: string, line: number, valueRef: unknown = { kind: "Bytes" }) => ({ field, op: ":=", range: R(line), valueRef, valueType: "Bytes" });
+  const row = (...writes: unknown[]) => ({ guards: [], writes, reads: [], calls: [], outcomes: [] });
+
+  it("flags a write once when merged effect rows repeat it, as a branching handler's do", () => {
+    // `blob := data` precedes an if/else: it is in both rows, and the else row writes another field.
+    const state = { effects: [{ handler: "add", truncated: false, rows: [row(w("blob", 4), w("a", 6)), row(w("blob", 4), w("b", 8))] }] };
+    assert.deepStrictEqual(writesOf(state).map((x) => x.field), ["blob", "a", "b"]);
+    assert.deepStrictEqual(storeHintsFor(state, "free").map((h) => h.field), ["blob", "a", "b"]);
+  });
+
+  it("keeps two writes to one field at different places, and drops a malformed write", () => {
+    const state = { effects: [{ rows: [row(w("blob", 4), w("blob", 9), { field: 3 }, null, { field: "x", op: ":=", range: { start: { line: "1" } } })] }] };
+    assert.strictEqual(storeHintsFor(state, "free").length, 2);
+  });
+
+  it("says nothing for a model without effects or with malformed ones", () => {
+    for (const state of [{}, { effects: null }, { effects: [null, 3, { rows: "x" }, { rows: [null, { writes: 4 }] }] }]) {
+      assert.deepStrictEqual(storeHintsFor(state, "free"), [], JSON.stringify(state));
+    }
+  });
+
+  it("reads the model's own type table, ignoring entries that name nothing", () => {
+    const state = {
+      effects: [{ rows: [row(w("files", 3, { kind: "Named", name: "Blob" }))] }],
+      types: [{ name: "Blob", body: { kind: "Scalar", base: "Bytes", predicates: [] } }, null, 7, { body: {} }],
+      instantiations: "not a list",
+    };
+    assert.strictEqual(storeHintsFor(state, "free").length, 1);
+    assert.deepStrictEqual(storeHintsFor({ ...state, types: undefined }, "free"), [], "a named type the table lacks is not judged");
+  });
+});
+
+describe("architecture model to producer writes (#225)", () => {
+  const norm = (u: string): string => decodeURIComponent(u).replace(/^file:\/\/\/[A-Z]:/, (m) => m.toLowerCase());
+  const at = (uri: string, line: number) => ({ kind: "kv.put", valueType: "Bytes", loc: { uri, range: R(line) } });
+  const arch = (...writes: unknown[]) => ({ nodes: [{ name: "n", uses: [{ writes }] }] });
+  const handler = { start: P(3), end: P(10, 3) };
+
+  it("picks the writes inside the handler of this document, whatever the URI's spelling", () => {
+    const model = arch(at("file:///c%3A/p/a.bynk", 5), at("file:///C:/p/a.bynk", 6), at("file:///c%3A/p/other.bynk", 5), at("file:///c%3A/p/a.bynk", 20), at("file:///c%3A/p/a.bynk", 2));
+    const found = writesIn(model, "file:///c%3A/p/a.bynk", handler, norm);
+    assert.deepStrictEqual(found.map((x) => x.loc.range.start.line), [5, 6], "the Windows spellings match, the other file and the other handlers do not");
+    assert.strictEqual(writesIn(model, "file:///c%3A/p/a.bynk", handler, (u) => u).length, 1, "without normalising, the drive-letter spelling is lost");
+  });
+
+  it("refuses a model with no nodes, malformed nodes, uses or writes", () => {
+    assert.deepStrictEqual(writesIn(null, "file:///a", handler, norm), []);
+    assert.deepStrictEqual(writesIn({}, "file:///a", handler, norm), []);
+    const bad = { nodes: [null, 3, { uses: "x" }, { uses: [null, { writes: 4 }, { writes: [null, { kind: 1 }, { kind: "kv.put", loc: { uri: 3 } }, { kind: "kv.put", loc: { uri: "file:///a", range: { start: P(4) } } }] }] }] };
+    assert.deepStrictEqual(writesIn(bad, "file:///a", handler, norm), []);
+  });
+
+  it("holds a position in a range, ends included", () => {
+    assert.ok(within(handler, P(3, 0)) && within(handler, P(10, 3)) && within(handler, P(5)));
+    assert.ok(!within(handler, P(2, 9)) && !within(handler, P(10, 4)));
   });
 });

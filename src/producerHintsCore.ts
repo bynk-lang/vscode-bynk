@@ -82,6 +82,41 @@ function describe(found: Unbounded[]): string {
   return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
+function isPos(v: unknown): v is Pos {
+  return typeof v === "object" && v !== null && Number.isInteger((v as Pos).line) && Number.isInteger((v as Pos).character);
+}
+
+function isArchWrite(v: unknown): v is ArchWriteLike {
+  if (typeof v !== "object" || v === null) return false;
+  const w = v as ArchWriteLike;
+  return typeof w.kind === "string" && typeof w.loc === "object" && w.loc !== null && typeof w.loc.uri === "string" && typeof w.loc.range === "object" && w.loc.range !== null && isPos(w.loc.range.start) && isPos(w.loc.range.end);
+}
+
+/** Whether `pos` lies in `range`, ends included. */
+export function within(range: { start: Pos; end: Pos }, pos: Pos): boolean {
+  const after = (a: Pos, b: Pos): boolean => a.line > b.line || (a.line === b.line && a.character >= b.character);
+  return after(pos, range.start) && after(range.end, pos);
+}
+
+/** The writes of an architecture model that sit in `range` of the document `uri`. The server's URI
+ *  and the editor's can spell one file differently (a Windows drive letter, say), so both go through
+ *  `normalise` before they are compared; a malformed node, use or write is dropped. */
+export function writesIn(arch: { nodes?: unknown } | null | undefined, uri: string, range: { start: Pos; end: Pos }, normalise: (uri: string) => string): ArchWriteLike[] {
+  if (!arch || !Array.isArray(arch.nodes)) return [];
+  const want = normalise(uri);
+  const out: ArchWriteLike[] = [];
+  for (const node of arch.nodes as { uses?: unknown }[]) {
+    if (typeof node !== "object" || node === null || !Array.isArray(node.uses)) continue;
+    for (const use of node.uses as { writes?: unknown }[]) {
+      if (typeof use !== "object" || use === null || !Array.isArray(use.writes)) continue;
+      for (const w of use.writes) {
+        if (isArchWrite(w) && normalise(w.loc.uri) === want && within(range, w.loc.range.start)) out.push(w);
+      }
+    }
+  }
+  return out;
+}
+
 /** The hints for a handler's writes on `plan`. `table` is the handler's wire-contract type table,
  *  when the caller has one; without it only `Bytes`, `List` and `Map` are judged. */
 export function producerHints(writes: readonly ArchWriteLike[], plan: Plan, table?: TypeTable): ProducerHint[] {

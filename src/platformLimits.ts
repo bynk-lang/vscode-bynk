@@ -16,8 +16,8 @@ import * as vscode from "vscode";
 import { requestArchitectureModel } from "./architectureMap";
 import { limitInfo, toPlan, type LimitId, type Plan } from "./platformLimitsCore";
 import { payloadHints, type TypeTable } from "./payloadHintsCore";
-import { producerHints } from "./producerHintsCore";
-import { storeHints } from "./storeHintsCore";
+import { producerHints, writesIn } from "./producerHintsCore";
+import { storeHintsFor } from "./storeHintsCore";
 import { subrequestHints, type RangeLike } from "./subrequestHintsCore";
 import type { ArchModel } from "./webview/architectureTypes";
 import type { AgentStateModel } from "./webview/stateTypes";
@@ -35,11 +35,6 @@ interface LensEntry {
   position: { line: number; character: number };
 }
 
-/** Whether `pos` lies in `range` (a handler symbol's full range). */
-function within(range: { start: { line: number; character: number }; end: { line: number; character: number } }, pos: { line: number; character: number }): boolean {
-  const after = (a: typeof pos, b: typeof pos): boolean => a.line > b.line || (a.line === b.line && a.character >= b.character);
-  return after(pos, range.start) && after(range.end, pos);
-}
 
 /** The plan the account is on, from `bynk.platform.plan` (the lower limits by default). */
 export function currentPlan(): Plan {
@@ -103,7 +98,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
     } catch (err) {
       output.debug(`bynk limits: no architecture model for ${doc.uri.fsPath}: ${String(err)}`);
     }
-    const archWrites = (arch?.nodes ?? []).flatMap((n) => (n.uses ?? []).flatMap((u) => u.writes ?? []));
+    const sameUri = (u: string): string => vscode.Uri.parse(u).toString();
     const statesDone = new Set<string>();
     for (const h of symbols) {
       const start = h.symbol.selectionRange.start;
@@ -130,7 +125,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
         output.debug(`bynk limits: no sequence model for ${h.owner}.${h.symbol.name}: ${String(err)}`);
       }
       // KV puts and queue sends (#3804): the handler's own writes, at the write.
-      const inHandler = archWrites.filter((w) => w.loc.uri === key && within(h.symbol.range, w.loc.range.start));
+      const inHandler = writesIn(arch, key, h.symbol.range, sameUri);
       for (const hint of producerHints(inHandler, plan, table)) add(lspRange(hint.loc.range), hint.message, hint.limit);
       // Agent `store` writes (#3803): once per agent, from any one of its handlers.
       if (statesDone.has(h.owner)) continue;
@@ -138,9 +133,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
       try {
         const state = await client.sendRequest<AgentStateModel | null>("bynk/agentStateModel", { textDocument: { uri: key }, position });
         if (state) {
-          const writes = (state.effects ?? []).flatMap((e) => e.rows.flatMap((r) => r.writes));
-          const types = { types: Array.isArray(state.types) ? state.types : [], instantiations: Array.isArray(state.instantiations) ? state.instantiations : [] };
-          for (const hint of storeHints(writes, types as never, plan)) add(lspRange(hint.range), hint.message, "durableObjectValue");
+          for (const hint of storeHintsFor(state, plan)) add(lspRange(hint.range), hint.message, "durableObjectValue");
         }
       } catch (err) {
         // A service's handler is not an agent's: the server answers nothing for it.
