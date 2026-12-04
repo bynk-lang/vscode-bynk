@@ -64,6 +64,24 @@ describe("renameContractPromptCore: the modal (#227)", () => {
     assert.match(spec.detail, /bynk\.agent\.non_additive_state_change/);
   });
 
+  it("a stored field with replaces says what the clause does to stored state and when it can go", () => {
+    const c = ctx("owner:");
+    assert.ok(c.kind === "field");
+    const spec = modalSpec(c, { ok: true }, "ownerName");
+    assert.ok(spec);
+    assert.deepStrictEqual(spec.items.map((i) => i.title), [REPLACES_TITLE, ANYWAY_TITLE]);
+    assert.match(spec.detail, /writes "replaces owner"/);
+    assert.match(spec.detail, /Stored records keep their value under owner/);
+    assert.match(spec.detail, /bynk\.field\.replaces_needed/);
+    assert.match(spec.detail, /bynk\.field\.replaces_settled/);
+    const refused = modalSpec(c, { ok: false, reason: "x" }, "ownerName");
+    assert.ok(refused && !/replaces_settled/.test(refused.detail), "the stored-state advice is only with the clause");
+    const event = modalSpec({ kind: "field", owner: "Sent", name: "orderId", where: ["event", "locked"], hasReplaces: false, lockRecordsField: true, declRange: { start: 0, end: 1 } }, { ok: true }, "id");
+    assert.ok(event && !/Stored records/.test(event.detail), "an event field gets no stored-state line");
+    const held = modalSpec({ kind: "field", owner: "Address", name: "street", where: ["store"], hasReplaces: false, lockRecordsField: true, declRange: { start: 0, end: 1 } }, { ok: true }, "road");
+    assert.ok(held && !/Stored records/.test(held.detail), "a record field held in agent state is not a store declaration");
+  });
+
   it("wire and event positions name their consequence", () => {
     const wire = modalSpec({ kind: "field", owner: "Address", name: "street", where: ["wire"], hasReplaces: false, lockRecordsField: false, declRange: { start: 0, end: 1 } }, { ok: false, reason: "x" }, "road");
     assert.match(wire!.detail, /on the wire \(type Address\)/);
