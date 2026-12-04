@@ -17,6 +17,7 @@ import {
   compareTraces,
   formatMs,
   isRoutePattern,
+  patternShape,
   routeMatchesPattern,
   routeShape,
   type StepKind,
@@ -346,11 +347,13 @@ export function traceChoiceLabel(t: TraceView, time: string): string {
  *  serves the path, segment by segment. */
 export function sameRouteShape(a: TraceView, b: TraceView): boolean {
   if (a.context !== b.context) return false;
-  if (routeShape(a.route) === routeShape(b.route)) return true;
   const [pa, pb] = [isRoutePattern(a.route), isRoutePattern(b.route)];
+  // Exactly one is a declared pattern: only the matcher can say, never the shape, which folds
+  // a value-like literal of the pattern (`/api/2024/:id` and `/api/2023/7` share one).
   if (pa && !pb) return routeMatchesPattern(b.route, a.route);
   if (pb && !pa) return routeMatchesPattern(a.route, b.route);
-  return false;
+  if (pa && pb) return patternShape(a.route) === patternShape(b.route);
+  return routeShape(a.route) === routeShape(b.route);
 }
 
 // -- Time axis. --

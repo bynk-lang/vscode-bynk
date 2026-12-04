@@ -248,6 +248,12 @@ describe("buildComparison", () => {
     // Two patterns are the same route only by their own shape.
     assert.ok(sameRouteShape(prod("GET /orders/:id"), prod("GET /orders/:order")));
     assert.ok(!sameRouteShape(prod("GET /orders/:id"), prod("GET /users/:id")));
+    // A value-like literal of a pattern is not a parameter: it must be equal, not just fold to one.
+    assert.ok(!sameRouteShape(local("GET /api/2023/7"), prod("GET /api/2024/:id")));
+    assert.ok(!sameRouteShape(prod("GET /api/2024/:id"), local("GET /api/2023/7")));
+    assert.ok(sameRouteShape(local("GET /api/2024/7"), prod("GET /api/2024/:id")));
+    assert.ok(!sameRouteShape(prod("GET /api/2024/:id"), prod("GET /api/2023/:id")));
+    assert.ok(!sameRouteShape(prod("GET /files/*key"), prod("GET /files/:id")));
   });
 });
 

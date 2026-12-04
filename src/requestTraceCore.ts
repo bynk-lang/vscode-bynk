@@ -151,7 +151,7 @@ export function routeShape(route: string): string {
   const path = rest.split(/[?#]/, 1)[0] ?? "";
   const shaped = path
     .split("/")
-    .map((seg) => (looksLikeValue(seg) || isPatternSegment(seg) ? ":" : seg))
+    .map((seg) => (seg.startsWith("*") ? "*" : seg.startsWith(":") || looksLikeValue(seg) ? ":" : seg))
     .join("/");
   return `${method.toUpperCase()} ${shaped}`;
 }
@@ -169,6 +169,14 @@ function routeParts(route: string): { method: string; segments: string[] } {
   const [method = "", rest = ""] = route.split(/\s+/, 2);
   const path = rest.split(/[?#]/, 1)[0] ?? "";
   return { method: method.toUpperCase(), segments: path.replace(/^\//, "").split("/") };
+}
+
+/** A declared pattern with its parameter names dropped and its literal segments kept
+ *  exactly (unlike `routeShape`, which folds a value-like literal such as `2024`):
+ *  two patterns are the same route when these are equal. */
+export function patternShape(route: string): string {
+  const { method, segments } = routeParts(route);
+  return `${method} /${segments.map((seg) => (seg.startsWith("*") ? "*" : seg.startsWith(":") ? ":" : seg)).join("/")}`;
 }
 
 /** Whether a route is a declared pattern (has a `:name` or `*rest` segment). */

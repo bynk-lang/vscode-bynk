@@ -250,7 +250,8 @@ describe("routeShape", () => {
 
   it("folds a declared pattern's parameter segments, so a production route has a stable bucket", () => {
     assert.strictEqual(routeShape("POST /orders/:id"), "POST /orders/:");
-    assert.strictEqual(routeShape("GET /files/*key"), "GET /files/:");
+    assert.strictEqual(routeShape("GET /files/*key"), "GET /files/*");
+    assert.notStrictEqual(routeShape("GET /files/*key"), routeShape("GET /files/:id"));
     assert.strictEqual(routeShape("GET /orders/:id/lines/:line"), "GET /orders/:/lines/:");
     assert.strictEqual(routeShape("POST (unmatched)"), "POST (unmatched)");
     // The local value and the production pattern now share a bucket; a slug does not (see below).
