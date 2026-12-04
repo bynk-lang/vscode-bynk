@@ -10,7 +10,7 @@
 // argument list is built, so those three rules are enforced, and tested, here.
 
 import { escapeHtml } from "./escapeHtml";
-import { type BundleSize, parseBundleSize, type WorkerSize } from "./workerSizeCore";
+import { type BundleSize, parseBundleSize, planScope, type WorkerSize } from "./workerSizeCore";
 import { parseWorkerAssets, type WorkerAssets } from "./workerAssetsCore";
 
 export interface PlanKv {
@@ -459,6 +459,22 @@ export function planSizes(plan: DeployPlan): { measured: WorkerSize[]; unmeasure
     else unmeasured.push(c.worker);
   }
   return { measured, unmeasured };
+}
+
+/** What a plan run puts in the size history (#226): the scope and the measured Workers, or
+ *  `undefined` when nothing is recorded. Only a plan (never a refused, failed or cancelled
+ *  run), only one for the whole environment (`planScope`), and only with at least one size.
+ *  Shared by every caller that runs a plan: the readiness check, Show Deploy Plan and the
+ *  deployment diagram. */
+export function sizesToRecord(
+  root: string,
+  target: { environment: string; context?: string; worker?: string },
+  outcome: PlanRunOutcome,
+): { scope: string; workers: WorkerSize[] } | undefined {
+  if (outcome.kind !== "plan") return undefined;
+  const scope = planScope(root, target);
+  const { measured } = planSizes(outcome.plan);
+  return scope && measured.length > 0 ? { scope, workers: measured } : undefined;
 }
 
 /** What a deploy targets. */

@@ -119,6 +119,9 @@ export interface Facets {
   /** The Worker's static assets, from the plan; absent is unknown or none, never "no assets". */
   assets?: WorkerAssets;
   versions?: WorkerVersions;
+  /** #226: the change in `size.rawBytes` since the measurement before; an overlay's, from the
+   *  size history (`sizeTrendFacets`). Absent when there is no earlier measurement. */
+  sizeTrend?: number;
 }
 
 export interface DeployEdge {
