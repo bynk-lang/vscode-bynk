@@ -2089,12 +2089,12 @@
             "Cloudflare Workers Paid: the higher limits."
           ],
           "default": "free",
-          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram and the payload-size hints. The default is the free plan's lower limits."
+          "description": "Your Cloudflare Workers plan, which chooses the platform limits the extension warns about: the CPU-time note in the request timing diagram, the subrequest hint and the payload-size hints. The default is the free plan's lower limits."
         },
         "bynk.platform.limitHints": {
           "type": "boolean",
           "default": true,
-          "description": "Show an Information diagnostic (source `bynk limits`) on a handler whose payload may pass a platform limit, a queue handler whose message holds `Bytes`, a `List` or a `Map`. It only says \"may\", and only where the language server's models show it."
+          "description": "Show an Information diagnostic (source `bynk limits`) on a handler or write that may pass a platform limit (subrequests in a loop, a queue message, a KV value or an agent `store` value of `Bytes`, a `List` or a `Map`), and the subrequest CodeLens. It only says \"may\", and only where the language server's models show it."
         },
         "bynk.viewsCodeLens": {
           "type": "boolean",

@@ -70,7 +70,10 @@ const DESKTOP_BUDGETS = {
   // host logic (the strict readers of the diagnostic's data and of `bynk/agentShape`, the
   // offer rules, the insertion lookup, the diff documents and the two commands); the branch
   // measured 1083 KiB in CI, with main under its 1076 KiB budget.
-  "extension.js": 1088 * 1024,
+  // 1096 KiB (was 1088): the domain model (#220, slice 2) adds ~1.5 KiB of host logic (the
+  // command, the panel's request and the capability check; the page parses the answer, so the
+  // core stays out of the host); main was 1087 KiB, and the branch measured 1089 KiB.
+  "extension.js": 1096 * 1024,
   total: 3584 * 1024,
 };
 
