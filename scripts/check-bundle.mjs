@@ -66,7 +66,11 @@ const DESKTOP_BUDGETS = {
   // 1076 KiB (was 1074): the locked-shape document for a server without the step action
   // (#228, slice 3), the code-action retry and the read-order guard add ~1.5 KiB of host
   // logic; main was 1074 KiB.
-  "extension.js": 1076 * 1024,
+  // 1088 KiB (was 1076): Rename with replaces and Compare Stored Shape (#228, slice 4) add
+  // host logic (the strict readers of the diagnostic's data and of `bynk/agentShape`, the
+  // offer rules, the insertion lookup, the diff documents and the two commands); the branch
+  // measured 1083 KiB in CI, with main under its 1076 KiB budget.
+  "extension.js": 1088 * 1024,
   total: 3584 * 1024,
 };
 
