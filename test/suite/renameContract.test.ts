@@ -405,24 +405,32 @@ describe("contract-aware rename (#227)", () => {
     async function serverRenamesStoreFields(): Promise<boolean> {
       const { uri, doc } = await project({ lock: null });
       const stub = stubModal(() => "Rename anyway");
+      let edit: vscode.WorkspaceEdit | undefined;
+      let refusal: unknown;
       try {
-        const edit = await rename(uri, at(doc, "owner:"), "ownerName");
-        assert.ok(edit && edit.size > 0, "a server that does not refuse answers with an edit");
-        return true;
+        edit = await rename(uri, at(doc, "owner:"), "ownerName");
       } catch (e) {
-        // Only the server's refusal is an answer; anything else is a failure of the probe.
-        assert.match(String((e as Error)?.message ?? e), /can't be renamed/);
-        return false;
+        refusal = e;
       } finally {
-        assert.strictEqual(stub.modals.length, 0, "no lock: the extension raises no modal");
         restoreModal();
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       }
+      assert.strictEqual(stub.modals.length, 0, "no lock: the extension raises no modal");
+      if (refusal !== undefined) {
+        // Only the server's refusal is an answer; anything else is a failure of the probe.
+        assert.match(String((refusal as Error)?.message ?? refusal), /can't be renamed/);
+        return false;
+      }
+      assert.ok(edit && edit.size > 0, "a server that does not refuse answers with an edit");
+      return true;
     }
 
     it("a server that cannot rename it refuses and no modal is reached; one that can reaches the modal, without replaces", async function () {
       this.timeout(240_000);
-      if (!(await serverRenamesStoreFields())) {
+      const renames = await serverRenamesStoreFields();
+      // Recorded so a run's output says which branch it exercised (as [Q11] and [Q13] do).
+      console.log(`[bynk#4980] the server ${renames ? "renames" : "refuses to rename"} a store field`);
+      if (!renames) {
         const { uri, doc } = await project({});
         const stub = stubModal(() => "Rename anyway");
         await assert.rejects(Promise.resolve(rename(uri, at(doc, "owner:"), "ownerName")), /can't be renamed/);
