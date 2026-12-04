@@ -143,34 +143,10 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
   });
 
-  it("an older server gets the locked shape in a read-only document, with the compiler's own list of changes, and nothing is edited", async function () {
-    this.timeout(60_000);
-    const p = project(SRC, LOCK);
-    const lockBefore = fs.readFileSync(p.lockPath);
-    const h = host(p, "0.871.0", () => ({ changes: [retyped] }));
-    const before = shapeDocs();
-    noCodeActions();
-    const seen = stubMessages();
-    assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false, "no step is written");
-    restore();
-    assert.deepStrictEqual(seen.infos, [
-      "Bynk: This language server cannot write the step (needs bynk v0.872.0 or later). The shape the lock recorded is shown instead.",
-    ]);
-    const doc = await waitFor(() => newShapeDoc(before), (d) => d !== undefined, "the locked-shape document");
-    assert.ok(doc!.uri.path.endsWith("shop.Cart as version 1 stored it.txt"), doc!.uri.path);
-    const text = doc!.getText();
-    assert.ok(text.startsWith("shop.Cart as version 1 stored it\n"), text);
-    assert.ok(text.includes("What the compiler says changed:\n  field(s) retyped: owner\n"), text);
-    assert.ok(text.includes("Locked shape (bynk.schema.lock):\n  owner: Cell[String]\n"), text);
-    assert.ok(text.includes("names erased"), text);
-    assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), SRC, "the source is untouched");
-    assert.ok(fs.readFileSync(p.lockPath).equals(lockBefore), "the lock is byte-identical");
-  });
-
   it("negative control: a server that has the action but offers none for this class shows no document and no made-up step", async function () {
     this.timeout(60_000);
     const p = project(SRC, LOCK);
-    const h = host(p, "0.884.8", () => ({ changes: [retyped] }));
+    const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
     const before = shapeDocs();
     noCodeActions();
     const seen = stubMessages();
@@ -181,10 +157,10 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     assert.strictEqual(fs.readFileSync(p.filePath, "utf8"), SRC);
   });
 
-  it("negative control: an older server and a lock that does not record the class says so, with no document", async function () {
+  it("a lock that does not record the class says so, with no document", async function () {
     this.timeout(60_000);
     const p = project(SRC, "version = 2\n\n[events]\n");
-    const h = host(p, "0.871.0", () => ({ changes: [] }));
+    const h = host(p, "0.902.18", () => ({ changes: [] }));
     const before = shapeDocs();
     noCodeActions();
     const seen = stubMessages();
@@ -194,16 +170,16 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     assert.strictEqual(newShapeDoc(before), undefined);
   });
 
-  it("negative control: an older server and an unreadable lock says the server is too old, with no document", async function () {
+  it("an unreadable lock is not 'unrecorded': the server's silence is all that can be said, with no document", async function () {
     this.timeout(60_000);
     const p = project(SRC, "[agents.\"shop.Cart\"\nversion = 1\n");
-    const h = host(p, "0.871.0", () => ({ changes: [retyped] }));
+    const h = host(p, "0.902.18", () => ({ changes: [retyped] }));
     const before = shapeDocs();
     noCodeActions();
     const seen = stubMessages();
     assert.strictEqual(await writeStep(h, p.root, "shop.Cart"), false);
     restore();
-    assert.deepStrictEqual(seen.infos, ["Bynk: This language server cannot write the step (needs bynk v0.872.0 or later)."]);
+    assert.deepStrictEqual(seen.infos, ["Bynk: The server offered no migration step for this class."]);
     assert.strictEqual(newShapeDoc(before), undefined);
   });
 

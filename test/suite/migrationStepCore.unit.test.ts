@@ -18,14 +18,11 @@ import {
   findAgentName,
   findHoles,
   hasMigrateStep,
-  lockedFieldLine,
-  lockedShapeDocument,
   noStepMessage,
   pendingAgentRows,
   pickRefusalMessage,
   pickStepAction,
   readLockedShape,
-  serverLacksStepAction,
   stateLabel,
   writtenMessage,
   CARRIED_BY_STEP,
@@ -226,32 +223,21 @@ describe("migrationStepCore: holes", () => {
 });
 
 describe("migrationStepCore: messages", () => {
-  it("lacks the action only for a server known to be older than v0.872.0", () => {
-    assert.strictEqual(serverLacksStepAction("0.871.9"), true);
-    assert.strictEqual(serverLacksStepAction("0.434.0"), true);
-    assert.strictEqual(serverLacksStepAction("0.872.0"), false);
-    assert.strictEqual(serverLacksStepAction("0.884.8"), false);
-    assert.strictEqual(serverLacksStepAction("1.0.0"), false);
-    assert.strictEqual(serverLacksStepAction(undefined), false);
-    assert.strictEqual(serverLacksStepAction("dev"), false);
-  });
   const base = { parseError: false, cls: "shop.Cart", stepErrors: [], requestFailed: false };
   const reasons: [string, Parameters<typeof explainNoStep>[0], string][] = [
-    ["an old server", { ...base, serverVersion: "0.800.0" }, "This language server cannot write the step (needs bynk v0.872.0 or later)."],
-    ["syntax errors", { ...base, serverVersion: "0.884.8", parseError: true }, "The file has syntax errors, so the server cannot plan the step. Fix them first."],
-    ["a class the lock does not record", { ...base, serverVersion: "0.884.8", lockRecords: false }, "bynk.schema.lock records no class shop.Cart, so there is no stored shape to migrate from."],
-    ["a step that exists", { ...base, serverVersion: "0.884.8", lockRecords: true, stepFrom: 1, stepErrors: ["owner is not covered"] }, "The class already has a migrate from 1 step. Finish it: owner is not covered."],
-    ["a step that exists without errors", { ...base, serverVersion: "0.884.8", lockRecords: true, stepFrom: 2 }, "The class already has a migrate from 2 step. Finish it."],
-    ["a failed request", { ...base, serverVersion: "0.884.8", lockRecords: true, requestFailed: true }, "The language server did not answer, so nothing was written."],
-    ["nothing that can be told", { ...base, serverVersion: "0.884.8", lockRecords: true }, "The server offered no migration step for this class."],
-    ["an unreadable lock is not 'unrecorded'", { ...base, serverVersion: "0.884.8" }, "The server offered no migration step for this class."],
+    ["syntax errors", { ...base, parseError: true }, "The file has syntax errors, so the server cannot plan the step. Fix them first."],
+    ["a class the lock does not record", { ...base, lockRecords: false }, "bynk.schema.lock records no class shop.Cart, so there is no stored shape to migrate from."],
+    ["a step that exists", { ...base, lockRecords: true, stepFrom: 1, stepErrors: ["owner is not covered"] }, "The class already has a migrate from 1 step. Finish it: owner is not covered."],
+    ["a step that exists without errors", { ...base, lockRecords: true, stepFrom: 2 }, "The class already has a migrate from 2 step. Finish it."],
+    ["a failed request", { ...base, lockRecords: true, requestFailed: true }, "The language server did not answer, so nothing was written."],
+    ["nothing that can be told", { ...base, lockRecords: true }, "The server offered no migration step for this class."],
+    ["an unreadable lock is not 'unrecorded'", { ...base }, "The server offered no migration step for this class."],
   ];
   for (const [name, input, message] of reasons) {
     it(`words ${name}`, () => assert.strictEqual(noStepMessage(explainNoStep(input)), message));
   }
-  it("orders the reasons: an old server beats parse errors, which beat the lock", () => {
-    assert.strictEqual(explainNoStep({ ...base, serverVersion: "0.1.0", parseError: true, lockRecords: false }).why, "old-server");
-    assert.strictEqual(explainNoStep({ ...base, serverVersion: "0.884.8", parseError: true, lockRecords: false }).why, "parse-errors");
+  it("orders the reasons: parse errors beat the lock", () => {
+    assert.strictEqual(explainNoStep({ ...base, parseError: true, lockRecords: false }).why, "parse-errors");
   });
   it("words the file-changed refusal and the written step", () => {
     assert.strictEqual(noStepMessage({ why: "file-changed" }), "The file changed; nothing was applied.");
@@ -336,24 +322,12 @@ type = "String"
 `;
 
 describe("migrationStepCore: readLockedShape", () => {
-  it("reads the current shape, ignoring path tables", () => {
+  it("reads the class's version when a shape at it is recorded, ignoring path tables", () => {
     const s = readLockedShape(MIGRATE_INCOMPLETE_LOCK, "shop.Cart");
-    assert.deepStrictEqual(s, {
-      state: "ok",
-      version: 1,
-      fields: [
-        { name: "owner", kind: "Cell", type: "String", refinement: "String", renamedFrom: [] },
-        { name: "total", kind: "Cell", type: "Int", refinement: "Int", renamedFrom: [] },
-      ],
-    });
+    assert.deepStrictEqual(s, { state: "ok", version: 1 });
   });
-  it("reads the shape at the entry's version, with renamed_from, not the older shape", () => {
-    const s = readLockedShape(RENAMED_LOCK, "shop.Cart");
-    assert.strictEqual(s.state, "ok");
-    if (s.state === "ok") {
-      assert.strictEqual(s.version, 2);
-      assert.deepStrictEqual(s.fields.map((f) => [f.name, f.renamedFrom]), [["owner", ["customer"]]]);
-    }
+  it("reads the entry's version, not an older shape's", () => {
+    assert.deepStrictEqual(readLockedShape(RENAMED_LOCK, "shop.Cart"), { state: "ok", version: 2 });
   });
   const refusals: [string, string | undefined, string][] = [
     ["an absent lock", undefined, "absent"],
@@ -368,23 +342,9 @@ describe("migrationStepCore: readLockedShape", () => {
     it(`refuses ${name}`, () => assert.strictEqual(readLockedShape(text, name === "a class the lock does not name" ? "shop.Basket" : "shop.Cart").state, state));
   }
   it("reads nothing under another class's tables", () => {
-    const two = MIGRATE_INCOMPLETE_LOCK + MIGRATE_INCOMPLETE_LOCK.replace(/shop\.Cart/g, "shop.Basket").replace(/^version = 2\n\n\[events\]\n/, "").replace(/"owner"/, '"buyer"');
-    const s = readLockedShape(two, "shop.Basket");
-    assert.strictEqual(s.state, "ok");
-    if (s.state === "ok") assert.deepStrictEqual(s.fields.map((f) => f.name), ["buyer", "total"]);
-  });
-  it("formats the fields and the document", () => {
-    assert.strictEqual(lockedFieldLine({ name: "owner", kind: "Cell", type: "String", renamedFrom: ["customer"] }), "owner: Cell[String] (was customer)");
-    assert.strictEqual(lockedFieldLine({ name: "x", type: "Int", renamedFrom: [] }), "x: Int");
-    const s = readLockedShape(MIGRATE_INCOMPLETE_LOCK, "shop.Cart");
-    assert.strictEqual(s.state, "ok");
-    if (s.state === "ok") {
-      const doc = lockedShapeDocument("shop.Cart", s, "field(s) retyped: owner");
-      assert.ok(doc.startsWith("shop.Cart as version 1 stored it\n"));
-      assert.ok(doc.includes("  field(s) retyped: owner"));
-      assert.ok(doc.includes("  owner: Cell[String]\n  total: Cell[Int]\n"));
-      assert.ok(doc.includes("names erased"));
-    }
+    const two = MIGRATE_INCOMPLETE_LOCK + MIGRATE_INCOMPLETE_LOCK.replace(/shop\.Cart/g, "shop.Basket").replace(/^version = 2\n\n\[events\]\n/, "");
+    assert.deepStrictEqual(readLockedShape(two, "shop.Basket"), { state: "ok", version: 1 });
+    assert.strictEqual(readLockedShape(MIGRATE_INCOMPLETE_LOCK, "shop.Basket").state, "unrecorded");
   });
 });
 

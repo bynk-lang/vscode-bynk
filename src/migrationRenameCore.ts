@@ -67,7 +67,7 @@ export type RenameOffer = { ok: true; from: string; to: string } | { ok: false; 
  *  when the compiler's data names exactly one rename (not ambiguous), the old name is
  *  one of the fields the lock recorded and the new one is not, and the server parses a
  *  field `replaces` clause. Every refusal says why, for the log and the tests. */
-export function renameOffer(data: NonAdditiveData | undefined, cls: string, flag: boolean | undefined, serverVersion: string | undefined): RenameOffer {
+export function renameOffer(data: NonAdditiveData | undefined, cls: string, flag: boolean | undefined): RenameOffer {
   if (!data) return { ok: false, reason: "the diagnostic carries no data" };
   if (data.agent !== cls) return { ok: false, reason: "the data is for another class" };
   if (data.renameAmbiguous) return { ok: false, reason: "the rename is ambiguous" };
@@ -76,7 +76,7 @@ export function renameOffer(data: NonAdditiveData | undefined, cls: string, flag
   if (!IDENT.test(from) || !IDENT.test(to) || from === to) return { ok: false, reason: "the names are not distinct identifiers" };
   if (!data.removed.some((r) => r.name === from)) return { ok: false, reason: "the old name is not a removed field" };
   if (data.removed.some((r) => r.name === to)) return { ok: false, reason: "the new name is also removed" };
-  if (!fieldReplacesAvailable(flag, serverVersion)) return { ok: false, reason: "the server does not parse a field replaces clause" };
+  if (!fieldReplacesAvailable(flag)) return { ok: false, reason: "the server does not parse a field replaces clause" };
   return { ok: true, from, to };
 }
 

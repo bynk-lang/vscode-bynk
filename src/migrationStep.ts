@@ -22,7 +22,6 @@ import {
   noStepMessage,
   pickRefusalMessage,
   pickStepAction,
-  lockedShapeDocument,
   readLockedShape,
   StepTracker,
   stepFromOf,
@@ -263,7 +262,7 @@ async function requestActions(uri: vscode.Uri, range: vscode.Range): Promise<{ i
   return { items, requestFailed };
 }
 
-type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: string } | { kind: "oldServer" } | { kind: "retry" };
+type Attempt = { kind: "applied"; from: number } | { kind: "stopped"; message: string } | { kind: "retry" };
 
 /** One round: ask the server for the code actions on the agent's name, pick its
  *  step, apply the one edit. A refused apply (`false`: the edit is versioned and the
@@ -282,7 +281,6 @@ async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, 
     const text = located.text;
     const lockVersion = lock.state === "ok" ? lock.version : undefined;
     const reason: NoStepReason = explainNoStep({
-      serverVersion: host.hub.getClient()?.initializeResult?.serverInfo?.version,
       parseError: hasParseError(located.uri),
       lockRecords: lock.state === "ok" ? true : lock.state === "unrecorded" ? false : undefined,
       cls,
@@ -290,9 +288,6 @@ async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, 
       stepErrors: stepErrors(located.uri),
       requestFailed,
     });
-    // A server older than the action cannot write the step: the author is shown the
-    // locked shape instead (4.8), never a step the extension made up (4.6).
-    if (reason.why === "old-server") return { kind: "oldServer" };
     return { kind: "stopped", message: noStepMessage(reason) };
   }
   const chosen = list[pick.index] as vscode.CodeAction;
@@ -300,34 +295,17 @@ async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, 
   return applied ? { kind: "applied", from: pick.from } : { kind: "retry" };
 }
 
-/** The scheme of the read-only document that lists what the lock recorded for a class.
- *  The document's text travels in the URI's query, so the provider holds no state and any
- *  copy of this module can open a document the registered provider serves. */
+/** The scheme of the read-only documents that show a class's stored and declared shapes
+ *  (Compare Stored Shape). The document's text travels in the URI's query, so the provider
+ *  holds no state and any copy of this module can open a document the registered provider
+ *  serves. */
 export const LOCKED_SHAPE_SCHEME = "bynk-locked-shape";
 
-/** Serve the locked-shape documents (4.8). Registered once with the project tree. */
+/** Serve those documents. Registered once with the project tree. */
 export function registerLockedShapeProvider(): vscode.Disposable {
   return vscode.workspace.registerTextDocumentContentProvider(LOCKED_SHAPE_SCHEME, {
     provideTextDocumentContent: (uri) => uri.query,
   });
-}
-
-/** For a server without the step action (older than v0.872.0): say so, and open one
- *  read-only document, `<Agent> as version N stored it`, with the compiler's own list of
- *  what changed above the shape the lock recorded. It does not diff against the source:
- *  the lock records a record or sum with its names erased, so a textual comparison
- *  would report differences that are not there. Reads the lock; edits nothing. */
-async function showLockedShape(root: vscode.Uri, cls: string, changed: string): Promise<void> {
-  const shape = readLockedShape(await readLock(root), cls);
-  if (shape.state !== "ok") {
-    // Nothing recorded to show: the message says why, and that the server is too old.
-    const why = shape.state === "unrecorded" ? noStepMessage({ why: "unrecorded", cls }) : noStepMessage({ why: "old-server" });
-    void vscode.window.showInformationMessage(`Bynk: ${why}`);
-    return;
-  }
-  const uri = vscode.Uri.from({ scheme: LOCKED_SHAPE_SCHEME, path: `/${cls} as version ${shape.version} stored it.txt`, query: lockedShapeDocument(cls, shape, changed) });
-  void vscode.window.showInformationMessage(`Bynk: ${noStepMessage({ why: "old-server" })} The shape the lock recorded is shown instead.`);
-  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
 /** How long a command waits for the server's diagnostics on a file it has just opened
@@ -381,7 +359,7 @@ type RenameResult = "applied" | "step" | "compare" | "stopped";
  *  is one insertion in the agent's file, made by the rename work's own scan; it names no
  *  lock. Any refusal along the way is the step alone, as before. */
 async function offerRename(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, unit: string, name: string): Promise<RenameResult> {
-  const offer: RenameOffer = renameOffer(await dataOf(located.uri, cls), cls, fieldReplacesFlag(host), host.hub.getClient()?.initializeResult?.serverInfo?.version);
+  const offer: RenameOffer = renameOffer(await dataOf(located.uri, cls), cls, fieldReplacesFlag(host));
   if (!offer.ok) return "step";
   // Offered only when it can be written now (no clause already there, a place the scan is
   // sure of): otherwise the step alone, as before. The check is made again before the edit.
@@ -457,10 +435,6 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
   }
   if (result.kind === "stopped") {
     void vscode.window.showInformationMessage(`Bynk: ${result.message}`);
-    return false;
-  }
-  if (result.kind === "oldServer") {
-    await showLockedShape(root, cls, pending?.detail ?? "");
     return false;
   }
   const doc = await vscode.workspace.openTextDocument(located.uri);
