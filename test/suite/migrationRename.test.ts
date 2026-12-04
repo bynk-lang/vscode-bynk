@@ -137,7 +137,7 @@ describe("Rename with replaces on the non-additive diagnostic (#228 slice 4)", (
     const lockBefore = fs.readFileSync(lockPath);
     const seen = stub((items) => items[0]);
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false, "no step is written");
-    assert.deepStrictEqual(seen.picks, [["Rename with replaces", "Write migration step instead"]]);
+    assert.deepStrictEqual(seen.picks, [["Rename with replaces", "Write migration step instead", "Compare Stored Shape…"]]);
     assert.ok(doc.getText().includes("store ownerName: Cell[String] replaces owner\n"), doc.getText());
     assert.ok(!doc.getText().includes("migrate from"), "no step");
     assert.ok(seen.infos.some((m) => m.includes("replaces owner") && m.includes("no step is needed")), JSON.stringify(seen));
@@ -197,5 +197,41 @@ describe("Rename with replaces on the non-additive diagnostic (#228 slice 4)", (
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     assert.deepStrictEqual(seen.picks, [], "no quick pick");
     assert.ok(doc.getText().includes("migrate from 1"));
+  });
+
+  it("Compare Stored Shape opens the diff of the stored and the declared shape, headed by the compiler's change list, and writes nothing", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc, lockPath } = await project("ownerName: Cell[String]");
+    await waitFor(() => refusal(uri), (x) => x !== undefined, "the non-additive diagnostic", 60_000);
+    const before = doc.getText();
+    const lockBefore = fs.readFileSync(lockPath);
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.compareShape", root, "shop.Cart"), true);
+    const tab = await waitFor(
+      () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff),
+      (t) => t !== undefined,
+      "the diff editor",
+      30_000,
+    );
+    const input = tab!.input as vscode.TabInputTextDiff;
+    const locked = (await vscode.workspace.openTextDocument(input.original)).getText();
+    const declared = (await vscode.workspace.openTextDocument(input.modified)).getText();
+    for (const t of [locked, declared]) {
+      assert.ok(t.includes("What the compiler says changed:\n  removed: owner\n  looks like a rename: owner -> ownerName\n"), t);
+    }
+    assert.ok(locked.includes("Stored as version 1 (bynk.schema.lock):\n  owner: Cell[String]\n"), locked);
+    assert.ok(declared.includes("Declared in the source (as the lock would record it now):\n  ownerName: Cell[String]\n"), declared);
+    assert.strictEqual(doc.getText(), before, "nothing was written");
+    assert.ok(fs.readFileSync(lockPath).equals(lockBefore));
+  });
+
+  it("choosing Compare Stored Shape in the quick pick opens the diff and writes nothing", async function () {
+    this.timeout(180_000);
+    const { root, uri, doc } = await project("ownerName: Cell[String]");
+    await waitFor(() => refusal(uri), (x) => x !== undefined, "the non-additive diagnostic", 60_000);
+    const before = doc.getText();
+    stub((items) => items[2]);
+    assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false, "no step is written");
+    assert.strictEqual(doc.getText(), before);
+    await waitFor(() => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputTextDiff), (t) => t !== undefined, "the diff editor", 30_000);
   });
 });

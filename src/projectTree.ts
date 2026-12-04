@@ -40,7 +40,7 @@ import {
   type ClassStatus,
 } from "./migrationsCore";
 import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
+import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runCompareShape, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
 import { clearProjectRoots, projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
@@ -748,6 +748,8 @@ export function registerProjectTree(
     registerLockedShapeProvider(),
     // #228: "Write Migration Step…", over the server's own code action.
     registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
+    // #228 slice 4: the stored shape beside the declared one (`bynk/agentShape`).
+    registerLocalCommand("bynk.migrate.compareShape", (arg?: unknown, cls?: unknown) => runCompareShape(provider.stepHost(), arg, cls)),
     registerLocalCommand("bynk.project.showArchitectureMap", (node?: Node) => {
       const root = node?.type === "project" ? node.root : undefined;
       const file = provider.projectFile(root);

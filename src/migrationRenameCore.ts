@@ -119,11 +119,15 @@ export function renameInsertion(text: string, offer: { from: string; to: string 
 
 export const RENAME_PICK = "Rename with replaces";
 export const STEP_PICK = "Write migration step instead";
+export const COMPARE_PICK = "Compare Stored Shape…";
 
-/** The two choices of the quick pick, in order: the cheaper fix first (Q7(a)). */
-export function renamePickItems(from: string, to: string): { label: string; detail: string }[] {
-  return [
+/** The choices of the quick pick, in order: the cheaper fix first (Q7(a)), the step
+ *  second, and the shape comparison last when the server can answer it. */
+export function renamePickItems(from: string, to: string, compare = false): { label: string; detail: string }[] {
+  const items = [
     { label: RENAME_PICK, detail: `\`${to}\` looks like \`${from}\` renamed: add \`replaces ${from}\` to keep the stored data. No step is needed.` },
     { label: STEP_PICK, detail: "Also transforms the stored value. Writes a `migrate from` step with holes to fill." },
   ];
+  if (compare) items.push({ label: COMPARE_PICK, detail: "Open the stored shape beside the declared shape." });
+  return items;
 }

@@ -11,7 +11,8 @@ import * as os from "os";
 import * as path from "path";
 
 import * as vscode from "vscode";
-import { LOCKED_SHAPE_SCHEME, pendingClasses, writeStep, type StepHost } from "../../src/migrationStep";
+import { compareShape, LOCKED_SHAPE_SCHEME, pendingClasses, writeStep, type StepHost } from "../../src/migrationStep";
+import { NEEDS_NEWER } from "../../src/migrationShapeCore";
 import { ModelCache } from "../../src/refreshScheduler";
 import type { ViewRefresh } from "../../src/viewRefresh";
 import { waitFor } from "./util";
@@ -379,6 +380,79 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
       void seen;
     } finally {
       c.dispose();
+    }
+  });
+
+  // #228 slice 4: Compare Stored Shape, refusals on a fake host (the success is in migrationRename.test.ts).
+  function shapeHost(p: { root: vscode.Uri; file: vscode.Uri }, flags: Record<string, unknown>, answer: () => Promise<unknown>): StepHost & { requests: string[] } {
+    const requests: string[] = [];
+    const client = {
+      initializeResult: { serverInfo: { version: "0.902.18" }, capabilities: { experimental: flags } },
+      sendRequest: (method: string) => {
+        requests.push(method);
+        return method === "bynk/agentShape" ? answer() : Promise.resolve({ changes: [retyped] });
+      },
+    };
+    const hub = { getClient: () => client, cache: new ModelCache() } as unknown as ViewRefresh;
+    return { hub, unitFiles: () => [p.file.toString()], projectFile: () => p.file.toString(), roots: () => [p.root], requests };
+  }
+  const openDiffs = (): number => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputTextDiff).length;
+
+  it("compare: a server that does not advertise agentShape is told it needs a newer bynk, with no request and no diff", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const c = publish(p.file, CART_DATA);
+    try {
+      const h = shapeHost(p, {}, () => Promise.reject(new Error("must not be asked")));
+      const seen = stubMessages();
+      const diffs = openDiffs();
+      assert.strictEqual(await compareShape(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.deepStrictEqual(seen.infos, ["Bynk: " + NEEDS_NEWER]);
+      assert.ok(!h.requests.includes("bynk/agentShape"));
+      assert.strictEqual(openDiffs(), diffs);
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("compare: a diagnostic with no data is told it needs a newer bynk, with no request and no diff", async function () {
+    this.timeout(60_000);
+    const p = project(RENAMED, LOCK);
+    const c = publish(p.file, undefined);
+    try {
+      const h = shapeHost(p, { agentShape: true }, () => Promise.reject(new Error("must not be asked")));
+      const seen = stubMessages();
+      assert.strictEqual(await compareShape(h, p.root, "shop.Cart"), false);
+      restore();
+      assert.deepStrictEqual(seen.infos, ["Bynk: " + NEEDS_NEWER]);
+      assert.ok(!h.requests.includes("bynk/agentShape"));
+    } finally {
+      c.dispose();
+    }
+  });
+
+  it("compare: a failed request, a malformed answer and a lock that is absent each say so and open no diff", async function () {
+    this.timeout(60_000);
+    const answers: [string, () => Promise<unknown>, string][] = [
+      ["a failed request", () => Promise.reject(new Error("boom")), "Bynk: The language server did not answer, so no shapes are shown."],
+      ["a malformed answer", () => Promise.resolve({ agent: "shop.Cart" }), "Bynk: The language server did not answer with a shape for this class."],
+      ["an absent lock", () => Promise.resolve({ agent: "shop.Cart", lock: "absent", declared: [] }), "Bynk: There is no bynk.schema.lock, so there is no stored shape to compare."],
+    ];
+    for (const [what, answer, message] of answers) {
+      const p = project(RENAMED, LOCK);
+      const c = publish(p.file, CART_DATA);
+      try {
+        const h = shapeHost(p, { agentShape: true }, answer);
+        const seen = stubMessages();
+        const diffs = openDiffs();
+        assert.strictEqual(await compareShape(h, p.root, "shop.Cart"), false, what);
+        restore();
+        assert.deepStrictEqual(seen.infos, [message], what);
+        assert.strictEqual(openDiffs(), diffs, what);
+      } finally {
+        c.dispose();
+      }
     }
   });
 });
