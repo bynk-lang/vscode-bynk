@@ -446,6 +446,7 @@ describe("contract-aware rename (#227)", () => {
       assert.strictEqual(cancel.modals.length, 1, "the modal is reached");
       assert.deepStrictEqual(cancel.modals[0].titles, ["Cancel", "Rename anyway"], "replaces is not offered for a store field");
       assert.deepStrictEqual(cancel.modals[0].closeAffordances, ["Cancel"]);
+      assert.match(cancel.modals[0].options.detail ?? "", /replaces clause on a stored field is not offered yet/, "the stored-field path, not another route to Cancel");
       assert.ok(!cancelled || cancelled.size === 0, "Cancel applies nothing");
       assert.strictEqual(doc.getText(), original);
       restoreModal();
