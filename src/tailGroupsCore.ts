@@ -28,7 +28,11 @@ export interface Occurrence {
 }
 
 export interface ErrorGroup {
+  /** What groups are told apart by. It holds the normalised message, so it never leaves the map. */
   key: string;
+  /** A short opaque id (`g1`, `g2`…) for anything that is shown, referenced or passed to a command: a
+   *  lens command's arguments are readable by every extension, so no message text may be in them. */
+  id: string;
   environment: string;
   worker: string;
   /** Identifier-shaped, else `Error` (P4). */
@@ -81,6 +85,7 @@ function roll(g: ErrorGroup, minute: number): void {
 
 export class ErrorGroups {
   private readonly groups = new Map<string, ErrorGroup>();
+  private nextId = 1;
   /** Groups dropped to stay within `MAX_GROUPS`. */
   evicted = 0;
 
@@ -103,6 +108,7 @@ export class ErrorGroups {
     } else {
       g = {
         key,
+        id: `g${this.nextId++}`,
         environment,
         worker: e.worker,
         name: e.name,

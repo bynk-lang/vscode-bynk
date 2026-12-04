@@ -535,7 +535,14 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
 
 #### Watching production
 
-**Bynk: Watch Production Errors…** runs `bynk tail --format json` for one deployed Worker and counts its exceptions in the status bar (the Problems entries and the trace overlay follow). It is built to be easy to see and easy to stop:
+**Bynk: Watch Production Errors…** runs `bynk tail --format json` for one deployed Worker and shows what it finds in four places while it runs (the sampled-trace overlay follows):
+
+- **Problems.** One Warning per distinct error (grouped by its top `.bynk` frame and message, so "order 4417 not found" and "order 9 not found" are one), at that frame's line, source `bynk production`: `OrderNotFound × 14 in the last hour, last seen 2 min ago (staging)`. It says only the exception's name (when it is an identifier, else `Error`), the count, the age and the environment, never the message, because Problems entries are readable by every installed extension and by Bynk's language-model tools. The line is as of your working copy when the watch started; once you edit that file its entries become Information and say so.
+- **A code lens** over the handler: `⚠ 14 production errors in the last hour (staging)`, which opens the error in the view below.
+- **Production Errors**, a view in the Bynk sidebar (shown only while watching): environment, Worker, error, then each recent occurrence with its redacted message and its frames, which open their source when the file is inside the workspace. Errors with no `.bynk` frame in the workspace are listed under **No `.bynk` frame**. This is the only place the message appears.
+- **The status bar**, counting the exceptions.
+
+It is built to be easy to see and easy to stop:
 
 - **Off until you ask.** Nothing streams when you open a project. Each start shows a modal saying what it reads (exceptions and sampled request traces), which Workers, that it is **kept in memory only and never saved**, how it stops, and the cost and limits: tailing is not stored by Cloudflare and is not documented as billed, it takes one of a Worker's 10 live-log slots (two windows are two slots), Cloudflare may drop messages under heavy traffic without saying so (so counts are lower bounds), and a sampled request adds one log line to the Worker.
 - **Visibly on, one click to stop.** The status bar item exists exactly while a watch does; its menu stops it, and so does **Bynk: Stop Watching Production**. It also stops by itself after `bynk.production.idleMinutes` (60) with no event, and when the window closes. Stopping clears everything it held.

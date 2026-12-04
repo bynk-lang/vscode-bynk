@@ -196,6 +196,31 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.match(noticeText(notices[0]), /Watching production on staging/);
   });
 
+  it("knows each Worker's project root and when the watch started, for placing frames", () => {
+    const hub = make("events");
+    assert.strictEqual(hub.rootOf("staging", "staging-shop-orders"), undefined);
+    assert.strictEqual(hub.startedAt(), undefined);
+    assert.ok(watch(hub).ok);
+    clock += 5000;
+    assert.strictEqual(hub.rootOf("staging", "anything"), project, "one session in the environment: its root");
+    assert.strictEqual(hub.rootOf("production", "staging-shop-orders"), undefined, "an environment that is not watched has no root");
+    assert.strictEqual(hub.startedAt(), clock - 5000);
+  });
+
+  it("keys the root by environment and Worker: two projects watching one environment never cross-resolve", async () => {
+    settings = { ...settings, maxWorkers: 2 };
+    const other = path.join(dir, "other");
+    fs.mkdirSync(other);
+    const hub = make("events");
+    assert.ok(hub.start({ root: project, environment: "staging", context: "shop.orders" }).ok);
+    assert.ok(hub.start({ root: other, environment: "staging", context: "shop.pay" }).ok);
+    await until(() => hub.summary().sessions.filter((s) => s.worker !== undefined).length, (n) => n === 2, "both to report their Worker");
+    // The stand-in names a Worker `<env>-<context>`, dashed, as `tail_started` does.
+    assert.strictEqual(hub.rootOf("staging", "staging-shop-orders"), project);
+    assert.strictEqual(hub.rootOf("staging", "staging-shop-pay"), other);
+    assert.strictEqual(hub.rootOf("staging", "unknown"), undefined, "two sessions and no match: ambiguous, so none");
+  });
+
   it("refuses what the allow-list or the cap does not accept", () => {
     const hub = make("events");
     assert.strictEqual(hub.start({ root: project, environment: "--help" }).ok, false);

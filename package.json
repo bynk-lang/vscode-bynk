@@ -838,7 +838,8 @@
       {
         "command": "bynk.production.stop",
         "title": "Stop Watching Production",
-        "category": "Bynk"
+        "category": "Bynk",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "bynk.addDependency",
@@ -1565,6 +1566,11 @@
       ],
       "view/title": [
         {
+          "command": "bynk.production.stop",
+          "when": "view == bynk.productionErrors && !isWeb && !virtualWorkspace",
+          "group": "navigation@1"
+        },
+        {
           "command": "bynk.query.pickCapability",
           "when": "view == bynk.query && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
@@ -1751,6 +1757,12 @@
           "id": "bynk.environments",
           "name": "Environments",
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
+          "contextualTitle": "Bynk"
+        },
+        {
+          "id": "bynk.productionErrors",
+          "name": "Production Errors",
+          "when": "bynk.production.watching && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         }
       ]
