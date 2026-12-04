@@ -81,6 +81,7 @@ export const ARCHITECTURE_EXPORT: ExportKind = { className: "bynk-diagram bynk-s
 export const COMPONENT_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "component" };
 export const STATE_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "state" };
 export const TIMING_EXPORT: ExportKind = { className: "bynk-diagram bynk-timing", drawingType: "timing" };
+export const DOMAIN_EXPORT: ExportKind = { className: "bynk-diagram bynk-struct", drawingType: "domain" };
 export const DEPLOYMENT_EXPORT: ExportKind = { className: "bynk-diagram bynk-deploy", drawingType: "deployment" };
 
 /** The drawing as one standalone SVG document, at 1:1. */

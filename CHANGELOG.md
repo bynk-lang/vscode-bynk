@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Bynk: Show Domain Model** (#220, slice 2 of the domain model diagram). A UML class diagram of the project's declared types, drawn from the language server's `bynk/typeModel`: a group per unit (folded to start, open it from its toggle), and in it a box per type with its stereotype (`record`, `sum`, `refined`, `alias`, `opaque`) and its fields, variants or base, a defaulted field marked `= …`. A `has` edge runs from a type to each declared type it mentions (between folded units the edges are counted, `×2`). A type at a boundary says so in words under its name, with a heavier outline: `wire` (reaches a service handler or an event, directly or through what it contains), `locked` (reached from an event or agent in `bynk.schema.lock`) and `stored` (held in an agent's `store` field). Click a type to open its declaration, and **Save as SVG** or **PNG** from the toolbar. Opening a unit that would draw more than 150 types asks first. A language server that does not answer `bynk/typeModel`, a project not yet analysed and a failed request are each said on the page. Not yet: edge multiplicity (the server does not send which field a reference comes from), filters, the cursor entry point and **Copy as Mermaid** (later slices). Not available in the web editor.
+
 ### Changed
 
 - **Code for servers older than v0.902.18 removed** (#308, part 2). The extension no longer reads `bynk.schema.lock` itself to decide a rename, no longer falls back on the server's version for field `replaces`, and no longer opens a read-only locked-shape document for a server without the migration-step action. Each of these now rests on the server saying so (`bynk/lockedSymbol`, `experimental.fieldReplaces`); a server that does not leaves the rename as its own and says it needs a newer bynk. Nothing changes for a v0.902.18 or later server.
