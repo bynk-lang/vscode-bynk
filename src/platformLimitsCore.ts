@@ -100,7 +100,7 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
     free: 128 * KB,
     paid: 128 * KB,
     source: "https://developers.cloudflare.com/durable-objects/platform/limits/",
-    note: "Only a class created before bynk v0.309.11 (with `new_classes`) is key-value-backed: 128 KiB per value. The models do not say which a deployed class is, so a write hint names this limit beside the SQLite-backed one.",
+    note: "A class created before bynk v0.309.11 (`new_classes`) is key-value-backed. The models do not say which a deployed class is, so hints name both limits.",
   },
   {
     id: "requestBody",

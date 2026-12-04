@@ -8,7 +8,7 @@
 // gets no hint. An `emit` is not flagged: its transport is not in the model.
 
 import { formatLimit, planName, type LimitId, type Plan } from "./platformLimitsCore";
-import { MAX_SHOWN, unboundedIn, type TypeTable, type Unbounded } from "./payloadHintsCore";
+import { describe, isPos, MAX_SHOWN, unboundedIn, type TypeTable, type Unbounded } from "./payloadHintsCore";
 
 interface Pos {
   line: number;
@@ -34,56 +34,22 @@ export interface ProducerHint {
   message: string;
 }
 
-/** Split `Name[a, b]` into its name and top-level arguments; `undefined` for a malformed text. */
-function parseType(text: string): { name: string; args: string[] } | undefined {
-  const t = text.trim();
-  const open = t.indexOf("[");
-  if (open < 0) return /^[A-Za-z_][\w.]*$/.test(t) ? { name: t, args: [] } : undefined;
-  if (!t.endsWith("]")) return undefined;
-  const name = t.slice(0, open).trim();
-  if (!/^[A-Za-z_][\w.]*$/.test(name)) return undefined;
-  const args: string[] = [];
-  let depth = 0;
-  let start = open + 1;
-  for (let i = open + 1; i < t.length - 1; i++) {
-    const c = t[i];
-    if (c === "[") depth++;
-    else if (c === "]") depth--;
-    else if (c === "," && depth === 0) {
-      args.push(t.slice(start, i).trim());
-      start = i + 1;
-    }
-    if (depth < 0) return undefined;
-  }
-  if (depth !== 0) return undefined;
-  args.push(t.slice(start, t.length - 1).trim());
-  return args.every((a) => a !== "") ? { name, args } : undefined;
-}
-
 /** The places in a value of type `text` that have no size bound, as far as the text and the
  *  optional type table settle it. */
 export function unboundedInType(text: string, table?: TypeTable): Unbounded[] {
-  const parsed = parseType(text);
-  if (!parsed) return [];
-  const { name, args } = parsed;
-  if (name === "Bytes" && args.length === 0) return [{ path: "", kind: "Bytes", type: "Bytes" }];
-  if (name === "List" && args.length === 1) return [{ path: "", kind: "List", type: text.trim() }];
-  if (name === "Map" && args.length === 2) return [{ path: "", kind: "Map", type: text.trim() }];
-  if (name === "Option" && args.length === 1) return unboundedInType(args[0], table);
-  if (args.length === 0 && table && table.types.some((t) => t.name === name)) {
-    return unboundedIn({ kind: "Named", name } as never, "", table);
+  const t = text.trim();
+  // `Name` or `Name[args]`, with the brackets balanced; anything else is no fact.
+  const m = /^([A-Za-z_][\w.]*)(?:\[(.+)\])?$/.exec(t);
+  let depth = 0;
+  for (const c of t) if ((c === "[" ? ++depth : c === "]" ? --depth : 0) < 0) return [];
+  if (!m || depth !== 0) return [];
+  const [, name, inner] = m;
+  if (inner !== undefined) {
+    if (name === "Option") return unboundedInType(inner, table);
+    return name === "List" || name === "Map" ? [{ path: "", kind: name, type: t }] : [];
   }
-  return [];
-}
-
-function describe(found: Unbounded[]): string {
-  const shown = found.slice(0, MAX_SHOWN).map((u) => (u.path === "" ? `a \`${u.type}\`` : `\`${u.path}\` (\`${u.type}\`)`));
-  const more = found.length - shown.length;
-  return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
-}
-
-function isPos(v: unknown): v is Pos {
-  return typeof v === "object" && v !== null && Number.isInteger((v as Pos).line) && Number.isInteger((v as Pos).character);
+  if (name === "Bytes") return [{ path: "", kind: "Bytes", type: "Bytes" }];
+  return table?.types.some((x) => x.name === name) ? unboundedIn({ kind: "Named", name } as never, "", table) : [];
 }
 
 function isArchWrite(v: unknown): v is ArchWriteLike {

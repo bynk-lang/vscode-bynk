@@ -6,6 +6,7 @@
 // The count is never guessed: the hint says "may", names the collection as written, and
 // cites the plan's limit from the one limits table (`platformLimitsCore.ts`).
 
+import { isPos } from "./payloadHintsCore";
 import { formatLimit, planName, type Plan } from "./platformLimitsCore";
 
 export type RepeatKind = "fold" | "map" | "loop" | "recursion";
@@ -43,10 +44,6 @@ export interface SubrequestHint extends Repetition {
   message: string;
   /** Short text for the code lens. */
   lens: string;
-}
-
-function isPos(v: unknown): v is Pos {
-  return typeof v === "object" && v !== null && Number.isInteger((v as Pos).line) && Number.isInteger((v as Pos).character);
 }
 
 /** The marking, if the server gave a well-formed one; anything else is no fact. */

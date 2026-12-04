@@ -83,6 +83,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
     // The server may not have analysed the project yet: no handlers is not an answer
     // to keep, so it is not stamped; the next round (`onDidCommitRound`) asks again.
     if (symbols.length === 0) return;
+    const skip = (what: string, err: unknown): void => output.debug(`bynk limits: no ${what} for ${doc.uri.fsPath}: ${String(err)}`);
     const add = (range: vscode.Range, message: string, limit: LimitId): void => {
       const d = new vscode.Diagnostic(range, message, vscode.DiagnosticSeverity.Information);
       d.source = LIMITS_SOURCE;
@@ -96,7 +97,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
     try {
       arch = await requestArchitectureModel(client, hub, key);
     } catch (err) {
-      output.debug(`bynk limits: no architecture model for ${doc.uri.fsPath}: ${String(err)}`);
+      skip("architecture model", err);
     }
     const sameUri = (u: string): string => vscode.Uri.parse(u).toString();
     const statesDone = new Set<string>();
@@ -112,7 +113,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
           for (const hint of payloadHints(payload.model, plan)) add(handlerRange, hint.message, hint.limit);
         }
       } catch (err) {
-        output.debug(`bynk limits: ${h.owner}.${h.symbol.name}: ${String(err)}`);
+        skip(`wire contract of ${h.owner}.${h.symbol.name}`, err);
       }
       // Subrequests (#3791): the calls the server marks as repeated.
       try {
@@ -122,7 +123,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
           found.push({ range: handlerRange, text: hint.lens, position });
         }
       } catch (err) {
-        output.debug(`bynk limits: no sequence model for ${h.owner}.${h.symbol.name}: ${String(err)}`);
+        skip(`sequence model of ${h.owner}.${h.symbol.name}`, err);
       }
       // KV puts and queue sends (#3804): the handler's own writes, at the write.
       const inHandler = writesIn(arch, key, h.symbol.range, sameUri);
@@ -137,7 +138,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
         }
       } catch (err) {
         // A service's handler is not an agent's: the server answers nothing for it.
-        output.debug(`bynk limits: no state model for ${h.owner}: ${String(err)}`);
+        skip(`state model of ${h.owner}`, err);
       }
     }
     // A newer edit has superseded this analysis.

@@ -163,10 +163,16 @@ export function unboundedIn(ref: WcRef, path: string, model: TypeTable): Unbound
   return out;
 }
 
-function describe(found: Unbounded[]): string {
+/** The unbounded places, as a clause: the first few, then a count of the rest. */
+export function describe(found: Unbounded[]): string {
   const shown = found.slice(0, MAX_SHOWN).map((u) => (u.path === "" ? `a \`${u.type}\`` : `\`${u.path}\` (\`${u.type}\`)`));
   const more = found.length - shown.length;
   return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
+}
+
+/** A `{line, character}` position off the wire. */
+export function isPos(v: unknown): v is { line: number; character: number } {
+  return typeof v === "object" && v !== null && Number.isInteger((v as { line: number }).line) && Number.isInteger((v as { character: number }).character);
 }
 
 /** The hints for one handler on `plan`: none when nothing is certain. */

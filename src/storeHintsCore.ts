@@ -10,7 +10,7 @@
 // key-value-backed one (128 KiB), so the message names both limits and does not assume either.
 
 import { formatLimit, type Plan } from "./platformLimitsCore";
-import { MAX_SHOWN, unboundedIn, type TypeTable, type Unbounded } from "./payloadHintsCore";
+import { describe, isPos, MAX_SHOWN, unboundedIn, type TypeTable, type Unbounded } from "./payloadHintsCore";
 import type { WcRef } from "./webview/wireContractTypes";
 
 interface Pos {
@@ -41,16 +41,6 @@ function asRef(v: unknown): WcRef | undefined {
   if (typeof v !== "object" || v === null) return undefined;
   const kind = (v as { kind?: unknown }).kind;
   return typeof kind === "string" && REF_KINDS.has(kind) ? (v as WcRef) : undefined;
-}
-
-function describe(found: Unbounded[]): string {
-  const shown = found.slice(0, MAX_SHOWN).map((u) => (u.path === "" ? `a \`${u.type}\`` : `\`${u.path}\` (\`${u.type}\`)`));
-  const more = found.length - shown.length;
-  return shown.join(", ") + (more > 0 ? ` and ${more} more` : "");
-}
-
-function isPos(v: unknown): v is Pos {
-  return typeof v === "object" && v !== null && Number.isInteger((v as Pos).line) && Number.isInteger((v as Pos).character);
 }
 
 function isWrite(v: unknown): v is WriteLike {
