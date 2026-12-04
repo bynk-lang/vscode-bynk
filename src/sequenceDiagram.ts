@@ -54,7 +54,8 @@ export function registerSequenceDiagram(
       if (shared.handle(message)) return;
       // #218: the trace picker's Show Request Timing.
       if (isShowTiming(message)) {
-        void vscode.commands.executeCommand("bynk.showRequestTiming", message.id, message.compareId);
+        // The key goes in an object: as a bare string, `dev:r1` reads as a URI to the virtual-workspace guard.
+        void vscode.commands.executeCommand("bynk.showRequestTiming", { id: message.id, ...(message.compareId ? { compareId: message.compareId } : {}) });
         return;
       }
       // #224: the production note's link to the sampling setting.

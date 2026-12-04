@@ -19,6 +19,7 @@ import {
   sameRouteShape,
   tickLabel,
   TIMING_NOTE,
+  showTimingArgs,
   toMermaidGantt,
 } from "../../src/requestTimingCore";
 import type { StepView, TraceView } from "../../src/requestTraceCore";
@@ -365,5 +366,21 @@ describe("an export of a production request (#224)", () => {
 
   it("matches a production pattern route with the local concrete path of the same route (slice 3's rule, across sources)", () => {
     assert.ok(sameRouteShape(view({ id: "dev:a", route: "GET /orders/42" }), view({ id: "prod:s:w:b", route: "GET /orders/:id", source: prodSource })));
+  });
+});
+
+describe("showTimingArgs (a key must not be a bare first argument)", () => {
+  it("reads a key and its comparison from an object", () => {
+    assert.deepStrictEqual(showTimingArgs({ id: "prod:staging:w:5d5e", compareId: "dev:r1" }), { id: "prod:staging:w:5d5e", compareId: "dev:r1" });
+    assert.deepStrictEqual(showTimingArgs({ id: "dev:r1" }), { id: "dev:r1", compareId: undefined });
+  });
+  it("still reads the older bare-string form, and nothing for the palette's no argument", () => {
+    assert.deepStrictEqual(showTimingArgs("r1", "r2"), { id: "r1", compareId: "r2" });
+    assert.deepStrictEqual(showTimingArgs(undefined), { id: undefined, compareId: undefined });
+  });
+  it("ignores what is not text", () => {
+    assert.deepStrictEqual(showTimingArgs({ id: 5, compareId: {} }), { id: undefined, compareId: undefined });
+    assert.deepStrictEqual(showTimingArgs(5, 6), { id: undefined, compareId: undefined });
+    assert.deepStrictEqual(showTimingArgs({ id: "" }), { id: undefined, compareId: undefined });
   });
 });

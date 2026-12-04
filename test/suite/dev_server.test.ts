@@ -213,7 +213,9 @@ describe("Bynk dev server (#2094)", () => {
       assert.ok(v !== undefined, `expected ${what}`);
       return v;
     };
-    const timing = (...args: string[]) => vscode.commands.executeCommand<Snapshot | undefined>("bynk.showRequestTiming", ...args);
+    // Keys go in an object: as a bare string, `dev:r1` reads as a URI to the virtual-workspace guard.
+    const timing = (id?: string, compareId?: string) =>
+      vscode.commands.executeCommand<Snapshot | undefined>("bynk.showRequestTiming", id === undefined ? undefined : { id, ...(compareId ? { compareId } : {}) });
     process.env.BYNK_FAKE_DEV = "traces";
     process.env.BYNK_FAKE_TRACE_SECOND = "1";
     try {
