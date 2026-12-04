@@ -14,6 +14,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
+import { hasTypeModelCapability } from "./domainModelCore";
 import { fieldReplacesInsertion, type FieldInsertion } from "./fieldReplacesInsertCore";
 import { projectRootFor } from "./projectRoots";
 import {
@@ -99,7 +100,7 @@ async function findDeclaration(edit: vscode.WorkspaceEdit, current: vscode.Uri):
 async function requestTypeModel(deps: RenameDeps, uri: vscode.Uri, found: Found): Promise<TypeModelAnswer> {
   const client = deps.client();
   const experimental = client?.initializeResult?.capabilities.experimental as Record<string, unknown> | undefined;
-  if (!client || experimental?.typeModel !== true) return { status: "missing" };
+  if (!client || !hasTypeModelCapability(experimental)) return { status: "missing" };
   try {
     const root = await projectRootFor(uri);
     const params = { textDocument: { uri: uri.toString() } };

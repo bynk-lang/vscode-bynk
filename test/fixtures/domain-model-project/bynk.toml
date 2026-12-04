@@ -1,0 +1,11 @@
+# The project the domain-model fixture (test/fixtures/type-model.json) was captured
+# from, by asking the pinned bynk-lsp for `bynk/typeModel` (#220, slice 1), and the
+# one the real-toolchain contract test asks again. The sources are the compiler's own
+# test project for the request (bynk-lsp/tests/type_model_request.rs), plus an
+# unused type and a refined collection.
+[project]
+name = "domain-model-fixture"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
