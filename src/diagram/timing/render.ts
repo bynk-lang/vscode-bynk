@@ -6,7 +6,7 @@ import {
   buildComparison,
   buildTimeline,
   type Comparison,
-  TIMING_NOTE,
+  timingNote,
   type Timeline,
   type TimingSource,
 } from "../../requestTimingCore";
@@ -57,7 +57,7 @@ export function renderTiming(
           ]
         : [{ timeline, heading: heading(timeline, "") }],
       comparison,
-      footer: TIMING_NOTE,
+      footer: timingNote(comparison ? [comparison.a, comparison.b] : [timeline]),
     },
     opts.measure,
   );

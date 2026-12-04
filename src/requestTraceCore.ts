@@ -31,6 +31,9 @@ export interface TraceStep {
   /** What was called: `Db.query`, `shop.payment.authorise`, `Ledger.tally`. */
   target: string;
   span: TraceSpan | null;
+  /** Milliseconds from the start of its request to the start of the step, when the runtime reports it
+   *  (`start_ms`, optional; absent from an older runtime). */
+  startMs?: number;
   ms: number;
   outcome: StepOutcome;
   /** A `call` step (v0.632.2): the id of the callee's own request event. */
@@ -126,6 +129,7 @@ function parseStep(raw: unknown): TraceStep | undefined {
     outcome,
   };
   if (typeof raw.request === "string") step.request = raw.request;
+  if (typeof raw.start_ms === "number" && Number.isFinite(raw.start_ms) && raw.start_ms >= 0) step.startMs = raw.start_ms;
   return step;
 }
 

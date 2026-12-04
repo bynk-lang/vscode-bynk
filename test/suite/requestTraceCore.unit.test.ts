@@ -102,6 +102,26 @@ describe("the request event", () => {
   });
 });
 
+describe("start_ms on a step (slice 5)", () => {
+  it("reads a finite, non-negative offset and nothing else", () => {
+    const t = parseRequestEvent(
+      {
+        id: "r",
+        route: "GET /",
+        steps: [
+          { kind: "capability", target: "Db.q", ms: 1, start_ms: 2.5 },
+          { kind: "capability", target: "Db.q", ms: 1 },
+          { kind: "capability", target: "Db.q", ms: 1, start_ms: -1 },
+          { kind: "capability", target: "Db.q", ms: 1, start_ms: "3" },
+          { kind: "capability", target: "Db.q", ms: 1, start_ms: null },
+        ],
+      },
+      0,
+    );
+    assert.deepStrictEqual(t?.steps.map((x) => x.startMs), [2.5, undefined, undefined, undefined, undefined]);
+  });
+});
+
 describe("TraceStore", () => {
   it("keeps the newest traces per handler, and the newest handlers", () => {
     const s = new TraceStore();

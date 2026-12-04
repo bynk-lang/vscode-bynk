@@ -19,6 +19,9 @@ import {
   sameRouteShape,
   tickLabel,
   TIMING_NOTE,
+  STARTS_NOTE,
+  PARTLY_NOTE,
+  timingNote,
   showTimingArgs,
   toMermaidGantt,
 } from "../../src/requestTimingCore";
@@ -335,7 +338,7 @@ describe("Copy as Mermaid: a gantt chart", () => {
 
   it("says what the longest chain is", () => {
     assert.ok(CRITICAL_NOTE.includes("longest step at each level"));
-    assert.ok(CRITICAL_NOTE.includes("every step runs in turn"), "and why it is not called the critical path");
+    assert.ok(CRITICAL_NOTE.includes("not computed as the critical path"), "and why it is not called the critical path");
   });
 });
 
@@ -397,5 +400,49 @@ describe("a callee joined by source-qualified key (#224)", () => {
     const t = buildTimeline({ trace: root, nested: { "dev:c1": callee } });
     assert.strictEqual(t.unjoined, 0);
     assert.ok(t.rows.some((r) => r.label === "POST /authorise"), "the callee has its own row");
+  });
+});
+
+describe("start_ms: a reported start is drawn where it began (slice 5)", () => {
+  it("lays a step at its reported start, so steps can overlap, and an unreported one after the step before", () => {
+    const p = layoutSteps([{ ms: 4, startMs: 1 }, { ms: 3, startMs: 2 }, { ms: 2 }], 10);
+    assert.deepStrictEqual(p, [{ start: 11, end: 15 }, { start: 12, end: 15 }, { start: 15, end: 17 }]);
+  });
+  it("without start times behaves as before: end to end", () => {
+    assert.deepStrictEqual(layoutSteps([{ ms: 1 }, { ms: 2 }], 0), [{ start: 0, end: 1 }, { start: 1, end: 3 }]);
+  });
+
+  const root = (steps: Array<Partial<StepView> & { target: string; ms: number }>): TraceView => view({ id: "dev:r1", durationMs: 10, steps: steps.map((s) => step(s)) });
+
+  it("draws overlapping steps and the request's span reaches the latest end", () => {
+    const t = buildTimeline({ trace: root([{ target: "A.x", ms: 6, startMs: 0 }, { target: "B.y", ms: 6, startMs: 3 }]), nested: {} });
+    const bar = (l: string) => t.bars.find((b) => b.label === l)!;
+    assert.deepStrictEqual([bar("A.x").start, bar("A.x").end, bar("B.y").start, bar("B.y").end], [0, 6, 3, 9]);
+    assert.strictEqual(t.starts, "all");
+    assert.strictEqual(t.end, 10);
+  });
+  it("says which: none, some, or all of the steps reported a start", () => {
+    const none = buildTimeline({ trace: root([{ target: "A.x", ms: 1 }]), nested: {} });
+    const some = buildTimeline({ trace: root([{ target: "A.x", ms: 1, startMs: 0 }, { target: "B.y", ms: 1 }]), nested: {} });
+    const all = buildTimeline({ trace: root([{ target: "A.x", ms: 1, startMs: 0 }]), nested: {} });
+    assert.deepStrictEqual([none.starts, some.starts, all.starts], ["none", "partly", "all"]);
+    assert.strictEqual(timingNote([none]), TIMING_NOTE);
+    assert.strictEqual(timingNote([all]), STARTS_NOTE);
+    assert.strictEqual(timingNote([some]), PARTLY_NOTE);
+    assert.strictEqual(timingNote([all, none]), PARTLY_NOTE, "a comparison of a timed and an untimed trace is not claimed as either");
+    assert.ok(toMermaidGantt(all).includes(STARTS_NOTE) && !toMermaidGantt(all).includes("Durations only"));
+    assert.ok(toMermaidGantt(none).includes(TIMING_NOTE));
+  });
+  it("counts a callee's steps too, and starts it where its call does", () => {
+    const callee = view({ id: "dev:c1", steps: [step({ target: "Db.q", ms: 1 })] });
+    const caller = view({
+      id: "dev:r1",
+      durationMs: 6,
+      steps: [step({ kind: "call", target: "o.a", ms: 2, startMs: 3, request: "c1" })],
+      callees: { 0: { id: "dev:c1", context: "shop", route: "GET /a", status: 200, durationMs: 1 } },
+    });
+    const t = buildTimeline({ trace: caller, nested: { "dev:c1": callee } });
+    assert.strictEqual(t.starts, "partly");
+    assert.strictEqual(t.bars.find((b) => b.label === "Db.q")!.start, 3, "the callee's step begins where the call did");
   });
 });
