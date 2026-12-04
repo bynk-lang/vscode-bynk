@@ -48,6 +48,8 @@ export interface StepHost {
   projectFile(root: vscode.Uri): string | undefined;
   /** Every project root the tree knows. */
   roots(): vscode.Uri[];
+  /** A line for the extension's own output channel (what the user cannot act on). */
+  log?(line: string): void;
 }
 
 /** A class the State Migrations node shows as waiting on a step or on a build. */
@@ -328,12 +330,6 @@ async function showLockedShape(root: vscode.Uri, cls: string, changed: string): 
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
-let channel: vscode.OutputChannel | undefined;
-/** The output channel's line: what the user cannot act on goes here, not into a message. */
-function log(line: string): void {
-  (channel ??= vscode.window.createOutputChannel("Bynk Migration Step")).appendLine(line);
-}
-
 /** How long a command waits for the server's diagnostics on a file it has just opened
  *  (the server publishes for open documents), at most. */
 const DIAGNOSTICS_WAIT_MS = 1500;
@@ -518,7 +514,7 @@ export async function compareShape(host: StepHost, root: vscode.Uri, cls: string
   try {
     raw = await client.sendRequest<unknown>("bynk/agentShape", { textDocument: { uri: located.uri.toString() }, agent: cls }, cancel.token);
   } catch (e) {
-    log(`[compare] bynk/agentShape failed for ${cls}: ${String(e)}`);
+    host.log?.(`[compare] bynk/agentShape failed for ${cls}: ${String(e)}`);
     void vscode.window.showInformationMessage("Bynk: The language server did not answer, so no shapes are shown.");
     return false;
   } finally {

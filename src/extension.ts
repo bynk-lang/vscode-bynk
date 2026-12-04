@@ -169,7 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
   // #2097: the Bynk activity-bar project tree — units, `consumes` edges and
   // declarations — on the same refresh hub and model cache as the views.
-  registerProjectTree(context, viewRefresh, approvals);
+  registerProjectTree(context, viewRefresh, approvals, (line) => output.appendLine(line));
   // #148: the Query view — events, capabilities, reachability and untested code.
   registerQueryView(context, viewRefresh);
   // #146: the Impact view — everything that depends on a type, event or service.

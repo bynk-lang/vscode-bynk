@@ -114,7 +114,9 @@ export function findStoreField(text: string, agent: string, field: string): numb
 export function renameInsertion(text: string, offer: { from: string; to: string }, agent: string): FieldInsertion {
   const start = findStoreField(text, agent, offer.to);
   if (start === undefined) return { ok: false, reason: `the \`store ${offer.to}\` field was not found in \`agent ${agent}\`.` };
-  return fieldReplacesInsertion(text, start, offer.from);
+  // A `store` field's annotations (`@ttl`, `@indexed`) can start the next line: the scan
+  // refuses what it cannot tell (`store: true`).
+  return fieldReplacesInsertion(text, start, offer.from, { store: true });
 }
 
 export const RENAME_PICK = "Rename with replaces";

@@ -135,6 +135,12 @@ describe("migrationRenameCore: findStoreField and renameInsertion", () => {
     const ins = renameInsertion(SRC.replace("Cell[String]\n", "Cell[String] replaces owner\n"), { from: "owner", to: "ownerName" }, "Cart");
     assert.strictEqual(ins.ok, false);
   });
+  it("refuses a store field whose next line starts with an annotation (it may belong to that field)", () => {
+    const text = SRC.replace("  store ownerName: Cell[String]\n", "  store ownerName: Cell[String]\n  @ttl(60)\n");
+    const ins = renameInsertion(text, { from: "owner", to: "ownerName" }, "Cart");
+    assert.strictEqual(ins.ok, false);
+    if (!ins.ok) assert.match(ins.reason, /annotation/);
+  });
   it("refuses when the field is not found", () => assert.strictEqual(renameInsertion(SRC, { from: "owner", to: "missing" }, "Cart").ok, false));
 });
 

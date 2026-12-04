@@ -84,6 +84,11 @@ export function modalSpec(ctx: RenameContext, offer: ReplacesOffer, newName: str
   const lines = [describe(ctx), "", "Without replaces this breaks:", ...breaks(ctx).map((b) => `- ${b}`)];
   if (offer.ok) {
     lines.push("", `Rename with replaces writes "replaces ${oldName}" so stored state, locked history and old names are read under the new name.`);
+    if (ctx.kind === "field" && ctx.storeDecl) {
+      lines.push(
+        `Stored records keep their value under ${oldName}; keep the clause while any stored version in bynk.schema.lock holds that name (bynk.field.replaces_needed), and delete it once bynk.field.replaces_settled says so.`,
+      );
+    }
   } else {
     lines.push("", `Rename with replaces is not offered: ${offer.reason}`);
   }

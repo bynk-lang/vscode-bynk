@@ -164,6 +164,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
   constructor(
     private readonly hub: ViewRefresh,
     private readonly migrations: MigrationsStore,
+    private readonly log?: (line: string) => void,
   ) {}
 
   /** Tie refreshes to the view's visibility. */
@@ -529,6 +530,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
       },
       projectFile: (root) => this.projectFile(root),
       roots: () => this.projects.map((p) => p.root),
+      log: this.log,
     };
   }
 
@@ -691,11 +693,12 @@ export function registerProjectTree(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
   approvals?: ApprovalState,
+  log?: (line: string) => void,
 ): ProjectTreeProvider {
   // #2468: the State Migrations node's store and commands.
   const migrations = sharedMigrationsStore();
   registerMigrations(context, migrations);
-  const provider = new ProjectTreeProvider(hub, migrations);
+  const provider = new ProjectTreeProvider(hub, migrations, log);
   const view = vscode.window.createTreeView("bynk.project", {
     treeDataProvider: provider,
     showCollapseAll: true,

@@ -387,6 +387,14 @@ export type RenameContext =
        *  (`bynk.field.replaces_unknown`). `false` unless the lock lists the field
        *  by name: an entry with no listed fields does not record it. */
       lockRecordsField: boolean;
+      /** The server's `bynk/lockedSymbol` answered for this declaration, so the
+       *  lock fact is the server's and not the extension's own read. A `store`
+       *  field's `replaces` is offered only then (`fieldOffer`). */
+      lockedSymbolAnswered?: boolean;
+      /** The declaration is an agent's own `store` field, not a record field
+       *  whose type an agent stores (that also has `"store"` in `where`). Only
+       *  the declaration is offered `replaces` as a store field is. */
+      storeDecl?: true;
       declRange: OffsetRange;
     }
   | { kind: "unknown" };
@@ -432,6 +440,7 @@ export function classifyRename(input: ClassifyInput): RenameContext {
         owner,
         name: syntax.name,
         where: [store ? "store" : "event", "locked"],
+        ...(store ? { storeDecl: true as const } : {}),
         hasReplaces: syntax.hasReplaces,
         lockRecordsField: entry.fields.includes(syntax.name),
         declRange: syntax.range,
@@ -518,10 +527,12 @@ function classifyByLockedSymbol(input: ClassifyInput, ls: Exclude<LockedSymbolRe
     owner: store ? syntax.agent : syntax.event,
     name: syntax.name,
     where: [store ? "store" : "event", "locked"],
+    ...(store ? { storeDecl: true as const } : {}),
     hasReplaces: syntax.hasReplaces,
     // `recorded` is the server's answer for the field's current name, which is the
     // name a `replaces` clause would give.
     lockRecordsField: a.recorded,
+    lockedSymbolAnswered: true,
     declRange: syntax.range,
   };
 }
@@ -629,10 +640,12 @@ export function replacesOffer(ctx: RenameContext, serverVersion: string | undefi
  *  (`experimental.fieldReplaces`, bynk-lang/bynk#4975, else its reported
  *  version), a lock that records the old name, and a declaration whose
  *  single-line shape the insertion recognises; `insertion` is `undefined` when
- *  the declaration could not be read. A field stored by an agent is not offered:
- *  the server does not rename a `store` field up to v0.884.8 (bynk-lang/bynk#4980),
- *  so there one is not reached through F2. A later server does rename it, and
- *  then the modal is raised without this offer: only Cancel and Rename anyway. */
+ *  the declaration could not be read. A `store` field (renamed by the server
+ *  since bynk-lang/bynk#4980) is offered only on the server's own say-so, not a
+ *  version: the server advertises `experimental.fieldReplaces` and answered
+ *  `bynk/lockedSymbol` that the lock records the field. The version fallback and
+ *  the extension's own lock read never offer it: with either, the modal is
+ *  warn-only, and says why. */
 export function fieldOffer(
   ctx: RenameContext,
   serverVersion: string | undefined,
@@ -641,8 +654,14 @@ export function fieldOffer(
 ): ReplacesOffer {
   if (ctx.kind === "agentClass") return replacesOffer(ctx, serverVersion);
   if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
-  if (ctx.where.includes("store")) {
-    return { ok: false, reason: "a replaces clause on a stored field is not offered yet (bynk-lang/bynk#4980)." };
+  if (ctx.where.includes("store") && !ctx.storeDecl) {
+    // A record field whose type an agent stores: the server answers nothing by
+    // position for it yet (bynk-lang/bynk#4981), so no clause is offered.
+    return { ok: false, reason: "a replaces clause on a record field held in agent state is not offered yet (bynk-lang/bynk#4981)." };
+  }
+  if (ctx.storeDecl) {
+    if (fieldReplacesFlag !== true) return { ok: false, reason: "this server does not say it parses replaces on a stored field (experimental.fieldReplaces)." };
+    if (ctx.lockedSymbolAnswered !== true) return { ok: false, reason: "this server did not say whether bynk.schema.lock records the field (bynk/lockedSymbol)." };
   }
   const base = replacesOffer(ctx, serverVersion, fieldReplacesFlag);
   if (!base.ok) return base;
