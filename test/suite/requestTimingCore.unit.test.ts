@@ -228,6 +228,33 @@ describe("buildComparison", () => {
     assert.ok(!sameRouteShape(view({ id: "1" }), view({ id: "2", context: "other" })));
     assert.ok(!sameRouteShape(view({ id: "1", route: "GET /a" }), view({ id: "2", route: "POST /a" })));
   });
+
+  it("matches a local request with the declared pattern a deployed Worker reports, either way round", () => {
+    const local = (route: string) => view({ id: "1", route });
+    const prod = (route: string) => view({ id: "2", route });
+    for (const [concrete, pattern] of [
+      ["GET /orders/1", "GET /orders/:id"],
+      ["GET /users/alice", "GET /users/:name"],
+      ["GET /orders/abc", "GET /orders/:id"],
+      ["GET /files/a/b/c", "GET /files/*key"],
+    ]) {
+      assert.ok(sameRouteShape(local(concrete), prod(pattern)), `${concrete} / ${pattern}`);
+      assert.ok(sameRouteShape(prod(pattern), local(concrete)), `${pattern} / ${concrete}`);
+    }
+    assert.ok(!sameRouteShape(local("GET /orders/1/extra"), prod("GET /orders/:id")));
+    assert.ok(!sameRouteShape(local("POST /orders/1"), prod("GET /orders/:id")));
+    assert.ok(!sameRouteShape(local("GET /orders/1"), prod("POST (unmatched)")));
+    assert.ok(!sameRouteShape(local("GET /orders/1"), view({ id: "3", route: "GET /orders/:id", context: "other" })));
+    // Two patterns are the same route only by their own shape.
+    assert.ok(sameRouteShape(prod("GET /orders/:id"), prod("GET /orders/:order")));
+    assert.ok(!sameRouteShape(prod("GET /orders/:id"), prod("GET /users/:id")));
+    // A value-like literal of a pattern is not a parameter: it must be equal, not just fold to one.
+    assert.ok(!sameRouteShape(local("GET /api/2023/7"), prod("GET /api/2024/:id")));
+    assert.ok(!sameRouteShape(prod("GET /api/2024/:id"), local("GET /api/2023/7")));
+    assert.ok(sameRouteShape(local("GET /api/2024/7"), prod("GET /api/2024/:id")));
+    assert.ok(!sameRouteShape(prod("GET /api/2024/:id"), prod("GET /api/2023/:id")));
+    assert.ok(!sameRouteShape(prod("GET /files/*key"), prod("GET /files/:id")));
+  });
 });
 
 describe("the time axis", () => {

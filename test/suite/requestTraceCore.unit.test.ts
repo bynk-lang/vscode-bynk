@@ -9,12 +9,14 @@ import { chooseTraceEvents, parseDevEvent, devArgs, TRACE_EVENTS_MIN_VERSION } f
 import {
   compareTraces,
   formatMs,
+  isRoutePattern,
   MAX_TRACED_HANDLERS,
   MAX_TRACES_PER_HANDLER,
   newestTraceTarget,
   overlayTrace,
   parseFrameLocation,
   parseRequestEvent,
+  routeMatchesPattern,
   routeShape,
   type RequestTrace,
   sameRoute,
@@ -244,6 +246,52 @@ describe("routeShape", () => {
     assert.strictEqual(routeShape("GET /orders/ord_2024x9?x=1"), "GET /orders/:");
     assert.strictEqual(routeShape("POST /orders"), "POST /orders");
     assert.strictEqual(routeShape("GET /health/live"), "GET /health/live");
+  });
+
+  it("folds a declared pattern's parameter segments, so a production route has a stable bucket", () => {
+    assert.strictEqual(routeShape("POST /orders/:id"), "POST /orders/:");
+    assert.strictEqual(routeShape("GET /files/*key"), "GET /files/*");
+    assert.notStrictEqual(routeShape("GET /files/*key"), routeShape("GET /files/:id"));
+    assert.strictEqual(routeShape("GET /orders/:id/lines/:line"), "GET /orders/:/lines/:");
+    assert.strictEqual(routeShape("POST (unmatched)"), "POST (unmatched)");
+    // The local value and the production pattern now share a bucket; a slug does not (see below).
+    assert.strictEqual(routeShape("GET /orders/1"), routeShape("GET /orders/:id"));
+    assert.notStrictEqual(routeShape("GET /users/alice"), routeShape("GET /users/:name"));
+  });
+});
+
+describe("routeMatchesPattern", () => {
+  const yes = (concrete: string, pattern: string) =>
+    assert.ok(routeMatchesPattern(concrete, pattern), `${concrete} should match ${pattern}`);
+  const no = (concrete: string, pattern: string) =>
+    assert.ok(!routeMatchesPattern(concrete, pattern), `${concrete} should not match ${pattern}`);
+
+  it("matches a value, a slug and a rest segment against a declared pattern", () => {
+    yes("GET /orders/1", "GET /orders/:id");
+    yes("GET /orders/abc", "GET /orders/:id");
+    yes("GET /users/alice", "GET /users/:name");
+    yes("get /orders/9?x=1", "GET /orders/:id");
+    yes("GET /files/a/b/c", "GET /files/*key");
+    yes("GET /files", "GET /files/*key");
+    yes("GET /orders/1/lines/7", "GET /orders/:id/lines/:line");
+    yes("POST /_bynk/call/payment", "POST /_bynk/call/payment");
+  });
+
+  it("does not match a different method, shape, literal or empty segment", () => {
+    no("POST /orders/1", "GET /orders/:id");
+    no("GET /orders/1/extra", "GET /orders/:id");
+    no("GET /orders", "GET /orders/:id");
+    no("GET /orders/", "GET /orders/:id");
+    no("GET /carts/1", "GET /orders/:id");
+    no("GET /orders/1/lines", "GET /orders/:id/lines/:line");
+    no("GET /x", "POST (unmatched)");
+  });
+
+  it("tells a declared pattern from a concrete path", () => {
+    assert.ok(isRoutePattern("POST /orders/:id"));
+    assert.ok(isRoutePattern("GET /files/*key"));
+    assert.ok(!isRoutePattern("GET /orders/42"));
+    assert.ok(!isRoutePattern("POST (unmatched)"));
   });
 });
 
