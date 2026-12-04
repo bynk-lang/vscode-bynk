@@ -113,8 +113,11 @@ export class IngestQueue<T> {
 // -- Reconnection (3.3) --
 
 /** Seconds before each retry. */
-export const BACKOFF_SECONDS = [2, 4, 8, 16, 30, 60] as const;
-export const MAX_ATTEMPTS = 5;
+export const BACKOFF_SECONDS = [2, 4, 8, 16, 30] as const;
+/** One attempt per entry of `BACKOFF_SECONDS`: the cap is the safety control, and a delay that
+ *  no attempt could reach (the design note's first draft listed a sixth, 60 s) is not kept.
+ *  `reconnectDelayMs` still clamps to the last entry, so a longer schedule is one edit. */
+export const MAX_ATTEMPTS = BACKOFF_SECONDS.length;
 /** A stream this long without a drop starts the attempts over. */
 export const RESET_AFTER_MS = 10 * 60 * 1000;
 /** Jitter: the delay is scaled by a factor in `[1 - JITTER, 1 + JITTER]`. */
@@ -130,7 +133,9 @@ export function reconnectDelayMs(attempt: number, random: () => number): number 
 export type ExitDecision =
   /** Wait `delayMs`, then start again; `attempt` of `MAX_ATTEMPTS`. */
   | { action: "retry"; delayMs: number; attempt: number }
-  /** Ended before `tail_started`: it did not start. Show why; never retry automatically. */
+  /** The very first start ended before `tail_started`: it did not start. Show why; never retry
+   *  automatically. (A *retry* that ends before `tail_started` is not this: it uses up an
+   *  attempt and backs off.) */
   | { action: "failed-to-start" }
   /** The attempts are used up. */
   | { action: "give-up"; attempts: number }
@@ -165,8 +170,10 @@ export class ReconnectPolicy {
     if (this.stopped) return { action: "stopped" };
     const streamed = this.startedAt;
     this.startedAt = undefined;
-    if (streamed === undefined) return { action: "failed-to-start" };
-    if (now - streamed >= RESET_AFTER_MS) this.attempts = 0;
+    // Only the first start is "never retry": once a sequence has begun (`attempts > 0`), a retry
+    // that ends before `tail_started` uses up an attempt like any other drop.
+    if (streamed === undefined && this.attempts === 0) return { action: "failed-to-start" };
+    if (streamed !== undefined && now - streamed >= RESET_AFTER_MS) this.attempts = 0;
     if (this.attempts >= MAX_ATTEMPTS) return { action: "give-up", attempts: this.attempts };
     this.attempts += 1;
     return { action: "retry", delayMs: reconnectDelayMs(this.attempts, this.random), attempt: this.attempts };

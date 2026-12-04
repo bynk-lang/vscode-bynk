@@ -82,13 +82,13 @@ describe("IngestQueue", () => {
 });
 
 describe("reconnectDelayMs", () => {
-  it("follows 2, 4, 8, 16, 30, 60 seconds, jittered within 20 percent", () => {
+  it("follows 2, 4, 8, 16, 30 seconds, jittered within 20 percent", () => {
     BACKOFF_SECONDS.forEach((s, i) => {
       assert.strictEqual(reconnectDelayMs(i + 1, () => 0.5), s * 1000);
       assert.strictEqual(reconnectDelayMs(i + 1, () => 0), Math.round(s * 1000 * (1 - JITTER)));
       assert.ok(reconnectDelayMs(i + 1, () => 0.999999) <= s * 1000 * (1 + JITTER));
     });
-    assert.strictEqual(reconnectDelayMs(99, () => 0.5), 60_000);
+    assert.strictEqual(reconnectDelayMs(99, () => 0.5), 30_000, "clamps to the last step");
     assert.strictEqual(reconnectDelayMs(0, () => 0.5), 2_000);
   });
 });
@@ -110,6 +110,15 @@ describe("ReconnectPolicy", () => {
       now += 1000;
       seen.push(p.exited(now));
     }
+    assert.deepStrictEqual(seen.slice(0, 5), [2, 4, 8, 16, 30].map((s, i) => ({ action: "retry", delayMs: s * 1000, attempt: i + 1 })));
+    assert.deepStrictEqual(seen[5], { action: "give-up", attempts: 5 });
+  });
+
+  it("uses up an attempt when a retry ends before tail_started, and gives up after five", () => {
+    const p = new ReconnectPolicy(fixed);
+    p.started(0);
+    const seen: unknown[] = [p.exited(1000)]; // a drop after streaming: attempt 1
+    for (let i = 0; i < 5; i++) seen.push(p.exited(2000 + i)); // the retries never reach tail_started
     assert.deepStrictEqual(seen.slice(0, 5), [2, 4, 8, 16, 30].map((s, i) => ({ action: "retry", delayMs: s * 1000, attempt: i + 1 })));
     assert.deepStrictEqual(seen[5], { action: "give-up", attempts: 5 });
   });

@@ -105,6 +105,7 @@ describe("parseTailEvent: malformed and unknown input", () => {
     assert.ok(e?.event === "request");
     if (e?.event === "request") {
       assert.strictEqual(e.trace.steps.length, MAX_STEPS);
+      assert.strictEqual(e.trace.truncated, true, "more steps happened than are listed");
       assert.strictEqual(e.trace.status, 0);
     }
   });
@@ -113,6 +114,46 @@ describe("parseTailEvent: malformed and unknown input", () => {
     const big = ex({ message: "x".repeat(600 * 1024) });
     const e = parse(big) as TailException;
     assert.ok(e.message.length <= 300);
+  });
+});
+
+describe("parseTailEvent: nothing of a request's headers, query or body is kept (P2)", () => {
+  // Values that must never appear in what is kept. bynk reads none of these fields; the line
+  // here carries them anyway, to hold the line if bynk ever adds one.
+  const SECRETS = ["Bearer-s3cr3t-header-value", "tok-in-the-query-9981", "card-in-the-body-5555", "cookie-session-77aa"];
+  const carried = {
+    url: "https://shop.example.com/orders/42?token=tok-in-the-query-9981",
+    query: "token=tok-in-the-query-9981",
+    headers: { authorization: "Bearer-s3cr3t-header-value", cookie: "cookie-session-77aa" },
+    request: { url: "https://x/?token=tok-in-the-query-9981", method: "POST", headers: { authorization: "Bearer-s3cr3t-header-value" }, body: "card-in-the-body-5555" },
+    body: "card-in-the-body-5555",
+    cf: { colo: "LHR", ip: "203.0.113.9" },
+  };
+  const noSecrets = (record: unknown) => {
+    const text = JSON.stringify(record);
+    for (const secret of [...SECRETS, "203.0.113.9"]) assert.ok(!text.includes(secret), `${secret} leaked: ${text}`);
+  };
+
+  it("keeps none of them from an exception line", () => {
+    const e = parse(ex(carried));
+    assert.strictEqual(e?.event, "exception");
+    noSecrets(e);
+  });
+
+  it("keeps none of them from a request line", () => {
+    const line = JSON.stringify({ event: "request", context: "w", id: "r", parent: null, route: "POST /orders/:id", status: 200, duration_ms: 1, steps: [], truncated: false, fault: null, ...carried });
+    const e = parse(line);
+    assert.strictEqual(e?.event, "request");
+    noSecrets(e);
+  });
+
+  it("keeps none of them from a log line, which keeps only its level", () => {
+    const e = parse(JSON.stringify({ event: "log", worker: "w", context: "c", level: "error", text: "card-in-the-body-5555", ...carried }));
+    assert.deepStrictEqual(e, { event: "log", level: "error" });
+  });
+
+  it("keeps none of them from a tail_started line", () => {
+    noSecrets(parse(JSON.stringify({ event: "tail_started", worker: "w", context: "c", ...carried })));
   });
 });
 

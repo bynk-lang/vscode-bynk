@@ -146,7 +146,10 @@ export function parseTailEvent(line: string, opts: ParseOptions): TailEvent | un
       const trace = parseRequestEvent(raw, opts.now);
       if (!trace) return undefined;
       // `parseRequestEvent` keeps every step it can read; bound them here.
-      if (trace.steps.length > MAX_STEPS) trace.steps = trace.steps.slice(0, MAX_STEPS);
+      if (trace.steps.length > MAX_STEPS) {
+        trace.steps = trace.steps.slice(0, MAX_STEPS);
+        trace.truncated = true; // more steps happened than are listed
+      }
       if (parseStatus(trace.status) === null) trace.status = 0;
       // A fault's message is Worker-authored text like an exception's (fact 5, P6).
       if (trace.fault) {
