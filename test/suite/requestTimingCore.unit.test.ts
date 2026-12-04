@@ -375,7 +375,7 @@ describe("showTimingArgs (a key must not be a bare first argument)", () => {
     assert.deepStrictEqual(showTimingArgs({ id: "dev:r1" }), { id: "dev:r1", compareId: undefined });
   });
   it("still reads the older bare-string form, and nothing for the palette's no argument", () => {
-    assert.deepStrictEqual(showTimingArgs("r1", "r2"), { id: "r1", compareId: "r2" });
+    assert.deepStrictEqual(showTimingArgs("r1", "r2"), { id: "dev:r1", compareId: "dev:r2" }, "a bare id names a local trace, so it can never reach a production one");
     assert.deepStrictEqual(showTimingArgs(undefined), { id: undefined, compareId: undefined });
   });
   it("ignores what is not text", () => {

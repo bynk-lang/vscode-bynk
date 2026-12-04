@@ -265,7 +265,7 @@ export class TraceStore {
   private readonly keys = new Map<string, RequestTrace>();
   /** Production only: a request by environment and id, whichever Worker served it, so a call into
    *  another Worker finds its callee. Never crosses an environment. */
-  private readonly byEnvironment = new Map<string, RequestTrace>();
+  private readonly byEnvironment = new Map<string, RequestTrace[]>();
   private bytes = 0;
   private readonly limits: TraceStoreLimits;
 
@@ -281,7 +281,10 @@ export class TraceStore {
     this.byHandler.delete(key);
     list.push(trace);
     this.keys.set(traceKey(trace), trace);
-    if (trace.source && trace.source.kind === "production") this.byEnvironment.set(`${trace.source.environment}\u0000${trace.id}`, trace);
+    if (trace.source && trace.source.kind === "production") {
+      const env = `${trace.source.environment}\u0000${trace.id}`;
+      this.byEnvironment.set(env, [...(this.byEnvironment.get(env) ?? []), trace]);
+    }
     this.bytes += estimateTraceBytes(trace);
     while (list.length > this.limits.perHandler) this.forget(list.shift());
     this.byHandler.set(key, list);
@@ -322,7 +325,9 @@ export class TraceStore {
     if (this.keys.get(key) === trace) this.keys.delete(key);
     if (trace.source && trace.source.kind === "production") {
       const env = `${trace.source.environment}\u0000${trace.id}`;
-      if (this.byEnvironment.get(env) === trace) this.byEnvironment.delete(env);
+      const rest = (this.byEnvironment.get(env) ?? []).filter((t) => t !== trace);
+      if (rest.length > 0) this.byEnvironment.set(env, rest);
+      else this.byEnvironment.delete(env);
     }
   }
 
@@ -341,9 +346,18 @@ export class TraceStore {
     return this.keys.get(`dev:${id}`);
   }
 
-  /** A production request by environment and id, whichever Worker served it. */
-  inEnvironment(environment: string, id: string): RequestTrace | undefined {
-    return this.byEnvironment.get(`${environment}\u0000${id}`);
+  /** A production request by environment and id, whichever Worker served it. A request id is short, so
+   *  two Workers can reuse one within a watch: with `caller`, only a request that names it as its
+   *  parent qualifies, and of those the newest received no later than the caller (a callee completes
+   *  first), else the earliest after it (the callee's Worker is a separate stream and can arrive late).
+   *  Without `caller`, the newest. */
+  inEnvironment(environment: string, id: string, caller?: RequestTrace): RequestTrace | undefined {
+    const all = this.byEnvironment.get(`${environment}\u0000${id}`) ?? [];
+    if (!caller) return all[all.length - 1];
+    const mine = all.filter((t) => t !== caller && (t.parent === null || t.parent === caller.id));
+    const before = mine.filter((t) => t.receivedAt <= caller.receivedAt);
+    if (before.length > 0) return before.reduce((a, b) => (b.receivedAt >= a.receivedAt ? b : a));
+    return mine.reduce<RequestTrace | undefined>((a, b) => (a === undefined || b.receivedAt < a.receivedAt ? b : a), undefined);
   }
 
   /** The estimated bytes held. */

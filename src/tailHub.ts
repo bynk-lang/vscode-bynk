@@ -9,7 +9,8 @@
 import * as vscode from "vscode";
 
 import { findProjectRoot, projectContexts, spawnBynk } from "./cli";
-import { clearProductionTraces, recordProductionTrace, setProductionInfoProvider } from "./requestTraces";
+import type { RequestTrace } from "./requestTraceCore";
+import { clearProductionTraces, recordProductionTraces, setProductionInfoProvider } from "./requestTraces";
 import { readTraceSample, type Sampling, tracesPrecheck } from "./tailSamplingCore";
 import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
@@ -51,11 +52,11 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
       const root = worker !== undefined ? hub.rootOf(environment, worker) : undefined;
       if (root === undefined) return;
       const safeWorker = (worker ?? "").replace(/[:\s]/g, "_").slice(0, 128);
+      const traces: RequestTrace[] = [];
       for (const { event, at } of batch) {
-        if (event.event === "request") {
-          recordProductionTrace({ ...event.trace, receivedAt: at, source: { kind: "production", environment, worker: safeWorker } }, vscode.Uri.file(root));
-        }
+        if (event.event === "request") traces.push({ ...event.trace, receivedAt: at, source: { kind: "production", environment, worker: safeWorker } });
       }
+      recordProductionTraces(traces, vscode.Uri.file(root));
     },
     // Stop clears the production traces of that environment, with everything else it held (3.5).
     onCleared: (environment) => {

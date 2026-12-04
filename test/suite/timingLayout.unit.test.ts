@@ -187,4 +187,27 @@ describe("the request timing page", () => {
     const d = open({ source: { trace: root, nested: {} }, choices: [{ id: "r1", label: "x" }] });
     assert.ok((d.root.querySelector(".bynk-timing-legend")?.textContent ?? "").includes("could not be expanded"));
   });
+  it("falls back to every local choice when the chosen environment's watch is stopped (#224)", async () => {
+    const staging = { kind: "production" as const, environment: "staging", worker: "w" };
+    const base = payload();
+    const both: TimingPayload = {
+      ...base,
+      choices: [
+        { id: "r1", label: "GET /a · 500 · 12 ms · 10:00", source: { kind: "dev" } },
+        { id: "r2", label: "GET /a · 200 · 14 ms · 10:01", source: { kind: "dev" } },
+        { id: "prod:staging:w:p1", label: "production (staging) · GET /a", source: staging },
+      ],
+    };
+    const d = open(both);
+    const picker = d.document.getElementById("bynk-timing-source") as HTMLSelectElement;
+    picker.value = "prod:staging";
+    picker.dispatchEvent(new d.window.Event("change", { bubbles: true }));
+    const ids = () => [...(d.document.getElementById("bynk-timing-select") as HTMLSelectElement).options].map((o) => o.value);
+    assert.deepStrictEqual(ids(), ["r1", "prod:staging:w:p1"], "the request on show stays listed beside the chosen source");
+    // Stop: the production choices are gone, and with them the Source picker.
+    d.post({ type: "timing", payload: { ...base, choices: both.choices.slice(0, 2) } });
+    await new Promise((r) => setImmediate(r));
+    assert.strictEqual(d.document.getElementById("bynk-timing-source"), null);
+    assert.deepStrictEqual(ids(), ["r1", "r2"], "a stale filter does not hide the other local requests");
+  });
 });

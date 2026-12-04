@@ -18,7 +18,7 @@ import {
 } from "./requestTraceCore";
 import { resolveFrameFile } from "./tailProblemsCore";
 import { productionNote, type ProductionInfo } from "./tailSamplingCore";
-import { TraceStores } from "./traceStoresCore";
+import { RealpathCache, TraceStores } from "./traceStoresCore";
 import type { SequenceModel } from "./webview/types";
 import type { TimingChoice } from "./webview/timingTypes";
 
@@ -38,19 +38,24 @@ export function recordRequestTrace(trace: RequestTrace, root: vscode.Uri): void 
 /** The dev server started again: its traces no longer line up. The production traces are untouched. */
 export function clearRequestTraces(): void {
   stores.clearDev();
+  paths.clear();
   changed.fire();
 }
 
-/** A sampled request a deployed Worker recorded, read through `bynk tail` (its `source` names the
- *  environment and Worker). In memory only, bounded tighter than the dev store (3.2). */
-export function recordProductionTrace(trace: RequestTrace, root: vscode.Uri): void {
-  stores.add({ ...trace, root: root.fsPath });
+/** Sampled requests a deployed Worker recorded, read through `bynk tail` (each `source` names the
+ *  environment and Worker). In memory only, bounded tighter than the dev store (3.2). One change event
+ *  for the batch, so a burst redraws the pages once. */
+export function recordProductionTraces(traces: readonly RequestTrace[], root: vscode.Uri): void {
+  if (traces.length === 0) return;
+  for (const trace of traces) stores.add({ ...trace, root: root.fsPath });
   changed.fire();
 }
+
 
 /** Stop: forget one environment's production traces, or all of them. */
 export function clearProductionTraces(environment?: string): void {
   stores.clearProduction(environment);
+  paths.clear();
   changed.fire();
 }
 
@@ -75,24 +80,33 @@ function resolveIn(root: string | undefined, file: string): string | undefined {
   return target ? vscode.Uri.file(target).toString() : undefined;
 }
 
-const realpath = (p: string): string | undefined => {
+/** `realpath`, remembered until a watch stops or the dev server restarts: every view of every trace
+ *  places its paths, and a `realpathSync` for each would block the extension host. */
+const paths = new RealpathCache((p) => {
   try {
     return fs.realpathSync(p);
   } catch {
     return undefined;
   }
-};
+});
+const realpath = paths.resolve;
 
 function view(trace: RequestTrace): TraceView {
   return stores.view(trace, resolveIn);
 }
 
+/** A view with no locations (no file is touched): enough to decide relevance, a route or a label. */
+function light(trace: RequestTrace): TraceView {
+  return stores.view(trace, () => undefined);
+}
+
 /** The traces that belong on the diagram of `model` in `uri`, newest first. */
 export function tracesFor(model: SequenceModel, uri: string): TraceView[] {
+  // Decide on views without locations, then place only the traces that belong.
   return stores
     .all()
-    .map(view)
-    .filter((t) => traceRelevant(model, uri, t));
+    .filter((t) => traceRelevant(model, uri, light(t)))
+    .map(view);
 }
 
 /** Where **Bynk: Show Last Request Trace** goes for the newest trace: a local one when there is any. */
@@ -141,10 +155,10 @@ export function newestTraceId(): string | undefined {
 export function timingChoices(key: string): TimingChoice[] {
   const trace = stores.byKey(key);
   if (!trace) return [];
-  const mine = view(trace);
+  const mine = light(trace);
   return stores
     .all()
-    .map(view)
+    .map(light)
     .filter((t) => sameRouteShape(mine, t))
     .map((t) => {
       const label = traceChoiceLabel(t, new Date(t.receivedAt).toLocaleTimeString());

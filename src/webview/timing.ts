@@ -21,7 +21,7 @@ import type { CpuNote } from "../cpuNoteCore";
 import { CRITICAL_NOTE, TIMING_NOTE, toMermaidGantt } from "../requestTimingCore";
 import { formatMs, sameSource, sourceLabel, type TraceLocation } from "../requestTraceCore";
 import { CROSS_SOURCE_NOTE, productionTimingNote } from "../tailSamplingCore";
-import { filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
+import { activeFilter, filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
 import type { TimingPayload, TimingUpdate } from "./timingTypes";
 
 interface VsCodeApi {
@@ -81,6 +81,7 @@ function renderPicker(p: TimingPayload): void {
   const compareId = p.compare?.trace.id;
   // #224: where the requests come from, when there is more than one source. The request on show stays listed.
   const sources = sourcesOf(p.choices);
+  sourceFilter = activeFilter(sourceFilter, sources);
   if (sources.length > 1) {
     const src = document.createElement("label");
     src.append("Source ");

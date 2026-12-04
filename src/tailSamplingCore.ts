@@ -72,7 +72,7 @@ export function tracesPrecheck(input: { environment: string; sampling: Sampling;
   if (input.sampling.kind !== "rate") {
     return {
       kind: "no-sampling",
-      message: `No sampling is configured for ${input.environment}, so no request traces will arrive. Exceptions still will. Sampling is a deploy-time setting: add \`trace_sample = 0.01\` under \`[deploy.environments.${input.environment}]\` in bynk.toml and redeploy.`,
+      message: `No \`trace_sample\` was found for ${input.environment} in bynk.toml (only the \`[deploy.environments.${input.environment}]\` table form is read), so request traces may not arrive. Exceptions still will. Sampling is a deploy-time setting: add \`trace_sample = 0.01\` under \`[deploy.environments.${input.environment}]\` and redeploy.`,
     };
   }
   return { kind: "ok", line: `Sampling is configured at ${ratePhrase(input.sampling.rate)} of requests for ${input.environment} (from bynk.toml); it takes effect at the next \`bynk deploy --env ${input.environment}\`.` };

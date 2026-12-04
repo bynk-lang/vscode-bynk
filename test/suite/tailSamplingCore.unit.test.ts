@@ -64,7 +64,7 @@ describe("tracesPrecheck (5.2)", () => {
   it("says nothing will arrive without sampling, how to set it, and that exceptions still do", () => {
     for (const sampling of [{ kind: "off" as const }, { kind: "absent" as const }]) {
       const r = tracesPrecheck({ environment: "staging", sampling, status: [] });
-      assert.ok(r.kind === "no-sampling" && /no request traces will arrive/.test(r.message) && /Exceptions still will/.test(r.message) && /\[deploy\.environments\.staging\]/.test(r.message) && /redeploy/.test(r.message));
+      assert.ok(r.kind === "no-sampling" && /request traces may not arrive/.test(r.message) && /only the .*table form is read/.test(r.message) && /Exceptions still will/.test(r.message) && /\[deploy\.environments\.staging\]/.test(r.message) && /redeploy/.test(r.message));
     }
   });
 });

@@ -55,7 +55,7 @@ export class TraceStores {
    *  a call crosses Workers), and never a local trace or another environment's; a local call finds a
    *  local one. */
   joined(from: RequestTrace, id: string): RequestTrace | undefined {
-    return from.source && from.source.kind === "production" ? this.production.inEnvironment(from.source.environment, id) : this.dev.byId(id);
+    return from.source && from.source.kind === "production" ? this.production.inEnvironment(from.source.environment, id, from) : this.dev.byId(id);
   }
 
   /** `trace` as the page is given it, its callees joined by `joined`. `resolveIn(root, file)` places a
@@ -109,4 +109,36 @@ export function sourceFromValue(value: string): SourceFilter {
   if (value === "auto" || value === "all") return value;
   if (value === "dev") return { kind: "dev" };
   return value.startsWith("prod:") && value.length > 5 ? { kind: "production", environment: value.slice(5), worker: "" } : "auto";
+}
+
+/** The filter a page applies: `filter`, unless it names a source that is no longer among `sources` (its
+ *  watch was stopped and its traces cleared). The Source picker is hidden when only one source is left,
+ *  so a stale choice would hide the local traces with no way back: it falls back to `auto`. */
+export function activeFilter(filter: SourceFilter, sources: readonly TraceSource[]): SourceFilter {
+  if (typeof filter === "string") return filter;
+  return sources.some((s) => sourceValue(s) === sourceValue(filter)) ? filter : "auto";
+}
+
+/** `realpath` remembered for the life of a watch, so rebuilding every trace's view on each change makes
+ *  no filesystem calls it has made before. Cleared on Stop (and a dev restart); bounded. */
+export class RealpathCache {
+  private readonly seen = new Map<string, string | undefined>();
+  /** Lookups answered from the cache (a test seam). */
+  hits = 0;
+  constructor(private readonly real: (p: string) => string | undefined, private readonly max = 4096) {}
+
+  resolve = (p: string): string | undefined => {
+    if (this.seen.has(p)) {
+      this.hits++;
+      return this.seen.get(p);
+    }
+    const value = this.real(p);
+    if (this.seen.size >= this.max) this.seen.clear();
+    this.seen.set(p, value);
+    return value;
+  };
+
+  clear(): void {
+    this.seen.clear();
+  }
 }

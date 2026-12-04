@@ -34,7 +34,7 @@ import { toMermaid } from "./mermaid-gen";
 import { hasShortLabels } from "../sequenceLabelCore";
 import { compareTraces, formatMs, type Mark, overlayTrace, sameSource, sourceLabel, type StepView, type TraceView } from "../requestTraceCore";
 import { CROSS_SOURCE_NOTE, productionTimingNote } from "../tailSamplingCore";
-import { filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
+import { activeFilter, filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
 import type { Position, Range, RevealMessage, SequencePayload } from "./types";
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -200,7 +200,9 @@ function tracesOf(p: SequencePayload | null): TraceView[] {
 
 /** The traces the picker lists: the chosen source's. */
 function visibleTraces(): TraceView[] {
-  return filterBySource(tracesOf(payload), traceSource);
+  const traces = tracesOf(payload);
+  traceSource = activeFilter(traceSource, sourcesOf(traces));
+  return filterBySource(traces, traceSource);
 }
 
 function selectedTrace(): TraceView | undefined {

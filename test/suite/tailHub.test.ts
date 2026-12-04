@@ -218,7 +218,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     };
 
     it("watches traces: a sampled request is a production trace with a source-qualified id, joined to its callee, and Stop clears it", async () => {
-      answers({ "No sampling is configured": "Watch anyway" }); // the fixture's bynk.toml sets no trace_sample
+      answers({ "No `trace_sample` was found": "Watch anyway" }); // the fixture's bynk.toml sets no trace_sample
       await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
       const held = await waitFor(production, (l) => l.length >= 2, "the sampled requests as production traces", 30_000);
       const root = held.find((t) => t.id.endsWith(":5d5e"))!;
@@ -236,7 +236,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
       const said: string[] = [];
       window.showInformationMessage = (message: string) => (said.push(message), Promise.resolve(undefined)); // dismissed
       await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
-      assert.ok(said.some((m) => /No sampling is configured for staging/.test(m) && /Exceptions still will/.test(m) && /trace_sample/.test(m)), said.join(" | "));
+      assert.ok(said.some((m) => /No `trace_sample` was found for staging/.test(m) && /Exceptions still will/.test(m) && /trace_sample/.test(m)), said.join(" | "));
       await new Promise((r) => setTimeout(r, 500));
       assert.strictEqual(tails().length, 0, "dismissing starts nothing");
       assert.strictEqual((await summary()).hasStatusItem, false);

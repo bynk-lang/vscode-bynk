@@ -5,7 +5,7 @@ import * as assert from "assert";
 
 import { parseTraceKey, type RequestTrace, sameSource, sourceLabel, TraceStore, traceKey } from "../../src/requestTraceCore";
 import { resolveFrameFile } from "../../src/tailProblemsCore";
-import { filterBySource, PRODUCTION_LIMITS, sourceFromValue, sourcesOf, sourceValue, TraceStores } from "../../src/traceStoresCore";
+import { activeFilter, filterBySource, PRODUCTION_LIMITS, RealpathCache, sourceFromValue, sourcesOf, sourceValue, TraceStores } from "../../src/traceStoresCore";
 
 function trace(over: Partial<RequestTrace> = {}): RequestTrace {
   return { context: "shop-orders", id: "5d5e", parent: null, route: "POST /orders/:id", status: 200, durationMs: 5, steps: [], truncated: false, fault: null, receivedAt: 0, ...over };
@@ -228,5 +228,73 @@ describe("a trace resolves .bynk paths against its own project root, never anoth
     store.add(withStep("/work/b", { id: "new", source: { kind: "production", environment: "staging", worker: "w" } }));
     assert.strictEqual(store.byKey("prod:staging:w:old"), undefined);
     assert.strictEqual(store.byKey("prod:staging:w:new")?.root, "/work/b");
+  });
+});
+
+describe("the join when Workers reuse a request id (#224)", () => {
+  it("picks the callee that names the caller as its parent, newest not after the caller", () => {
+    const s = new TraceStores();
+    const caller = prod("staging", "w1", { id: "r1", receivedAt: 10, steps: [{ kind: "call", target: "o.a", span: null, ms: 1, outcome: "ok", request: "c1" }] });
+    const early = prod("staging", "w2", { id: "c1", parent: "r1", receivedAt: 5, route: "POST /early" });
+    const reused = prod("staging", "w3", { id: "c1", parent: "zz", receivedAt: 8, route: "POST /other-callers" });
+    const later = prod("staging", "w2", { id: "c1", parent: "r1", receivedAt: 20, route: "POST /later" });
+    for (const t of [early, reused, later, caller]) s.add(t);
+    assert.strictEqual(s.joined(caller, "c1")?.route, "POST /early", "not a later request, nor another caller's");
+  });
+
+  it("falls back to the earliest after the caller when the callee's Worker arrived late", () => {
+    const s = new TraceStores();
+    const caller = prod("staging", "w1", { id: "r1", receivedAt: 10 });
+    s.add(caller);
+    s.add(prod("staging", "w2", { id: "c1", parent: "r1", receivedAt: 30, route: "POST /second" }));
+    s.add(prod("staging", "w2", { id: "c1", parent: "r1", receivedAt: 12, route: "POST /first" }));
+    assert.strictEqual(s.joined(caller, "c1")?.route, "POST /first");
+  });
+
+  it("finds none when every candidate belongs to another caller, and keeps the index tidy on Stop", () => {
+    const s = new TraceStores();
+    const caller = prod("staging", "w1", { id: "r1", receivedAt: 10 });
+    s.add(caller);
+    s.add(prod("staging", "w2", { id: "c1", parent: "other", receivedAt: 5 }));
+    assert.strictEqual(s.joined(caller, "c1"), undefined);
+    s.clearProduction("staging");
+    assert.strictEqual(s.production.inEnvironment("staging", "c1"), undefined);
+  });
+});
+
+describe("activeFilter (a stopped watch must not leave a stale filter)", () => {
+  const dev = { kind: "dev" as const };
+  const staging = { kind: "production" as const, environment: "staging", worker: "" };
+  it("keeps a filter whose source is still present, and the string filters", () => {
+    assert.deepStrictEqual(activeFilter(staging, [dev, staging]), staging);
+    assert.strictEqual(activeFilter("all", [dev]), "all");
+    assert.strictEqual(activeFilter("auto", [dev]), "auto");
+  });
+  it("falls back to auto when the chosen environment is gone", () => {
+    assert.strictEqual(activeFilter(staging, [dev]), "auto");
+    assert.strictEqual(activeFilter(dev, []), "auto");
+  });
+});
+
+describe("RealpathCache", () => {
+  it("asks the file system once per path, including for a path that does not exist", () => {
+    const asked: string[] = [];
+    const cache = new RealpathCache((p) => (asked.push(p), p === "/missing" ? undefined : `/real${p}`));
+    assert.strictEqual(cache.resolve("/a"), "/real/a");
+    assert.strictEqual(cache.resolve("/a"), "/real/a");
+    assert.strictEqual(cache.resolve("/missing"), undefined);
+    assert.strictEqual(cache.resolve("/missing"), undefined);
+    assert.deepStrictEqual(asked, ["/a", "/missing"]);
+    assert.strictEqual(cache.hits, 2, "the cache is hit");
+  });
+  it("forgets on clear (Stop), and stays bounded", () => {
+    let n = 0;
+    const cache = new RealpathCache((p) => (n++, p), 3);
+    for (const p of ["/1", "/2", "/3", "/4"]) cache.resolve(p);
+    cache.resolve("/4");
+    assert.strictEqual(n, 4);
+    cache.clear();
+    cache.resolve("/4");
+    assert.strictEqual(n, 5);
   });
 });

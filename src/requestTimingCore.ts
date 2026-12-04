@@ -348,14 +348,19 @@ export function traceChoiceLabel(t: TraceView, time: string): string {
 /** What `bynk.showRequestTiming` was given. A trace key (`dev:…`, `prod:…`) reads as a URI to the
  *  virtual-workspace guard, which takes a command's first string argument for one and would refuse the
  *  command as "unavailable", so a key travels in an object (`{ id, compareId }`). A bare string is the
- *  older form: a request id for the palette or a script. */
+ *  older form: a request id for the palette or a script, and it names a **local** trace (`dev:<id>`), so
+ *  an old caller keeps working and can never reach a production one. */
 export function showTimingArgs(arg: unknown, compare?: unknown): { id?: string; compareId?: string } {
   const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
   if (typeof arg === "object" && arg !== null) {
     const o = arg as { id?: unknown; compareId?: unknown };
     return { id: text(o.id), compareId: text(o.compareId) };
   }
-  return { id: text(arg), compareId: text(compare) };
+  const local = (v: unknown): string | undefined => {
+    const t = text(v);
+    return t === undefined ? undefined : `dev:${t}`;
+  };
+  return { id: local(arg), compareId: local(compare) };
 }
 
 /** Whether two traces are the same route in the same Worker: what a comparison needs.

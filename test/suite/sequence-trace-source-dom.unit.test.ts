@@ -70,6 +70,17 @@ describe("sequence page: production traces (#224)", () => {
     assert.match(options("bynk-trace-select")[2][1], /^production \(staging\) · GET \//);
   });
 
+  it("falls back to the default when the chosen environment's watch is stopped", async () => {
+    await open(payload([prod("prod:staging:w:p1", "staging", { receivedAt: 3 }), trace("dev:l1", { receivedAt: 2 })]));
+    await change("bynk-trace-source", "prod:staging");
+    assert.deepStrictEqual(options("bynk-trace-select").map(([v]) => v), ["latest", "off", "id:prod:staging:w:p1"]);
+    // Stop: the production traces are cleared and the page is given only the local ones.
+    dom.post({ type: "update", payload: payload([trace("dev:l1", { receivedAt: 2 })]), view: { target: { uri: "file:///a.bynk" }, followsCursor: false } });
+    await settle();
+    assert.strictEqual(select("bynk-trace-source"), null, "one source: no filter");
+    assert.deepStrictEqual(options("bynk-trace-select").map(([v]) => v), ["latest", "off", "id:dev:l1"], "the local traces are not hidden by a filter nobody can reset");
+  });
+
   it("switches to an environment or to All, resetting the comparison", async () => {
     await open(payload([prod("prod:staging:w:p1", "staging", { receivedAt: 3 }), prod("prod:production:w:p2", "production", { receivedAt: 2 }), trace("dev:l1", { receivedAt: 1 })]));
     await change("bynk-trace-source", "prod:production");
