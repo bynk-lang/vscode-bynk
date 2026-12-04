@@ -13,13 +13,12 @@ import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { reportBynkNotFound } from "./doctor";
-import type { DeployTarget, PlanOutcome } from "./deployPlan";
-import { planSizes } from "./deployPlan";
+import type { DeployTarget, PlanRunOutcome } from "./deployPlan";
+import { sizesToRecord } from "./deployPlan";
 import {
   budgetLine,
   budgets,
   parseBuildReport,
-  planScope,
   rejectsFormatFlag,
   readHistory,
   recordSnapshot,
@@ -74,11 +73,9 @@ class WorkerSizeStore implements vscode.Disposable {
 let store: WorkerSizeStore | undefined;
 
 /** Keep the sizes a deploy plan came with (bynk v0.884.8 and later). A plan with none, or a failed one, records nothing. */
-export function recordPlanSizes(root: vscode.Uri, target: DeployTarget, outcome: PlanOutcome): void {
-  if (outcome.kind !== "plan") return;
-  const scope = planScope(root.fsPath, target); // a plan for one context or Worker is a subset: not recorded
-  const { measured } = planSizes(outcome.plan);
-  if (scope && measured.length > 0) store?.record(scope, measured);
+export function recordPlanSizes(root: vscode.Uri, target: DeployTarget, outcome: PlanRunOutcome): void {
+  const toRecord = sizesToRecord(root.fsPath, target, outcome); // a plan for one context or Worker is a subset: not recorded
+  if (toRecord) store?.record(toRecord.scope, toRecord.workers);
 }
 
 /** The sizes the Environments view shows for an environment of `root`. */

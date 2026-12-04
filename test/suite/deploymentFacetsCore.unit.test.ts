@@ -17,13 +17,14 @@ import {
   revertibleWorkers,
   revertPresetFor,
   sizeBadge,
+  sizeTrendFacets,
   TRUST_PLAN_LIMIT_BYTES,
   versionsFromRevertPlan,
   versionsLine,
 } from "../../src/deploymentFacetsCore";
 import { toDiagram } from "../../src/diagram/deployment/ir";
 import { parseRevertPlan } from "../../src/revertCore";
-import type { BundleSize } from "../../src/workerSizeCore";
+import type { BundleSize, ScopeHistory, WorkerSize } from "../../src/workerSizeCore";
 import type { WorkerGroup } from "../../src/workerGroups";
 
 const FIX = path.resolve(__dirname, "../../../test/fixtures");
@@ -264,5 +265,45 @@ describe("pageAction: showVersions (#268)", () => {
   it("is accepted with no payload, and any field on it is ignored", () => {
     assert.deepStrictEqual(pageAction({ type: "showVersions" }), { kind: "showVersions" });
     assert.deepStrictEqual(pageAction({ type: "showVersions", environment: "--yes", token: "x" }), { kind: "showVersions" });
+  });
+});
+
+describe("the size trend in the diagram tooltip (#226)", () => {
+  const w0 = model.workers[0];
+  const withSize = (raw: number): DeploymentModel => ({ ...model, workers: model.workers.map((w) => (w.id === w0.id ? { ...w, facets: { size: size(raw) } } : { ...w, facets: {} })) });
+  const wsize = (raw: number): WorkerSize => ({ worker: w0.id, contexts: [], ...size(raw) });
+  const history = (now: number, before?: number): ScopeHistory => ({ latest: { at: 2, workers: [wsize(now)] }, ...(before !== undefined ? { previous: { at: 1, workers: [wsize(before)] } } : {}) });
+
+  it("adds '+N since last build' to the tooltip, and none without a trend", () => {
+    assert.ok(sizeBadge(size(1000), false, 120 * 1024)?.tooltip.includes("+120 KiB since last build"));
+    assert.ok(sizeBadge(size(1000), false, -2048)?.tooltip.includes("-2 KiB since last build"));
+    assert.ok(sizeBadge(size(1000), false, 0)?.tooltip.includes("no change since last build"));
+    assert.ok(!sizeBadge(size(1000))?.tooltip.some((l) => l.includes("since last build")));
+    for (const bad of [NaN, Infinity, 1.5, "5" as unknown as number]) assert.ok(!sizeBadge(size(1000), false, bad)?.tooltip.some((l) => l.includes("since last build")), String(bad));
+  });
+
+  it("is derived from the history for the Worker whose drawn size is the latest recorded one", () => {
+    const m = sizeTrendFacets(withSize(5000), history(5000, 3000));
+    assert.deepStrictEqual(m.get(w0.id), { sizeTrend: 2000 });
+    assert.strictEqual(m.size, 1);
+  });
+
+  it("is absent with no earlier measurement, no history, or a Worker the history lacks", () => {
+    assert.strictEqual(sizeTrendFacets(withSize(5000), history(5000)).size, 0);
+    assert.strictEqual(sizeTrendFacets(withSize(5000), undefined).size, 0);
+    assert.strictEqual(sizeTrendFacets(model, history(5000, 3000)).size, 0, "a Worker with no size in the drawing gets none");
+  });
+
+  it("is withheld when the drawing's size is not the recorded one (an unrecorded partial plan)", () => {
+    assert.strictEqual(sizeTrendFacets(withSize(9999), history(5000, 3000)).size, 0);
+  });
+
+  it("flows through mergeFacets to the drawing's tooltip; a hostile module name stays data, clipped", () => {
+    const provider: OverlayProvider = { facets: (m) => sizeTrendFacets(m, history(5000, 3000)), onDidChange: () => ({ dispose() {} }) };
+    const base = { ...model, workers: model.workers.map((w) => (w.id === w0.id ? { ...w, facets: { size: size(5000, { largestModules: [{ name: `<img src=x onerror=1>${"a".repeat(500)}`, bytes: 10 }] }) } } : { ...w, facets: {} })) };
+    const d = toDiagram(mergeFacets(base, [provider]));
+    const detail = d.nodes.find((n) => n.id === w0.id)?.size?.detail ?? "";
+    assert.ok(detail.includes("+2 KiB since last build"), detail);
+    assert.ok(detail.length < 700, "clipped");
   });
 });
