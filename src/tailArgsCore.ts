@@ -14,7 +14,8 @@ export interface TailArgsInput {
   environment: string;
   /** The context (or a Worker group's member) to tail; required when the project has several. */
   context?: string;
-  /** `all` (the default, no filter) or one or more Wrangler statuses (P3: `error` is an opt-in). */
+  /** Wrangler statuses to keep; omitted or empty is the default `all` (no filter). The `all`
+   *  setting value must be mapped to that, not passed here (P3: `error` is an opt-in). */
   status?: readonly string[];
   /** HTTP verbs to keep; empty keeps all. */
   methods?: readonly string[];

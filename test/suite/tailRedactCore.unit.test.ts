@@ -46,6 +46,18 @@ describe("truncateChars and redactMessage", () => {
     assert.ok(Array.from(out).length <= MAX_MESSAGE_CHARS);
   });
 
+  it("never shows the fragment of a secret the input cap cut, and never cuts mid-word", () => {
+    // One long run (redacted to a placeholder) then a card number that crosses the 4096th character.
+    const text = "A".repeat(4090) + " 1234567890123456";
+    const out = redactMessage(text);
+    assert.ok(!/\d{3}/.test(out), out);
+    assert.strictEqual(out, "‹token›");
+    // A message that is one run with no whitespace at all is a placeholder, not a fragment.
+    assert.strictEqual(redactMessage("B".repeat(10_000)), "‹token›");
+    // Words before the cap are kept whole.
+    assert.strictEqual(redactMessage("hello ".repeat(2000)).startsWith("hello hello"), true);
+  });
+
   it("keeps nothing in hidden mode and survives a hostile megabyte", () => {
     assert.strictEqual(redactMessage("anything", "hidden"), "");
     const start = Date.now();

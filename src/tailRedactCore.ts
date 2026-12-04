@@ -17,8 +17,22 @@ export const MAX_FRAMES = 30;
 export const SAFE_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 
 /** Input beyond this is cut before any pattern runs: nothing kept is longer than
- *  `MAX_MESSAGE_CHARS`, and it keeps the patterns' work bounded on a hostile string. */
+ *  `MAX_MESSAGE_CHARS`, and it keeps the patterns' work bounded on a hostile string. The cut is
+ *  taken back to the last whitespace (see `capInput`), so it never leaves half a secret. */
 const INPUT_CAP = 4096;
+
+/** `text` cut to `INPUT_CAP` characters at a word boundary. A secret that crossed the cap would
+ *  otherwise be left as a fragment below the patterns' thresholds (a 5-digit stub of a card, a
+ *  20-character stub of a token) and could be shown when the text before it collapsed under
+ *  redaction. With no whitespace at all in the kept part, the whole thing is one run, which
+ *  redaction would have made a placeholder anyway. */
+function capInput(text: string): string {
+  if (text.length <= INPUT_CAP) return text;
+  const cut = text.slice(0, INPUT_CAP);
+  let end = cut.length;
+  while (end > 0 && !/\s/.test(cut[end - 1])) end--;
+  return end === 0 ? "‹token›" : cut.slice(0, end);
+}
 
 export type MessageMode = "redacted" | "hidden";
 
@@ -69,7 +83,7 @@ export function truncateChars(text: string, max: number): string {
  *  half shown). `hidden` keeps nothing (P6). */
 export function redactMessage(text: string, mode: MessageMode = "redacted", max = MAX_MESSAGE_CHARS): string {
   if (mode === "hidden") return "";
-  return truncateChars(redactPatterns(stripControl(text.slice(0, INPUT_CAP))).trim(), max);
+  return truncateChars(redactPatterns(capInput(stripControl(text))).trim(), max);
 }
 
 /** A name for a diagnostic or a lens: the exception's `name` when it is identifier-shaped,
