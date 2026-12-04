@@ -70,10 +70,12 @@ const DESKTOP_BUDGETS = {
   // host logic (the strict readers of the diagnostic's data and of `bynk/agentShape`, the
   // offer rules, the insertion lookup, the diff documents and the two commands); the branch
   // measured 1083 KiB in CI, with main under its 1076 KiB budget.
-  // 1096 KiB (was 1088): the domain model (#220, slice 2) adds ~1.5 KiB of host logic (the
-  // command, the panel's request and the capability check; the page parses the answer, so the
-  // core stays out of the host); main was 1087 KiB, and the branch measured 1089 KiB.
-  "extension.js": 1096 * 1024,
+  // 1112 KiB (was 1088): the production watch (#223/#224, slice 1) adds ~22 KiB of host logic
+  // (the event parser, redaction, groups and stream core from slice 0 now reach the bundle, with
+  // the session, the hub, the consent text and the status bar), all in `tailHub.ts`,
+  // `tailSession.ts` and the `tail*Core.ts` modules so it is easy to move out later. Main is
+  // 1087 KiB and the branch merged with it 1109 KiB; 1096 and 1104 KiB were not enough.
+  "extension.js": 1112 * 1024,
   total: 3584 * 1024,
 };
 

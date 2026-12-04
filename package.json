@@ -831,6 +831,16 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.production.watch",
+        "title": "Watch Production Errors…",
+        "category": "Bynk"
+      },
+      {
+        "command": "bynk.production.stop",
+        "title": "Stop Watching Production",
+        "category": "Bynk"
+      },
+      {
         "command": "bynk.addDependency",
         "title": "Add Dependency…",
         "category": "Bynk",
@@ -1312,6 +1322,14 @@
         {
           "command": "bynk.tailLogs",
           "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.production.watch",
+          "when": "(editorLangId == bynk || bynk.hasProject) && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.production.stop",
+          "when": "bynk.production.watching && !isWeb && !virtualWorkspace"
         },
         {
           "command": "bynk.revert",
@@ -2003,6 +2021,50 @@
           "type": "boolean",
           "default": true,
           "description": "Render doc comments (`--- … ---`) in place with light Markdown affordances — heading colour, **bold**, *italic* — while reading the source. Markers stay visible (style-in-place, no font-size change); clickable `[Name]` links come from document links. Turn off to see doc comments as plain comment text."
+        },
+        "bynk.production.confirmStart": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Ask before **Bynk: Watch Production Errors…** starts reading a deployed Worker's stream, saying what it reads, where it is kept (memory only), how it stops, which Workers and the cost and limits. Turn off only if you have read that."
+        },
+        "bynk.production.maxWorkers": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 4,
+          "markdownDescription": "How many Workers a production watch follows at once. `bynk tail` follows one Worker, and each run rebuilds the shared `.bynk/tail` directory that a running one reads its source maps from, so a second can leave the first one's frames unmapped until bynk builds per process. Each is also one of a Worker's 10 live-log slots."
+        },
+        "bynk.production.idleMinutes": {
+          "type": "integer",
+          "default": 60,
+          "minimum": 0,
+          "maximum": 1440,
+          "markdownDescription": "Stop a production watch after this many minutes with no event from it, and say so. `0` never stops on idle."
+        },
+        "bynk.production.status": {
+          "type": "string",
+          "enum": ["all", "error"],
+          "default": "all",
+          "markdownDescription": "Which requests the stream keeps. `all` is no filter. `error` passes `--status error` to Wrangler, which reduces what leaves Cloudflare but filters by the request's outcome, so it can miss an exception a handler reported in a request that ended `ok`, and it hides sampled request traces. Applied at the next start."
+        },
+        "bynk.production.method": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] },
+          "default": [],
+          "markdownDescription": "HTTP methods to keep (`--method`); empty keeps all. Applied at the next start."
+        },
+        "bynk.production.samplingRate": {
+          "type": ["number", "null"],
+          "default": null,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "markdownDescription": "Wrangler's own message sampling (`--sampling-rate`), above 0 and at most 1. It drops messages, so counts become lower bounds. Empty is off."
+        },
+        "bynk.production.messages": {
+          "type": "string",
+          "enum": ["redacted", "hidden"],
+          "default": "redacted",
+          "markdownDescription": "What is kept of an exception's message. `redacted` strips control characters, replaces email-shaped strings, long numbers, UUIDs and token-shaped runs, and truncates it, best effort: a message can carry anything the Worker wrote. `hidden` keeps no message text."
         },
         "bynk.dev.basePort": {
           "type": [
