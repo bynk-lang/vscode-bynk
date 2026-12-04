@@ -920,6 +920,12 @@
         "icon": "$(edit)"
       },
       {
+        "command": "bynk.migrate.compareShape",
+        "title": "Compare Stored Shape…",
+        "category": "Bynk",
+        "icon": "$(diff)"
+      },
+      {
         "command": "bynk.migrate.showAgentState",
         "title": "Show Agent State",
         "category": "Bynk"
@@ -1349,6 +1355,10 @@
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
         },
         {
+          "command": "bynk.migrate.compareShape",
+          "when": "bynk.hasProject && !isWeb && !virtualWorkspace"
+        },
+        {
           "command": "bynk.migrate.showAgentState",
           "when": "false"
         },
@@ -1609,6 +1619,11 @@
         },
         {
           "command": "bynk.migrate.writeStep",
+          "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
+          "group": "navigation"
+        },
+        {
+          "command": "bynk.migrate.compareShape",
           "when": "view == bynk.project && viewItem == bynkMigrationPending && !isWeb && !virtualWorkspace",
           "group": "navigation"
         },

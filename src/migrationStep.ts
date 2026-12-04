@@ -33,6 +33,9 @@ import {
   type NoStepReason,
   type StepState,
 } from "./migrationStepCore";
+import { editSetAvoidsLocks } from "./renameContractCore";
+import { COMPARE_PICK, readNonAdditiveData, renameInsertion, renameOffer, renamePickItems, RENAME_PICK, STEP_PICK, type RenameOffer } from "./migrationRenameCore";
+import { comparable, NEEDS_NEWER, readAgentShape, shapeDocument } from "./migrationShapeCore";
 import type { ViewRefresh } from "./viewRefresh";
 import type { CdChange } from "./webview/contractDiffTypes";
 
@@ -45,6 +48,8 @@ export interface StepHost {
   projectFile(root: vscode.Uri): string | undefined;
   /** Every project root the tree knows. */
   roots(): vscode.Uri[];
+  /** A line for the extension's own output channel (what the user cannot act on). */
+  log?(line: string): void;
 }
 
 /** A class the State Migrations node shows as waiting on a step or on a build. */
@@ -325,6 +330,97 @@ async function showLockedShape(root: vscode.Uri, cls: string, changed: string): 
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), { preview: true, preserveFocus: false });
 }
 
+/** How long a command waits for the server's diagnostics on a file it has just opened
+ *  (the server publishes for open documents), at most. */
+const DIAGNOSTICS_WAIT_MS = 1500;
+
+/** The agent's document, opened (the server is sent a file only when it is open), and
+ *  the compiler's data on the class's diagnostic, waiting briefly for the diagnostics to
+ *  arrive when none is there yet. `undefined` when the server sends none. */
+async function dataOf(uri: vscode.Uri, cls: string): Promise<ReturnType<typeof readNonAdditiveData>> {
+  await vscode.workspace.openTextDocument(uri);
+  const now = diagnosticData(uri, cls);
+  if (now) return now;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(done, DIAGNOSTICS_WAIT_MS);
+    const sub = vscode.languages.onDidChangeDiagnostics((e) => {
+      if (e.uris.some((u) => u.toString() === uri.toString()) && diagnosticData(uri, cls)) done();
+    });
+    function done(): void {
+      clearTimeout(timer);
+      sub.dispose();
+      resolve();
+    }
+  });
+  return diagnosticData(uri, cls);
+}
+
+/** The compiler's `data` on the class's `non_additive_state_change` diagnostic
+ *  (bynk-lang/bynk#4983), read strictly; `undefined` for a server that sends none. */
+function diagnosticData(uri: vscode.Uri, cls: string): ReturnType<typeof readNonAdditiveData> {
+  for (const d of vscode.languages.getDiagnostics(uri)) {
+    const code = typeof d.code === "object" ? String(d.code.value) : String(d.code ?? "");
+    if (code !== "bynk.agent.non_additive_state_change") continue;
+    const data = readNonAdditiveData((d as vscode.Diagnostic & { data?: unknown }).data);
+    if (data?.agent === cls) return data;
+  }
+  return undefined;
+}
+
+/** A flag of the server's `experimental` capabilities (`fieldReplaces`, `agentShape`). */
+function advertises(host: StepHost, flag: "fieldReplaces" | "agentShape"): boolean {
+  const experimental = host.hub.getClient()?.initializeResult?.capabilities?.experimental as Record<string, unknown> | undefined;
+  return experimental?.[flag] === true;
+}
+const fieldReplacesFlag = (host: StepHost): boolean | undefined => (advertises(host, "fieldReplaces") ? true : undefined);
+
+type RenameResult = "applied" | "step" | "compare" | "stopped";
+
+/** **Rename with replaces**, offered before the step when the compiler's data names one
+ *  rename (Q7(a)). A quick pick leads with the cheaper fix; Escape does nothing. The edit
+ *  is one insertion in the agent's file, made by the rename work's own scan; it names no
+ *  lock. Any refusal along the way is the step alone, as before. */
+async function offerRename(host: StepHost, root: vscode.Uri, located: LocatedAgent, cls: string, unit: string, name: string): Promise<RenameResult> {
+  const offer: RenameOffer = renameOffer(await dataOf(located.uri, cls), cls, fieldReplacesFlag(host), host.hub.getClient()?.initializeResult?.serverInfo?.version);
+  if (!offer.ok) return "step";
+  // Offered only when it can be written now (no clause already there, a place the scan is
+  // sure of): otherwise the step alone, as before. The check is made again before the edit.
+  const first = await vscode.workspace.openTextDocument(located.uri);
+  if (!renameInsertion(first.getText(), offer, name).ok) return "step";
+  const picked = await vscode.window.showQuickPick(renamePickItems(offer.from, offer.to, advertises(host, "agentShape")), {
+    title: `"${offer.to}" looks like "${offer.from}" renamed`,
+    placeHolder: "Keep the stored data with a replaces clause, or write a migration step",
+  });
+  if (!picked) return "stopped";
+  if (picked.label === STEP_PICK) return "step";
+  if (picked.label === COMPARE_PICK) return "compare";
+  if (picked.label !== RENAME_PICK) return "stopped";
+  let at = located;
+  for (let round = 0; round < 2; round++) {
+    const doc = await vscode.workspace.openTextDocument(at.uri);
+    const insertion = renameInsertion(doc.getText(), offer, name);
+    if (!insertion.ok) {
+      void vscode.window.showInformationMessage(`Bynk: could not write \`replaces ${offer.from}\`: ${insertion.reason} Write the step instead, or add the clause by hand.`);
+      return "stopped";
+    }
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(at.uri, doc.positionAt(insertion.offset), insertion.text, { label: `Keep stored data: replaces ${offer.from}`, needsConfirmation: false });
+    if (!editSetAvoidsLocks([...edit.entries()].map(([u]) => u.toString()))) {
+      void vscode.window.showErrorMessage("Bynk: the edit would change a lock file, so nothing was applied.");
+      return "stopped";
+    }
+    if (await vscode.workspace.applyEdit(edit)) {
+      void vscode.window.showInformationMessage(`Bynk: added \`replaces ${offer.from}\` to \`${offer.to}\`. The stored data is kept; no step is needed.`);
+      return "applied";
+    }
+    const again = round === 0 ? await locate(host, root, unit, name) : undefined;
+    if (!again) break;
+    at = again;
+  }
+  void vscode.window.showWarningMessage(`Bynk: ${noStepMessage({ why: "file-changed" })}`);
+  return "stopped";
+}
+
 /** **Write Migration Step…** for one class (4.2). Returns whether a step was written. */
 export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): Promise<boolean> {
   const dot = cls.lastIndexOf(".");
@@ -341,6 +437,12 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
     void vscode.window.showInformationMessage(`Bynk: ${acceptedMessage(cls, pending.state.from)}`);
     return false;
   }
+  const renamed = await offerRename(host, root, located, cls, unit, name);
+  if (renamed === "compare") {
+    await compareShape(host, root, cls);
+    return false;
+  }
+  if (renamed !== "step") return false;
   const expectedFrom = pending?.state.from;
   let result: Attempt = { kind: "retry" };
   for (let round = 0; round < 2 && result.kind === "retry"; round++) {
@@ -373,22 +475,96 @@ export async function writeStep(host: StepHost, root: vscode.Uri, cls: string): 
   return true;
 }
 
-/** The command's entry: a pending-row node, a root and a class, or nothing (the
+/** How long the shape request may take before the command gives up. */
+const SHAPE_BUDGET_MS = 15_000;
+
+/** **Compare Stored Shape…** (4.8): the shape the lock recorded beside the shape the
+ *  source declares, in the built-in diff editor, so its keyboard navigation and accessible
+ *  diff viewer come with it. Both shapes are the compiler's (`bynk/agentShape`); nothing is
+ *  derived here. The diagnostic's data heads both documents. A server that does not answer
+ *  the request, or a diagnostic with no data, is told plainly and nothing is opened. */
+export async function compareShape(host: StepHost, root: vscode.Uri, cls: string): Promise<boolean> {
+  const dot = cls.lastIndexOf(".");
+  const unit = cls.slice(0, dot);
+  const name = cls.slice(dot + 1);
+  const located = dot > 0 ? await locate(host, root, unit, name) : undefined;
+  if (!located) {
+    void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
+    return false;
+  }
+  const client = host.hub.getClient();
+  if (!client) {
+    void vscode.window.showInformationMessage("Bynk: the language server isn't running, so the shapes can't be compared.");
+    return false;
+  }
+  if (!advertises(host, "agentShape")) {
+    void vscode.window.showInformationMessage(`Bynk: ${NEEDS_NEWER}`);
+    return false;
+  }
+  const data = await dataOf(located.uri, cls);
+  if (!data) {
+    void vscode.window.showInformationMessage(`Bynk: ${hasParseError(located.uri) ? "The file has syntax errors, so the server cannot compare the shapes. Fix them first." : NEEDS_NEWER}`);
+    return false;
+  }
+  let raw: unknown;
+  // The request is cancelled when the budget runs out (or on any exit), so a slow server
+  // is not left working for an answer nobody will read.
+  const cancel = new vscode.CancellationTokenSource();
+  const timer = setTimeout(() => cancel.cancel(), SHAPE_BUDGET_MS);
+  try {
+    raw = await client.sendRequest<unknown>("bynk/agentShape", { textDocument: { uri: located.uri.toString() }, agent: cls }, cancel.token);
+  } catch (e) {
+    host.log?.(`[compare] bynk/agentShape failed for ${cls}: ${String(e)}`);
+    void vscode.window.showInformationMessage("Bynk: The language server did not answer, so no shapes are shown.");
+    return false;
+  } finally {
+    clearTimeout(timer);
+    cancel.cancel();
+    cancel.dispose();
+  }
+  const c = comparable(readAgentShape(raw), cls);
+  if (!c.ok) {
+    void vscode.window.showInformationMessage(`Bynk: ${c.reason}`);
+    return false;
+  }
+  const doc = (side: "locked" | "declared", fields: typeof c.locked, label: string) =>
+    vscode.Uri.from({ scheme: LOCKED_SHAPE_SCHEME, path: `/${cls}/${label}.txt`, query: shapeDocument(side, cls, c.version, fields, data) });
+  await vscode.commands.executeCommand(
+    "vscode.diff",
+    doc("locked", c.locked, `stored as version ${c.version}`),
+    doc("declared", c.declared, "declared now"),
+    `${cls}: stored shape (version ${c.version}) against declared shape`,
+  );
+  return true;
+}
+
+/** Which class a command is about: a pending-row node, a root and a class, or nothing (the
  *  Command Palette: the one pending class, or a quick pick when there are several). */
-export async function runWriteStep(host: StepHost, arg?: unknown, cls?: unknown): Promise<boolean> {
-  if (arg instanceof vscode.Uri && typeof cls === "string") return writeStep(host, arg, cls);
+async function chooseClass(host: StepHost, arg: unknown, cls: unknown, title: string): Promise<{ root: vscode.Uri; cls: string } | undefined> {
+  if (arg instanceof vscode.Uri && typeof cls === "string") return { root: arg, cls };
   const node = arg as { type?: string; root?: vscode.Uri; cls?: string } | undefined;
-  if (node?.type === "migrationPending" && node.root && node.cls) return writeStep(host, node.root, node.cls);
+  if (node?.type === "migrationPending" && node.root && node.cls) return { root: node.root, cls: node.cls };
   const all: PendingClass[] = [];
   for (const root of host.roots()) all.push(...(await pendingClasses(host, root)).filter((p) => p.state.state !== "accepted"));
   if (all.length === 0) {
     void vscode.window.showInformationMessage("Bynk: no agent class needs a migration step.");
-    return false;
+    return undefined;
   }
-  if (all.length === 1) return writeStep(host, all[0].root, all[0].cls);
+  if (all.length === 1) return { root: all[0].root, cls: all[0].cls };
   const chosen = await vscode.window.showQuickPick(
     all.map((p) => ({ label: p.cls, description: pendingLabel(p), p })),
-    { title: "Write Migration Step for…", placeHolder: "Choose an agent class" },
+    { title, placeHolder: "Choose an agent class" },
   );
-  return chosen ? writeStep(host, chosen.p.root, chosen.p.cls) : false;
+  return chosen ? { root: chosen.p.root, cls: chosen.p.cls } : undefined;
+}
+
+export async function runWriteStep(host: StepHost, arg?: unknown, cls?: unknown): Promise<boolean> {
+  const at = await chooseClass(host, arg, cls, "Write Migration Step for…");
+  return at ? writeStep(host, at.root, at.cls) : false;
+}
+
+/** The entry of **Compare Stored Shape…**: the same ways of naming a class as the step. */
+export async function runCompareShape(host: StepHost, arg?: unknown, cls?: unknown): Promise<boolean> {
+  const at = await chooseClass(host, arg, cls, "Compare Stored Shape for…");
+  return at ? compareShape(host, at.root, at.cls) : false;
 }
