@@ -27,45 +27,45 @@ The architecture map shows how *units* relate; the component view shows how one 
 
 ### 2.1 The request
 
-`bynk/typeModel`, introduced in **v0.875.0** ("exposes the project-wide declared-type graph for tooling", `site/src/content/docs/reference/releases/v0-884-5.md:34`), documented at `site/src/content/docs/reference/tooling/bynk-lsp.md:44`. The pinned minimum (v0.902.18) is above it, so on a desktop server the request always exists.
+`bynk/typeModel`, introduced in **v0.875.0** (the v0.875.0 row of the release notes page `site/src/content/docs/reference/releases/v0-884-5.md:34`, which lists every increment from v0.662.0 to v0.884.5: "exposes the project-wide declared-type graph for tooling"), documented at `site/src/content/docs/reference/tooling/bynk-lsp.md:44`. The pinned minimum (v0.902.18) is above it, so on a desktop server the request always exists.
 
 | Fact | Source |
 |---|---|
-| Params: `{ textDocument: { uri } }`. Any file of the project will do; the answer is project-wide. | `type_model_request.rs:6-10` |
+| Params: `{ textDocument: { uri } }`. Any file of the project will do; the answer is project-wide. | `bynk-lsp/src/type_model_request.rs:6-10` |
 | Handler: reads the **committed** analysis round for the file's project; no committed round or no project returns `null`. Nothing is cached server-side, and there is **no refresh push**: the client must re-ask. | `lib.rs:3077-3099`; `bynk-lsp.md:44` ("Served from the committed round and re-issued on demand; no refresh push") |
 | Feature detection: the request is registered with an `experimental.typeModel` capability. The extension already tests `experimental?.typeModel === true`. | `lib.rs:6159`; `src/renameContract.ts:102` |
 | Cheap enough to re-ask: the rename classifier calls it fresh on every rename, within a 1.5 s budget. | `src/renameContract.ts:105-111` (comment); `src/renameContractPromptCore.ts` |
 
 ### 2.2 The response, field by field
 
-`WireTypeModel { types: WireDeclaredType[], units: string[] }` (`type_model_request.rs:63-67`). `units` is every unit with checker info, sorted; `types` is sorted by `id` (`types.rs:369-371`, `516`).
+`WireTypeModel { types: WireDeclaredType[], units: string[] }` (`bynk-lsp/src/type_model_request.rs:63-67`). `units` is every unit with checker info, sorted; `types` is sorted by `id` (`types.rs:369-371`, `516`).
 
 | Field | Meaning | Source |
 |---|---|---|
 | `id` | `"<unit>.<Name>"`, unit-qualified (`shop.orders.Order`). The unit is dotted, so an id cannot be split into unit and name by position: use `unit` and `name`. | `types.rs:382` |
 | `unit`, `name` | The declaring unit and the type's own name. | `types.rs:496-500` |
-| `kind` | One of `"record"`, `"sum"`, `"refined"`, `"alias"`, `"opaque"`. A `T = Int where …` is `refined`; a `T = Int` with no predicate is `alias`; a refined collection is `refined`. **An event is a type here too** (the test finds `shop.orders.CartChanged` in `types`), and from the source it takes kind `"record"` (an event body is a record), with nothing marking it as an event: this is inferred from `types.rs`, not shown by a test assertion. | `types.rs:387-465`; the test, `type_model_request.rs` lines 154-160 |
-| `fields[]` | For a record: `{ name, type, default }`. `type` is the **text as written** in the unit (`List[Line]`, `Option[Order]`, `Box[Line]`), not an id. `default` is true when the field has an initialiser. | `types.rs:221-231`; `type_model_request.rs:17-23` |
+| `kind` | One of `"record"`, `"sum"`, `"refined"`, `"alias"`, `"opaque"`. A `T = Int where …` is `refined`; a `T = Int` with no predicate is `alias`; a refined collection is `refined`. **An event is a type here too** (the test finds `shop.orders.CartChanged` in `types`), and from the source it takes kind `"record"` (an event body is a record), with nothing marking it as an event: this is inferred from `types.rs`, not shown by a test assertion. | `types.rs:387-465`; the test, `bynk-lsp/tests/type_model_request.rs` lines 154-160 |
+| `fields[]` | For a record: `{ name, type, default }`. `type` is the **text as written** in the unit (`List[Line]`, `Option[Order]`, `Box[Line]`), not an id. `default` is true when the field has an initialiser. | `types.rs:221-231`; `bynk-lsp/src/type_model_request.rs:17-23` |
 | `variants[]` | For a sum: `{ name, fields[] }`, each field `{ name, type, default: false }`. A payload-less variant has no fields. | `types.rs:431-450` |
 | `refines` | For `refined`, `alias` and `opaque`: `{ base, predicates[] }`. `base` is a base type (`Int`) or, for a refined collection, the collection's text. `predicates` is **one formatted string** (the whole refinement), empty for an alias. | `types.rs:217-219`, `388-465` |
-| `references[]` | The ids of project types this type's **record fields and sum payloads** mention: generics unwrapped, a type parameter left out, an alias or `uses` rename resolved to the declaring type, sorted and de-duplicated. A self-reference is present (`Order` has `shop.orders.Order`). | `types.rs:70-140`, `472-494`; test `type_model_request.rs:101-108`, `506-525` |
+| `references[]` | The ids of project types this type's **record fields and sum payloads** mention: generics unwrapped, a type parameter left out, an alias or `uses` rename resolved to the declaring type, sorted and de-duplicated. A self-reference is present (`Order` has `shop.orders.Order`). | `types.rs:70-140`, `472-494`; test `bynk-lsp/tests/type_model_request.rs:101-108`, `506-525` |
 | `boundary.wire` | True when reached (transitively through `references`) from a service handler's types or from **any event the context declares**. | `types.rs:251-282`, `325` |
-| `boundary.locked` | `"event"` or `"agent"`, absent otherwise. Reached from a locked event, or from the store of a locked agent. A type reached both ways reports `"event"` only. Lock membership comes from `bynk.schema.lock`. | `types.rs:326-348`; test `type_model_request.rs:299-330` |
+| `boundary.locked` | `"event"` or `"agent"`, absent otherwise. Reached from a locked event, or from the store of a locked agent. A type reached both ways reports `"event"` only. Lock membership comes from `bynk.schema.lock`. | `types.rs:326-348`; test `bynk-lsp/tests/type_model_request.rs:299-330` |
 | `boundary.store[]` | Field ids of the agents whose `store` reaches the type, transitively, sorted: `shop.orders.Cart.order` is *unit.Agent.field*. | `types.rs:284-307`, `328-338`, `349-357` |
 | `doc` | The first non-blank line of the declaration's doc comment, if any. | `types.rs:142-149` |
-| `loc` | `{ uri, range }` of the type's **name**. | `types.rs:182-199`; `type_model_request.rs:69-80` |
+| `loc` | `{ uri, range }` of the type's **name**. | `types.rs:182-199`; `bynk-lsp/src/type_model_request.rs:69-80` |
 | `extent` | `{ uri, range }` of the **whole declaration**. | same |
 
 Properties that shape the design:
 
 - **Closure, not direct.** Each boundary flag is a closure over `references`, so a type nested in a wire type is itself `wire` (`Line` inside a wire `Order`). The diagram can say "reaches the boundary" but not *why* (which handler or event) from this answer (finding F5).
 - **Dangling and unresolved names.** `references` names a type the project does not declare "as written" (`types.rs:118-122`, `139`): a package type or an unresolved name appears as a bare string that matches no `id`. The client must keep only references that are an `id` in `types`.
-- **Silent omission.** A type with no locatable declaration (`types.rs:383-385`, `loc`/`extent` conversion at `type_model_request.rs:133-134`) is dropped from `types` without a marker, while another type's `references` may still name it. Same filter handles it.
+- **Silent omission.** A type with no locatable declaration (`types.rs:383-385`, `loc`/`extent` conversion at `bynk-lsp/src/type_model_request.rs:133-134`) is dropped from `types` without a marker, while another type's `references` may still name it. Same filter handles it.
 - **Not in the answer:** the unit's kind (commons, context, adapter); type parameters (`Box[T]` is `name: "Box"` with the parameter only visible in the text of a field); per-field targets; multiplicity; refined *collections'* element references (only record and sum bodies feed `references`, `types.rs:478-492`); the declaration's full doc text.
 
 ### 2.3 A real answer, assembled
 
-The compiler's own test builds this project (`type_model_request.rs:39-75`):
+The compiler's own test builds this project (`bynk-lsp/tests/type_model_request.rs:39-75`):
 
 ```bynk
 commons shop.catalog
@@ -84,7 +84,7 @@ event CartChanged = { order: Order }
 agent Cart { key id: String  store order: Cell[Order]  … }
 ```
 
-with `shop.orders.CartChanged` locked. The response, **assembled by hand from the structs above and the values the test asserts, not captured from a server** (ranges elided; field order is the struct's; `uri` values are `file://` URIs of the project):
+with `shop.orders.CartChanged` locked. The response, **assembled by hand from the structs above and the values the test asserts, not captured from a server** (types in `id` order, as the server sorts them; three are elided and marked; ranges elided; field order is the struct's; `uri` values are `file://` URIs of the project):
 
 ```jsonc
 {
@@ -95,6 +95,9 @@ with `shop.orders.CartChanged` locked. The response, **assembled by hand from th
       "variants": [], "references": [],
       "boundary": { "wire": true, "locked": "event", "store": ["shop.orders.Cart.order"] },
       "loc": { "uri": "…", "range": "…" }, "extent": { "uri": "…", "range": "…" } },
+    { "id": "shop.orders.Age", "kind": "refined", "refines": { "base": "Int", "predicates": ["Positive"] }, "…": "…" },
+    // shop.orders.Box (a record) is elided
+    { "id": "shop.orders.CartChanged", "kind": "record", "boundary": { "wire": true, "locked": "event", "store": [] }, "…": "…" },
     { "id": "shop.orders.Order", "unit": "shop.orders", "name": "Order", "kind": "record",
       "fields": [
         { "name": "id",    "type": "OrderId",       "default": false },
@@ -104,12 +107,12 @@ with `shop.orders.CartChanged` locked. The response, **assembled by hand from th
       "variants": [],
       "references": ["shop.catalog.Line", "shop.orders.Box", "shop.orders.Order", "shop.orders.OrderId"],
       "boundary": { "wire": true, "locked": "event", "store": ["shop.orders.Cart.order"] }, "…": "…" },
-    { "id": "shop.orders.Age", "kind": "refined", "refines": { "base": "Int", "predicates": ["Positive"] }, "…": "…" },
+    // shop.orders.OrderId (an alias) is elided
     { "id": "shop.orders.State", "kind": "sum",
       "variants": [{ "name": "Placed", "fields": [{ "name": "line", "type": "Line", "default": false }] },
                    { "name": "Cancelled", "fields": [] }],
       "references": ["shop.catalog.Line"], "…": "…" },
-    { "id": "shop.orders.CartChanged", "kind": "record", "boundary": { "wire": true, "locked": "event", "store": [] }, "…": "…" }
+    // shop.orders.Token (opaque) is elided
   ]
 }
 ```
@@ -190,7 +193,7 @@ The `doc` line is the node's tooltip. `StructNode.stereotype`, `detail` and `ite
 The issue wants "has" edges with `0..*` and `0..1`. The server gives, per type, a flat, sorted, de-duplicated `references` of ids (2.2). It does **not** give which field produced a reference, so:
 
 - A type-to-type **`has` edge** per `references` entry is exact. `Order → Line` is drawn once though `lines` and `box` both reach it.
-- A **multiplicity label** needs the field. The only field-level fact is the text (`List[Line]`, `Option[Order]`, `Box[Line]`), which names types **as written in the unit**: `Cat.Line`, a renamed import `Status as Stat`, a local alias. Turning that text into an id means redoing the checker's scope resolution (`types.rs:123-140` uses `UnitTypeInfo::scope`), which the client does not have. A client-side match on the last path segment would be wrong for the very cases (aliases, renames) the server's test pins (`type_model_request.rs:490-525`), and "wrong silently" is worse than "absent".
+- A **multiplicity label** needs the field. The only field-level fact is the text (`List[Line]`, `Option[Order]`, `Box[Line]`), which names types **as written in the unit**: `Cat.Line`, a renamed import `Status as Stat`, a local alias. Turning that text into an id means redoing the checker's scope resolution (`types.rs:123-140` uses `UnitTypeInfo::scope`), which the client does not have. A client-side match on the last path segment would be wrong for the very cases (aliases, renames) the server's test pins (`bynk-lsp/tests/type_model_request.rs:490-525`), and "wrong silently" is worse than "absent".
 - `Box[Line]`: the edge is to **both** `Box` and `Line` in `references`; neither says that `Line` is the argument.
 
 So slice 2 draws unlabelled `has` edges and states multiplicity in the compartment text. **F1** asks upstream for a per-field `targets: [{ id, multiplicity }]` (or `refs` on each field and variant field). When it ships, the edge gains its label and edges split per field if the maintainer wants (question 4). This is the one place the issue's design is bigger than the answer.
@@ -213,7 +216,7 @@ The marks also drive two filters: **Boundary types only** shows types with any m
 
 ### 4.4 Interaction and export
 
-- **Click or Enter** on a type reveals `loc` (the name); on a compartment line it reveals the same declaration, since the response has no per-field range (F6). The host's `reveal` message and `allowedPageUri` check are the existing ones. A type whose `loc.uri` is outside the workspace is not clickable.
+- **Click or Enter** on a type reveals `loc` (the name); on a compartment line it reveals the same declaration, since the response has no per-field range (F6). The host's `reveal` message and `allowedPageUri` check are the existing ones. A type whose `loc.uri` is outside the workspace, or whose scheme is not `file:`, stays drawn and is not clickable.
 - **Show Impact** (#146): the box's action opens `bynk.showImpact` with `(uri, position)` taken from `loc` (the command accepts both: `src/impactView.ts:300`). It is a host-side command, reached through the page's message `{ type: "showImpact", id }`, where the host looks the `id` up in **its own** model and ignores one it does not hold.
 - **Keyboard**: the engine's roving tabindex, arrows, Home/End, Enter and Space (`interact.ts`), unchanged. Expand and collapse a unit with Space on its header, as the map does. Additional keys: `F` focuses the neighbourhood of the focused type (the "n hops" filter), `Esc` leaves it.
 - **Hover** marks the source range in the editor (the shared `highlight`).
@@ -264,7 +267,7 @@ The cost is in layout and in the page, not in the request. The server walks ever
 ## 6. Security
 
 - The page is built by `renderWebviewHtml` with the shared strict CSP (`default-src 'none'`, nonce-gated scripts, `img-src` for the webview and `data:`, no remote resources, `src/webviewHost.ts:121-165`). **No loosening**; no inline handlers.
-- **Every name is untrusted source text**: type, field, variant, unit, doc and predicate strings are whatever the author typed (and a package's types may be someone else's). They reach the DOM only through `svg.ts`'s text nodes (`textContent`), tooltips as text, and the list view as `textContent`. A test names a type `"><img src=x onerror=alert(1)>` (not legal Bynk, so the test builds the model directly) and walks parse, model, draw, list and export.
+- **Every name is untrusted source text**: type, field, variant, unit, doc and predicate strings are whatever the author typed (and an unresolved reference may be a package type's name, 2.2). They reach the DOM only through `svg.ts`'s text nodes (`textContent`), tooltips as text, and the list view as `textContent`. A test names a type `"><img src=x onerror=alert(1)>` (not legal Bynk, so the test builds the model directly) and walks parse, model, draw, list and export.
 - **Where state lives.** The **page** owns presentation only: which units are expanded, the legend toggles, the filters and the focus, applied to the model it was sent, with layout re-run page-side. The **host** owns the model, the request, the editor and the clipboard. So a filter or an expansion sends **no message**; only the messages below cross, and each has a guard in a `…Core.ts` module with tests for the malformed and hostile cases.
 - **Messages from the page** are checked before acting:
 
@@ -276,7 +279,7 @@ The cost is in layout and in the page, not in the request. The server walks ever
   | `refresh {}` | no payload; at most one request in flight. |
   | `copyText`, `saveFile`, `pageError` | the existing guards (`isCopyText`, `isSaveFile`, `isPageError`). |
 
-  Neighbourhood `direction`, the unit filter, boundary-only, mark chips, hops and expand or collapse are page state (above) and cross no boundary. Where one is persisted (a remembered filter in workspace state, or restored after a refresh), it is validated on read: `direction` is one of `refs`, `referencedBy`, `both`; `hops` an integer 1 to 3; a unit name must equal a unit in the current model (an unknown one is dropped); a boolean is `typeof` checked. The page cannot name a command or a flag. An `extent` or `loc` with a scheme other than `file:` is dropped by `parseTypeModel`.
+  Neighbourhood `direction`, the unit filter, boundary-only, mark chips, hops and expand or collapse are page state (above) and cross no boundary. Where one is persisted (a remembered filter in workspace state, or restored after a refresh), it is validated on read: `direction` is one of `refs`, `referencedBy`, `both`; `hops` an integer 1 to 3; a unit name must equal a unit in the current model (an unknown one is dropped); a boolean is `typeof` checked. The page cannot name a command or a flag. An `extent` or `loc` with a scheme other than `file:` keeps its type in the model and the drawing but makes it unclickable (`parseTypeModel` clears the location); the client never drops a type silently, which is what F7 reports the server does.
 - **Mermaid and export**: ids generated, labels escaped (4.4); the SVG export is the drawing's own markup with variables resolved, so it contains no script. Copied text carries type names and doc lines, which can be sensitive in a private repository: the same note as any pasted diagram, and no secrets exist in this model.
 - **Response size**: `parseTypeModel` caps the number of types and the length of every string it keeps, and reports "showing N of M types" rather than failing.
 - The request reads, never writes. The view runs no process and edits no file.
@@ -351,7 +354,7 @@ Nothing below is guessed in the design. Each is a request for the compiler team,
 - **F4. Predicates as a list.** `refines.predicates` is a one-element array holding the whole formatted refinement (`predicate_strings`, `types.rs:217-219`). Ask: one entry per predicate if the diagram is to list them.
 - **F5. Why a type is at the boundary.** The flags are closures (`types.rs:315-357`). Ask: for `wire`, the root (a handler or an event) that first reaches the type, so a tooltip can say "reached from `CartChanged`" and Show Impact can start from it.
 - **F6. Per-field source ranges.** Only the type's name and whole declaration are located; a field line cannot reveal its own declaration. Ask: `loc` on fields and variants.
-- **F7. Refined collections and unresolved names.** (a) A refined collection's element types (`type Lines = List[Line] where …`) feed no `references` (`types.rs:478-492` covers records and sums only), so the dependency is invisible. (b) A name the project does not declare is returned as written in `references`, not distinguishable from an id (`types.rs:118-122`); and a type dropped for want of a location is silently absent (`type_model_request.rs:91-134`). Ask: include the refined collection's element references; mark or omit external references; report omitted types in the answer.
+- **F7. Refined collections and unresolved names.** (a) A refined collection's element types (`type Lines = List[Line] where …`) feed no `references` (`types.rs:478-492` covers records and sums only), so the dependency is invisible. (b) A name the project does not declare is returned as written in `references`, not distinguishable from an id (`types.rs:118-122`); and a type dropped for want of a location is silently absent (`bynk-lsp/src/type_model_request.rs:91-134`). Ask: include the refined collection's element references; mark or omit external references; report omitted types in the answer.
 - **F8. Type parameters.** `Box[T]` has `name: "Box"` and no parameter list. Ask: `typeParams: string[]`, so a generic type can draw as `Box<T>`.
 - **F9. A change push.** The request has no refresh notification (`bynk-lsp.md:44`). Not blocking: the client re-asks on the committed round. Worth asking only if re-asking proves costly on very large projects.
 
