@@ -24,7 +24,7 @@ import { drawStructure } from "../diagram/structure/draw";
 import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { ensureDiagramStyles } from "../diagram/style";
-import { SEQUENCE_EXPORT } from "../diagram/export";
+import { COMPONENT_EXPORT } from "../diagram/export";
 import { buildToolbar } from "../diagram/toolbar";
 import type { Drawing } from "../diagram/viewport";
 import { DiagramViewport } from "../diagram/viewport";
@@ -64,7 +64,7 @@ const actionsBar = buildToolbar({
   post,
   drawing: () => (drawing && payload ? { drawing, name: `${payload.unit}-components` } : null),
   fontFamily,
-  exportKind: SEQUENCE_EXPORT,
+  exportKind: COMPONENT_EXPORT,
 });
 let wired = false;
 

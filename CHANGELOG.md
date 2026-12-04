@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Diagram exports carry their own class** (#280). **Save as SVG** and **Save as PNG** from the architecture, component, state and timing diagrams gave the file's root the sequence diagram's `bynk-seq` class and `data-drawing="sequence"`; each now says what it is (`bynk-struct` or `bynk-timing`, and its own drawing type). No style rule depended on `bynk-seq`, so the saved pictures look as before.
+
 ### Added
 
 - **Deployment diagram: each Worker's static assets** (#303; needs `bynk` v0.902.12 or later). A Worker whose plan reports `assets` now shows one line, `assets: 12 files, 40 KiB`, with `, new` for a Worker not yet deployed and the assets directory in its tooltip, in the diagram, its SVG and PNG exports and its Mermaid output. A plan with no `assets` draws nothing, because the plan cannot tell an older `bynk` from a Worker with no assets, so the diagram never says "no assets". The directory is the project's text and is drawn as text only.
