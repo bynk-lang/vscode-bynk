@@ -16,6 +16,9 @@ import {
   NEEDS_NEWER_SERVER,
   NOT_ANALYSED,
   typeModelPayload,
+  typeAt,
+  sameUri,
+  withCursor,
   MAX_REFERENCES,
   MAX_TEXT,
   MAX_TYPES,
@@ -347,6 +350,55 @@ describe("what the panel is handed for one ask of the server (#220)", () => {
   });
 });
 
+describe("the type under the cursor (#220)", () => {
+  const orders = "file:///PROJECT/src/shop/orders.bynk";
+  const state = REAL_MODEL.types.get("shop.orders.State")!.extent!.range;
+  it("is the type whose declaration holds the position, a field and the name included", () => {
+    assert.strictEqual(typeAt(REAL_MODEL, orders, state.start), "shop.orders.State");
+    assert.strictEqual(typeAt(REAL_MODEL, orders, { line: state.start.line, character: state.start.character + 3 }), "shop.orders.State");
+    assert.strictEqual(typeAt(REAL_MODEL, orders, state.end), "shop.orders.State");
+    const order = REAL_MODEL.types.get("shop.orders.Order")!.extent!.range;
+    assert.strictEqual(typeAt(REAL_MODEL, orders, { line: order.start.line + 2, character: 4 }), "shop.orders.Order", "a line inside a multi-line record");
+  });
+
+  it("is nothing between declarations, in another file, or in a file the model does not know", () => {
+    assert.strictEqual(typeAt(REAL_MODEL, orders, { line: 0, character: 0 }), undefined, "the unit header");
+    assert.strictEqual(typeAt(REAL_MODEL, "file:///PROJECT/src/shop/catalog.bynk", { line: 0, character: 0 }), undefined);
+    assert.strictEqual(typeAt(REAL_MODEL, "file:///elsewhere.bynk", state.start), undefined);
+    assert.strictEqual(typeAt(REAL_MODEL, orders, { line: 2, character: 3 }), undefined, "the `uses` line, between the header and the first type");
+  });
+
+  it("tolerates the two spellings of a file URI", () => {
+    assert.ok(sameUri("file:///c%3A/p/a.bynk", "file:///c:/p/a.bynk"));
+    assert.ok(sameUri("file:///a", "file:///a"));
+    assert.ok(!sameUri("file:///a", "file:///b"));
+    assert.ok(!sameUri("file:///%E0%A4%A", "file:///b"), "a bad escape does not throw");
+    assert.strictEqual(typeAt(REAL_MODEL, "file:///PROJECT/src/shop/orders%2Ebynk", state.start), "shop.orders.State");
+  });
+
+  it("tolerates the case of a Windows drive letter", () => {
+    assert.ok(sameUri("file:///C:/p/a.bynk", "file:///c%3A/p/a.bynk"));
+    assert.ok(sameUri("file:///c:/p/a.bynk", "file:///C%3A/p/a.bynk"));
+    assert.ok(!sameUri("file:///C:/p/a.bynk", "file:///c:/p/A.bynk"), "the rest of the path stays case-sensitive");
+    assert.ok(!sameUri("file:///C/p/a.bynk", "file:///c/p/a.bynk"), "a directory called C is not a drive");
+    const win = modelOf(answer(entry("a.B", { extent: { uri: "file:///C:/p/a.bynk", range: { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } } } })));
+    assert.strictEqual(typeAt(win, "file:///c%3A/p/a.bynk", { line: 1, character: 1 }), "a.B");
+  });
+
+  it("a type with no location is never under the cursor", () => {
+    const nowhere = modelOf(answer(entry("a.B", { loc: { uri: "https://x", range: loc().range }, extent: { uri: "https://x", range: loc().range } })));
+    assert.strictEqual(typeAt(nowhere, "file:///p/a.bynk", { line: 0, character: 1 }), undefined);
+  });
+
+  it("the cursor rides on an answer only, and is kept as given", () => {
+    const at = { uri: orders, line: 1, character: 2, seq: 4 };
+    assert.deepStrictEqual(withCursor({ kind: "answer", answer: 1 }, at), { kind: "answer", answer: 1, at });
+    assert.deepStrictEqual(withCursor({ kind: "answer", answer: 1 }, undefined), { kind: "answer", answer: 1 });
+    assert.deepStrictEqual(withCursor({ kind: "notice", message: "m" }, at), { kind: "notice", message: "m" });
+    assert.strictEqual(withCursor(null, at), null);
+  });
+});
+
 describe("the capability (#220)", () => {
   it("is the server's experimental.typeModel === true, nothing looser", () => {
     assert.ok(hasTypeModelCapability({ typeModel: true }));
@@ -443,7 +495,7 @@ describe("the core stays free of the editor and Node (#220)", () => {
   it("imports nothing but a type", () => {
     const text = fs.readFileSync(path.resolve(__dirname, "../../../src/domainModelCore.ts"), "utf8");
     const imports = text.match(/^\s*import\s.*$/gm) ?? [];
-    assert.deepStrictEqual(imports, ['import type { DomainPayload } from "./webview/domainTypes";']);
+    assert.deepStrictEqual(imports, ['import type { CursorHint, DomainPayload } from "./webview/domainTypes";']);
     assert.ok(!/require\(|process\.|Buffer/.test(text));
   });
 });
