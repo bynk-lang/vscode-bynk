@@ -1,0 +1,51 @@
+classDiagram
+  class c0["shop.catalog.Line"] {
+    <<record · wire · locked: event · stored>>
+    sku: String
+  }
+  class c1["shop.orders.Age"] {
+    <<refined>>
+    Int where Positive
+  }
+  class c2["shop.orders.Box"] {
+    <<record · wire · locked: event · stored>>
+    value: T
+  }
+  class c3["shop.orders.CartChanged"] {
+    <<record · wire · locked: event>>
+    order: Order
+  }
+  class c4["shop.orders.Lines"] {
+    <<refined · wire · locked: event · stored>>
+    List[Line] where MaxLength(50)
+  }
+  class c5["shop.orders.Order"] {
+    <<record · wire · locked: event · stored>>
+    id: OrderId
+    lines: Lines
+    next: Option[Order]
+    box: Box[Line]
+  }
+  class c6["shop.orders.OrderId"] {
+    <<alias · wire · locked: event · stored>>
+    = String
+  }
+  class c7["shop.orders.State"] {
+    <<sum>>
+    Placed(line: Line)
+    Cancelled
+  }
+  class c8["shop.orders.Token"] {
+    <<opaque>>
+    opaque String
+  }
+  class c9["shop.orders.Unused"] {
+    <<record>>
+    n: Int
+  }
+  c3 --> c5
+  c5 --> c0
+  c5 --> c2
+  c5 --> c4
+  c5 --> c6
+  c7 --> c0

@@ -171,7 +171,7 @@ function drawNode(p: PlacedStructNode, parent: Element): void {
       "text-anchor": anchor,
     }, g);
   });
-  identify(g, n.ref, describe(n), n.note);
+  identify(g, n.ref, n.ariaLabel ?? describe(n), n.note);
   if (items.length > 0) {
     const ruleY = y + 10 + lines.length * 16 + 4;
     svg("path", { class: "bynk-compartment-rule", d: `M${px(x)},${px(ruleY)} H${px(x + w)}` }, g);
@@ -180,7 +180,7 @@ function drawNode(p: PlacedStructNode, parent: Element): void {
   if (n.opens) {
     // Clear of the component icon, and of an open unit's fold toggle.
     const ox = n.kind === "context" || n.kind === "adapter" ? x + w - (n.expanded ? 52 : 34) : x + w - 12;
-    drawOpenLink(n.ref.id, `Open the component view of ${n.name}`, ox, y + 14, g);
+    drawOpenLink(n.ref.id, `${n.openLabel ?? "Open the component view of"} ${n.name}`, ox, y + 14, g);
   }
   if (n.expandable) {
     const fx = n.expanded ? x + w - 34 : x + w - 14;

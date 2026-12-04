@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { drawStructure } from "../../src/diagram/structure/draw";
-import { acceptedAfterFold, ids, LINE_WIDTH, needsConfirmation, MAX_LINES, toDomainDiagram, TYPE_CAP, visibleTypeCount } from "../../src/diagram/structure/domain";
+import { accessibleName, acceptedAfterFold, ids, LINE_WIDTH, listOf, needsConfirmation, MAX_LINES, toDomainDiagram, TYPE_CAP, visibleTypeCount } from "../../src/diagram/structure/domain";
 import type { StructDiagram, StructNode } from "../../src/diagram/structure/ir";
 import { layoutStructure } from "../../src/diagram/structure/layout";
 import { fixedMeasurer } from "../../src/diagram/measure";
@@ -172,6 +172,29 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(acceptedAfterFold(10, 0), 0);
   });
 
+  it("every box with a source offers its impact; its accessible name is a sentence", () => {
+    const d = toDomainDiagram(REAL_MODEL, open("shop.orders", "shop.catalog"));
+    assert.ok(all(d).filter((n) => n.kind === "record").every((n) => n.opens === true && n.openLabel === "Show the impact of"));
+    assert.strictEqual(node(d, "t:shop.orders.Order")!.ariaLabel, "Order, record in shop.orders, 4 fields, wire, locked by event, stored in Cart.order");
+    assert.strictEqual(node(d, "t:shop.orders.State")!.ariaLabel, "State, sum type in shop.orders, 2 variants");
+    assert.strictEqual(node(d, "t:shop.orders.Age")!.ariaLabel, "Age, refined type in shop.orders");
+    assert.strictEqual(node(d, "t:shop.orders.Unused")!.ariaLabel, "Unused, record in shop.orders, 1 field");
+    assert.strictEqual(accessibleName(REAL_MODEL.types.get("shop.orders.CartChanged")!), "CartChanged, record in shop.orders, 1 field, wire, locked by event");
+    const bare = modelOf(answer(entry("a.E", { loc: { uri: "https://x", range } })));
+    assert.strictEqual(node(toDomainDiagram(bare, open("a")), "t:a.E")!.opens, false, "no source, no link");
+    assert.strictEqual(accessibleName(modelOf(answer(entry("a.Z"))).types.get("a.Z")!), "Z, record in a, no fields");
+  });
+
+  it("lists the model as nested text: units, types, what they hold, their marks and what they mention", () => {
+    const list = listOf(REAL_MODEL);
+    assert.deepStrictEqual(list.map((u) => [u.unit, u.types.length]), [["shop.catalog", 1], ["shop.orders", 9]]);
+    const order = list[1].types.find((t) => t.name === "Order")!;
+    assert.deepStrictEqual([order.kind, order.marks, order.lines], ["record", ["wire", "locked: event", "stored in Cart.order"], ["id: OrderId", "lines: Lines", "next: Option[Order]", "box: Box[Line]"]]);
+    assert.deepStrictEqual(order.mentions, ["shop.catalog.Line", "Box", "Lines", "OrderId"], "its own unit by name, another by id, and not itself");
+    assert.strictEqual(order.loc?.uri, "file:///PROJECT/src/shop/orders.bynk");
+    assert.deepStrictEqual(listOf(modelOf({ types: [entry("a.B")], units: ["a", "empty"] })).map((u) => u.types.length), [1, 0]);
+  });
+
   it("a fixed-open view has every unit with types open and cannot fold them", () => {
     const d = toDomainDiagram(REAL_MODEL, { expanded: new Set(), fixedOpen: true });
     assert.deepStrictEqual(d.nodes.map((n) => [n.expanded, n.expandable, n.children.length > 0]), [[true, false, true], [true, false, true]]);
@@ -244,13 +267,13 @@ describe("the domain model page (jsdom, #220)", function () {
   };
   afterEach(() => dom?.dispose());
 
-  it("opens folded, with the legend and the toolbar, and no Mermaid button yet", async () => {
+  it("opens folded, with the legend and the toolbar", async () => {
     await start({ kind: "answer", answer: REAL });
     assert.ok(q('[data-bynk-ref="u:shop.orders"].bynk-snode--unit'));
     assert.ok(!q(".bynk-snode--record"), "nothing is open");
     assert.match(q(".bynk-legend")?.textContent ?? "", /wire: .*locked: .*stored: /s);
     assert.ok(q('[data-bynk-ref="has:u:shop.orders>u:shop.catalog"]'));
-    assert.ok(!dom.document.getElementById("bynk-copy-mermaid"), "Copy as Mermaid arrives with the export slice");
+    assert.ok(dom.document.getElementById("bynk-copy-mermaid"), "Copy as Mermaid");
   });
 
   it("opens a unit from its toggle and draws its types with their compartments and marks", async () => {
@@ -259,7 +282,7 @@ describe("the domain model page (jsdom, #220)", function () {
     await until(() => q('[data-bynk-ref="t:shop.orders.Order"]'));
     const order = q('[data-bynk-ref="t:shop.orders.Order"]');
     assert.ok(order);
-    assert.match(order!.getAttribute("aria-label") ?? "", /«record» Order, wire · locked: event · stored/);
+    assert.match(order!.getAttribute("aria-label") ?? "", /^Order, record in shop\.orders, 4 fields, wire, locked by event, stored in Cart\.order$/);
     assert.ok(q('[data-bynk-ref="t:shop.orders.Order"].bynk-marked') ?? order!.classList.contains("bynk-marked"));
     assert.ok(dom.root.textContent?.includes("lines: Lines"));
     assert.strictEqual(q('[data-bynk-foldable="u:shop.orders"]')?.getAttribute("aria-expanded"), "true");
@@ -558,6 +581,100 @@ describe("the domain model page (jsdom, #220)", function () {
     click([...dom.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Draw ")) as Element);
     await until(() => q(".bynk-snode--record"));
     assert.ok(q(".bynk-snode--record"));
+  });
+
+  it("copies the visible types as Mermaid, and says so when none is open", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-copy-mermaid");
+    const none = dom.posted.slice(-1)[0] as { type: string; text: string; what: string };
+    assert.strictEqual(none.type, "copyText");
+    assert.match(none.text, /^classDiagram\n  class c0\["No types are open/);
+    await openOrders();
+    press("bynk-copy-mermaid");
+    const some = dom.posted.slice(-1)[0] as { text: string };
+    assert.match(some.text, /^classDiagram\n  class c0\["shop\.orders\.Age"\]/);
+    assert.ok(!some.text.includes("shop.catalog.Line"), "the folded unit is not in it");
+  });
+
+  it("Show Impact: the box's link, the I key and the button all ask the host for the type's place", async () => {
+    await start({ kind: "answer", answer: REAL });
+    await openOrders();
+    const order = REAL_MODEL.types.get("shop.orders.Order")!.loc!;
+    const want = { type: "showImpact", uri: order.uri, position: order.range.start };
+    click(q('[data-bynk-ref="t:shop.orders.Order.open"]') as Element);
+    assert.deepStrictEqual(dom.posted.slice(-1)[0], want, "the ↗ link");
+    assert.match(q('[data-bynk-ref="t:shop.orders.Order.open"]')?.getAttribute("aria-label") ?? "", /^Show the impact of Order$/);
+    const box = q('[data-bynk-ref="t:shop.orders.Order"]') as SVGElement;
+    box.focus();
+    dom.posted.length = 0;
+    key(box, "i");
+    assert.deepStrictEqual(dom.posted, [want], "the I key");
+    press("bynk-impact-selected");
+    assert.deepStrictEqual(dom.posted.slice(-1)[0], want, "the button");
+    (q('[data-bynk-ref="u:shop.orders"]') as SVGElement | null)?.focus();
+    dom.posted.length = 0;
+    key(dom.document.body, "i");
+    assert.deepStrictEqual(dom.posted, [], "nothing selected, nothing asked");
+  });
+
+  it("a box is named in a sentence", async () => {
+    await start({ kind: "answer", answer: REAL });
+    await openOrders();
+    assert.strictEqual(q('[data-bynk-ref="t:shop.orders.Order"]')?.getAttribute("aria-label"), "Order, record in shop.orders, 4 fields, wire, locked by event, stored in Cart.order");
+  });
+
+  it("shows the same types as a list, with the filters, and goes back to the drawing", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-list-toggle");
+    await until(() => q(".bynk-list"));
+    assert.strictEqual(dom.document.getElementById("bynk-list-toggle")?.getAttribute("aria-pressed"), "true");
+    assert.strictEqual(q(".bynk-list")?.getAttribute("role"), "region");
+    assert.deepStrictEqual([...dom.root.querySelectorAll(".bynk-list h3")].map((h) => h.textContent), ["shop.catalog: 1 type", "shop.orders: 9 types"]);
+    assert.ok(dom.root.textContent?.includes("lines: Lines"));
+    assert.ok(dom.root.textContent?.includes("Mentions: shop.catalog.Line, Box, Lines, OrderId."));
+    assert.ok(dom.root.textContent?.includes("wire, locked: event, stored in Cart.order"));
+    assert.ok(!q("svg.bynk-struct"), "no drawing meanwhile");
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
+    press("bynk-filter-boundary");
+    await until(() => ![...dom.root.querySelectorAll(".bynk-list h3")].some((h) => h.textContent?.startsWith("shop.orders: 9")));
+    assert.ok(dom.root.textContent?.includes("shop.orders: 5 types"), "the filter applies to the list");
+    press("bynk-filter-boundary");
+    await until(() => [...dom.root.querySelectorAll(".bynk-list h3")].some((h) => h.textContent?.startsWith("shop.orders: 9")));
+    press("bynk-list-toggle");
+    await until(() => q("svg.bynk-struct[role=group]"));
+    assert.ok(!q(".bynk-list"));
+  });
+
+  it("each type in the list opens its declaration and its impact", async () => {
+    await start({ kind: "answer", answer: REAL });
+    press("bynk-list-toggle");
+    await until(() => q(".bynk-list"));
+    const order = REAL_MODEL.types.get("shop.orders.Order")!.loc!;
+    const open = dom.root.querySelector('[aria-label="Open the declaration of Order"]') as Element;
+    const impact = dom.root.querySelector('[aria-label="Show the impact of Order"]') as Element;
+    click(open);
+    assert.deepStrictEqual(dom.posted.slice(-1)[0], { type: "reveal", uri: order.uri, range: order.range });
+    click(impact);
+    assert.deepStrictEqual(dom.posted.slice(-1)[0], { type: "showImpact", uri: order.uri, position: order.range.start });
+  });
+
+  it("the list is a way out of the cap: offered with the question, and it draws nothing slow", async () => {
+    const many = Array.from({ length: TYPE_CAP + 5 }, (_, i) => entry(`big.T${String(i).padStart(4, "0")}`));
+    await start({ kind: "answer", answer: answer(...many) });
+    click(q('[data-bynk-fold-toggle="u:big"]') as Element);
+    await until(() => dom.root.textContent?.includes("would draw"));
+    click([...dom.root.querySelectorAll("button")].find((b) => b.textContent === "Show as list") as Element);
+    await until(() => q(".bynk-list"));
+    assert.strictEqual(dom.root.querySelectorAll(".bynk-list li > div").length, TYPE_CAP + 5);
+    assert.ok(!dom.root.textContent?.includes("would draw"), "no question over a list");
+  });
+
+  it("renders a name that is markup in the list as text", async () => {
+    await start({ kind: "answer", answer: answer(entry(`a.${HOSTILE}`, { name: HOSTILE, fields: [{ name: HOSTILE, type: HOSTILE, default: false }], references: [`a.${HOSTILE}`, "a.Other"] }), entry("a.Other")) });
+    press("bynk-list-toggle");
+    await until(() => q(".bynk-list"));
+    assert.strictEqual(dom.root.querySelectorAll("img, script").length, 0);
+    assert.ok(dom.root.textContent?.includes("<img"));
   });
 
   it("Cancel leaves the unit folded", async () => {

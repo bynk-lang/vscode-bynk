@@ -2,8 +2,8 @@
 // (docs/design/domain-model-diagram.md), the third project-scoped diagram after the
 // architecture map and the deployment diagram. A `LivePanel` over `bynk/typeModel`: the
 // request goes through the hub's cache, the panel refreshes as the project changes, and the
-// page draws with the diagram engine. Click-to-source, the highlight and Save as SVG or PNG
-// are the shared `diagramMessages`.
+// page draws with the diagram engine. Click-to-source, the highlight, Copy as Mermaid and Save as SVG
+// or PNG are the shared `diagramMessages`; Show Impact is this page's own message (`showImpactMessage`).
 //
 // The host sends the server's answer as it came and the page reads it (`domainModelCore.ts`).
 // When there is nothing to draw, the explicit command gets a notice on the page instead of a toast:
@@ -13,13 +13,14 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { hasTypeModelCapability, typeModelPayload, withCursor } from "./domainModelCore";
+import { hasTypeModelCapability, showImpactMessage, typeModelPayload, withCursor } from "./domainModelCore";
 import { diagramMessages } from "./diagramHost";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { projectRootFor } from "./projectRoots";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { ViewRefresh } from "./viewRefresh";
 import type { CursorHint, DomainPayload } from "./webview/domainTypes";
+import { allowedPageUri } from "./webviewHost";
 
 export function requestTypeModel(client: LanguageClient, hub: ViewRefresh, uri: string, fresh: boolean): Promise<DomainPayload | null> {
   return typeModelPayload({
@@ -58,7 +59,13 @@ export function registerDomainModel(context: vscode.ExtensionContext, hub: ViewR
       return withCursor(await requestTypeModel(client, h, target.uri, fresh), at);
     },
     missMessage: "Bynk: no domain model for this project (not a project file, or no committed analysis yet).",
-    onMessage: (message) => void shared.handle(message),
+    onMessage: (message) => {
+      if (shared.handle(message)) return;
+      // Show Impact for a type (#146): the page names a place; the host checks it is a local file or a
+      // workspace folder's scheme, and runs the one command, never one the page names.
+      const impact = showImpactMessage(message);
+      if (impact && allowedPageUri(impact.uri)) void vscode.commands.executeCommand("bynk.showImpact", impact.uri, impact.position);
+    },
     onDispose: () => shared.dispose(),
   }, hub);
   context.subscriptions.push(

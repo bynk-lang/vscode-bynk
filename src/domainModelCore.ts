@@ -525,40 +525,27 @@ export function filterModel(model: DomainModel, filter: Filter = {}): DomainMode
 // ---------------------------------------------------------------------------
 // What the page may ask of the host (design section 6)
 
-/** A message the page posts that the host acts on. Each names a type by id; the host looks
- *  the id up in its own model and never takes a URI or a command from the page. */
-export type DomainMessage =
-  | { type: "reveal"; id: string }
-  | { type: "showImpact"; id: string }
-  | { type: "highlight"; id: string | null }
-  | { type: "refresh" };
-
-/** The message `raw` is, or `undefined` when it is not one the host should act on: not an
- *  object, an unknown type, an id the model does not hold, an extra payload on `refresh`.
- *  A type with no location cannot be revealed or highlighted (it has nothing to open). */
-export function domainMessage(raw: unknown, model: DomainModel | undefined): DomainMessage | undefined {
-  if (!isObj(raw)) return undefined;
-  switch (raw.type) {
-    case "refresh":
-      return Object.keys(raw).every((key) => key === "type") ? { type: "refresh" } : undefined;
-    case "reveal":
-    case "showImpact": {
-      const type = known(raw.id, model);
-      if (!type || !type.loc) return undefined;
-      return { type: raw.type, id: type.id };
-    }
-    case "highlight": {
-      if (raw.id === null) return { type: "highlight", id: null };
-      const type = known(raw.id, model);
-      return type && type.loc ? { type: "highlight", id: type.id } : undefined;
-    }
-    default:
-      return undefined;
-  }
+/** The one message of this page's own the host acts on: **Show Impact** (#146) for the type at a place. It
+ *  carries the location the page already has, as the shared `reveal` does, and the host checks the URI
+ *  with `allowedPageUri` before it runs the command, so a page cannot name another command, a flag, or
+ *  a place outside the workspace. (An id the host looked up in its own model would need the host to read
+ *  the type model too, for nothing the check does not give.) */
+export interface ShowImpactMessage {
+  type: "showImpact";
+  uri: string;
+  position: Position;
 }
 
-function known(id: unknown, model: DomainModel | undefined): DomainType | undefined {
-  return typeof id === "string" ? model?.types.get(id) : undefined;
+const MAX_URI = 4096;
+
+/** The message `raw` is, or `undefined`: not an object, not `showImpact`, a URI that is not a string or
+ *  is empty or absurdly long, a position that is not two non-negative integers. Extra fields are dropped
+ *  (the result is built, not passed on). */
+export function showImpactMessage(raw: unknown): ShowImpactMessage | undefined {
+  if (!isObj(raw) || raw.type !== "showImpact") return undefined;
+  const { uri, position } = raw;
+  if (typeof uri !== "string" || uri.length === 0 || uri.length > MAX_URI || !isPosition(position)) return undefined;
+  return { type: "showImpact", uri, position: { line: position.line, character: position.character } };
 }
 
 /** The view state a page keeps and may persist (a remembered filter, or one restored after

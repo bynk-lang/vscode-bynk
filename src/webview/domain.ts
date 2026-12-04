@@ -22,7 +22,8 @@ import { focusedRef, initTabOrder, restoreFocus, wireInteraction } from "../diag
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { DOMAIN_EXPORT } from "../diagram/export";
 import { drawStructure } from "../diagram/structure/draw";
-import { acceptedAfterFold, needsConfirmation, toDomainDiagram, visibleTypeCount } from "../diagram/structure/domain";
+import { acceptedAfterFold, listOf, needsConfirmation, toDomainDiagram, visibleTypeCount, type ListType } from "../diagram/structure/domain";
+import { domainMermaid } from "../diagram/structure/domainMermaid";
 import { layoutStructure } from "../diagram/structure/layout";
 import { locsOf } from "../diagram/structure/locs";
 import { ensureDiagramStyles } from "../diagram/style";
@@ -43,6 +44,7 @@ import {
   type DomainModel,
   type MarkKind,
   type ParseNotes,
+  type Position,
   type ViewState,
 } from "../domainModelCore";
 import type { ArchLoc, ArchRevealMessage } from "./architectureTypes";
@@ -87,6 +89,10 @@ let view: ViewState = { ...EMPTY_VIEW };
 let appliedCursor = 0;
 /** What the page says about a filter it had to drop. */
 let filterNote: string | undefined;
+/** The units whose types the current drawing shows, for the Mermaid copy to say the same. */
+let visibleUnits: ReadonlySet<string> = new Set();
+/** The list view (a nested text rendering of the same model) in place of the drawing. */
+let listMode = false;
 /** Sources by IR id for the current drawing, refilled on each render. */
 const locs = new Map<string, ArchLoc>();
 
@@ -96,7 +102,8 @@ const viewport = new DiagramViewport(document);
 const actionsBar = buildToolbar({
   viewport,
   post,
-  // Mermaid for this diagram is a later slice (design 4.4): no `mermaid` option, so no button.
+  // The types the drawing shows, as a `classDiagram` (an escaper of its own: `domainMermaid.ts`).
+  mermaid: () => (shown ? domainMermaid(shown, (unit) => visibleUnits.has(unit)) : null),
   drawing: () => (drawing ? { drawing, name: "domain model" } : null),
   fontFamily,
   exportKind: DOMAIN_EXPORT,
@@ -109,6 +116,12 @@ function reveal(loc: ArchLoc): void {
 }
 
 const filtersActive = (v: ViewState): boolean => v.focus !== null || v.boundaryOnly || v.marks.length > 0 || v.units !== null;
+
+/** Ask the host for Show Impact (#146) on the type declared at `loc`. */
+function showImpact(loc: ArchLoc): void {
+  const start: Position = loc.range.start;
+  post({ type: "showImpact", uri: loc.uri, position: { line: start.line, character: start.character } });
+}
 
 function toggleFold(id: string): void {
   if (!id.startsWith("u:") || !shown) return;
@@ -174,7 +187,7 @@ function legend(): HTMLElement {
     list.append(li);
   }
   box.append(list);
-  box.append(paragraph("With a type selected, press F to show only its neighbourhood, and Escape to leave it."));
+  box.append(paragraph("With a type selected, press F to show only its neighbourhood (Escape leaves it) or I to show its impact; or use the ↗ on its box."));
   return box;
 }
 
@@ -250,7 +263,12 @@ focusRow.append(focusLabel, labelled("Within", hopsSelect), directionSelect, sho
 hopsSelect.addEventListener("change", () => view.focus && change({ focus: { ...view.focus, hops: Number(hopsSelect.value) } }));
 directionSelect.addEventListener("change", () => view.focus && change({ focus: { ...view.focus, direction: directionSelect.value as Direction } }));
 const focusButton = toolbarButton("Focus on selected type", "Show only the neighbourhood of the selected type (F)", "bynk-focus-selected", () => focusSelected());
-filtersBar.append(boundaryButton, ...markButtons.values(), unitsBox, focusButton, focusRow);
+const impactButton = toolbarButton("Show impact of selected type", "Show everything that depends on the selected type (I)", "bynk-impact-selected", () => impactSelected());
+const listButton = toolbarButton("Show as list", "Show the same types as nested text, in place of the drawing", "bynk-list-toggle", () => {
+  listMode = !listMode;
+  live?.rerender();
+});
+filtersBar.append(boundaryButton, ...markButtons.values(), unitsBox, focusButton, impactButton, listButton, focusRow);
 
 /** The type a diagram element belongs to: a box, or one of its compartment lines. */
 function typeOfRef(ref: string | null): string | undefined {
@@ -265,7 +283,15 @@ function focusSelected(): void {
   if (id && model?.types.has(id)) change({ focus: { id, hops: view.focus?.hops ?? MIN_HOPS, direction: view.focus?.direction ?? "both" } });
 }
 
+/** Show Impact for the type the selected element belongs to. */
+function impactSelected(): void {
+  const id = typeOfRef(focusedRef(viewport.element));
+  const loc = id ? model?.types.get(id)?.loc : undefined;
+  if (loc) showImpact(loc);
+}
+
 function syncFilters(m: DomainModel): void {
+  listButton.setAttribute("aria-pressed", String(listMode));
   boundaryButton.setAttribute("aria-pressed", String(view.boundaryOnly));
   for (const [kind, b] of markButtons) b.setAttribute("aria-pressed", String(view.marks.includes(kind)));
   const chosen = view.units;
@@ -296,6 +322,56 @@ function syncFilters(m: DomainModel): void {
     hopsSelect.value = String(focus.hops);
     directionSelect.value = focus.direction;
   }
+}
+
+// -- The list view --
+
+function listItem(type: ListType): HTMLLIElement {
+  const li = document.createElement("li");
+  const head = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = type.name;
+  head.append(name, ` (${type.kind})${type.marks.length > 0 ? `, ${type.marks.join(", ")}` : ""}`);
+  li.append(head);
+  if (type.lines.length > 0) {
+    const lines = document.createElement("ul");
+    for (const text of type.lines) {
+      const row = document.createElement("li");
+      row.textContent = text;
+      lines.append(row);
+    }
+    li.append(lines);
+  }
+  if (type.mentions.length > 0) li.append(paragraph(`Mentions: ${type.mentions.join(", ")}.`));
+  if (type.loc) {
+    const loc = type.loc;
+    const open = button("Open declaration", () => reveal(loc));
+    open.setAttribute("aria-label", `Open the declaration of ${type.name}`);
+    const impact = button("Show impact", () => showImpact(loc));
+    impact.setAttribute("aria-label", `Show the impact of ${type.name}`);
+    li.append(open, impact);
+  }
+  return li;
+}
+
+/** The model as headings and lists, for a reader who cannot use the drawing (and a project too big to
+ *  draw). Every name goes in as text. */
+function listView(m: DomainModel): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "bynk-list";
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", "Domain model as a list");
+  for (const unit of listOf(m)) {
+    if (unit.types.length === 0) continue;
+    const section = document.createElement("section");
+    const title = document.createElement("h3");
+    title.textContent = `${unit.unit}: ${unit.types.length} ${unit.types.length === 1 ? "type" : "types"}`;
+    const list = document.createElement("ul");
+    for (const type of unit.types) list.append(listItem(type));
+    section.append(title, list);
+    box.append(section);
+  }
+  return box;
 }
 
 // -- Drawing --
@@ -343,9 +419,10 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   const filtered = active ? filterModel(model, viewFilter(view)) : model;
   // A filtered view shows what matched, every unit open, unless that is more than the reader has
   // agreed to see: then the units stay closed and the page asks.
-  const askFiltered = active && needsConfirmation(filtered.types.size, accepted);
+  const askFiltered = !listMode && active && needsConfirmation(filtered.types.size, accepted);
   const open = active && !askFiltered;
   shown = filtered;
+  visibleUnits = new Set(open ? filtered.units : expanded);
 
   above.replaceChildren(...noteLines(parsed.notes, model.types.size).map((line) => paragraph(line, "bynk-notice")));
   if (filterNote) above.append(paragraph(filterNote, "bynk-notice"));
@@ -357,8 +434,12 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
         accepted = count;
         live?.rerender();
       }),
+      button("Show as list", () => {
+        listMode = true;
+        live?.rerender();
+      }),
     );
-  } else if (pending && !active) {
+  } else if (pending && !active && !listMode) {
     const unit = pending;
     const count = visibleTypeCount(filtered, new Set(expanded).add(unit));
     above.append(
@@ -367,6 +448,11 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
         accepted = count;
         expanded.add(unit);
         pending = undefined;
+        live?.rerender();
+      }),
+      button("Show as list", () => {
+        pending = undefined;
+        listMode = true;
         live?.rerender();
       }),
       button("Cancel", () => {
@@ -384,6 +470,14 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     viewport.minimapElement.remove();
     empty.textContent = "No types match the filters.";
     root.replaceChildren(above, filtersBar, empty);
+    return;
+  }
+
+  if (listMode) {
+    // The same types as nested text: no layout, so it costs nothing however large the project.
+    drawing = undefined;
+    viewport.minimapElement.remove();
+    root.replaceChildren(above, filtersBar, listView(filtered));
     return;
   }
 
@@ -409,14 +503,23 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     wireInteraction<ArchLoc>(viewport.element, locs, {
       reveal,
       toggleFold,
+      // A box's ↗ link: Show Impact for it.
+      open: (ref) => {
+        const id = typeOfRef(ref.replace(/\.open$/, ""));
+        const loc = id ? model?.types.get(id)?.loc : undefined;
+        if (loc) showImpact(loc);
+      },
       hover: (loc) => post({ type: "highlight", uri: loc?.uri ?? "", range: loc?.range ?? null }),
     });
-    // F: the neighbourhood of the selected type; Escape: leave it.
+    // F: the neighbourhood of the selected type; I: its impact; Escape: leave the neighbourhood.
     viewport.element.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.key === "f" || e.key === "F") && typeOfRef(focusedRef(viewport.element))) {
         e.preventDefault();
         focusSelected();
+      } else if ((e.key === "i" || e.key === "I") && typeOfRef(focusedRef(viewport.element))) {
+        e.preventDefault();
+        impactSelected();
       } else if (e.key === "Escape" && view.focus) {
         e.preventDefault();
         change({ focus: null });
