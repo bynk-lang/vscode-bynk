@@ -146,10 +146,17 @@ function legend(): HTMLElement {
   return box;
 }
 
-function showBanner(root: HTMLElement, text: string): void {
+/** Replace the diagram with a message. The minimap lives on the body, not in the root, so it goes
+ *  too (the next drawing puts it back). */
+function showMessage(root: HTMLElement, text: string, className?: string): void {
   drawing = undefined;
+  viewport.minimapElement.remove();
+  root.replaceChildren(paragraph(text, className));
+}
+
+function showBanner(root: HTMLElement, text: string): void {
   model = undefined;
-  root.replaceChildren(paragraph(text, "bynk-notice"));
+  showMessage(root, text, "bynk-notice");
 }
 
 async function render(root: HTMLElement, next: DomainPayload | null): Promise<void> {
@@ -168,8 +175,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
   }
   model = parsed.model;
   if (model.types.size === 0) {
-    drawing = undefined;
-    root.replaceChildren(paragraph("This project declares no types."));
+    showMessage(root, "This project declares no types.");
     return;
   }
   ensureDiagramStyles(document);

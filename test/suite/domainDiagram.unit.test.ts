@@ -291,6 +291,23 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.strictEqual(q(".bynk-notice")?.textContent, "No domain model for this project.");
   });
 
+  it("takes the minimap away when the diagram turns into a message", async () => {
+    await start({ kind: "answer", answer: REAL });
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 1);
+    dom.post({ type: "update", payload: { kind: "notice", message: "gone" }, view: { target: { uri: "file:///a.bynk" }, followsCursor: false } });
+    await settle();
+    await until(() => q(".bynk-notice"));
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
+    dom.post({ type: "update", payload: { kind: "answer", answer: { types: [], units: [] } }, view: { target: { uri: "file:///a.bynk" }, followsCursor: false } });
+    await settle();
+    await until(() => q("p")?.textContent === "This project declares no types.");
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
+    dom.post({ type: "update", payload: { kind: "answer", answer: REAL }, view: { target: { uri: "file:///a.bynk" }, followsCursor: false } });
+    await settle();
+    await until(() => q("svg.bynk-struct[role=group]"));
+    assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 1, "the next drawing puts it back, once");
+  });
+
   it("renders a name that is markup as text, never as elements", async () => {
     await start({ kind: "notice", message: HOSTILE });
     assert.strictEqual(dom.root.querySelectorAll("img, script").length, 0);
