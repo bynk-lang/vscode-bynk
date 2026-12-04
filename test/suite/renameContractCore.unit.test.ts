@@ -347,18 +347,20 @@ describe("renameContractCore: decision table (#227, design 4.2)", () => {
 describe("renameContractCore: version gate (#227, Q6)", () => {
   const cases: [string | undefined, boolean, boolean][] = [
     // version, field replaces writable, plain rename kept
-    ["0.884.8", true, false],
-    ["v0.884.8", true, false],
-    ["0.791.0", true, false],
-    ["0.790.9", false, false],
-    ["0.434.0", false, false],
-    ["0.433.9", false, true],
+    ["0.902.18", true, false],
+    ["v0.902.18", true, false],
+    ["0.902.17", true, true],
+    ["0.884.8", true, true],
+    ["v0.884.8", true, true],
+    ["0.791.0", true, true],
+    ["0.790.9", false, true],
+    ["0.434.0", false, true],
     ["1.0.0", true, false],
-    ["0.884.8-rc.1", true, false],
+    ["0.902.18-rc.1", true, false],
     [undefined, false, true],
     ["", false, true],
-    ["bynk-lsp 0.884.8", true, false],
-    ["bynk-lsp 0.790.0", false, false],
+    ["bynk-lsp 0.902.18", true, false],
+    ["bynk-lsp 0.790.0", false, true],
     ["latest", false, true],
   ];
   for (const [v, field, plain] of cases) {

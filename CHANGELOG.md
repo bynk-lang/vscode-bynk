@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- **Minimum supported `bynk` is now v0.902.18** (#308, part 1). `bynkServerMinVersion` moves from v0.434.0 to the current pin. A language server older than that now gets an error saying that a newer bynk is needed and how to update it (point `bynk.executablePath` at a newer binary, update or remove the one on your `PATH`, or download the matching server). Plain rename, which applied below v0.434.0, now applies below v0.902.18. The code paths that served older servers are still present and will be removed in a later change.
+
 ### Fixed
 
 - **Diagram exports carry their own class** (#280). **Save as SVG** and **Save as PNG** from the architecture, component, state and timing diagrams gave the file's root the sequence diagram's `bynk-seq` class and `data-drawing="sequence"`; each now says what it is (`bynk-struct` or `bynk-timing`, and its own drawing type). No style rule depended on `bynk-seq`, so the saved pictures look as before.

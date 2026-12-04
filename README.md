@@ -682,6 +682,13 @@ version it downloads is pinned per extension build (`bynkServerVersion` in
 `package.json`); if a `bynk-lsp` already on your `PATH` reports a different
 version, the extension warns but still uses it.
 
+**Minimum version.** The extension needs `bynk-lsp` v0.902.18 or later
+(`bynkServerMinVersion` in `package.json`). With an older one, an error says that
+a newer bynk is needed and how to update it: point `bynk.executablePath` at a
+newer binary, update or remove the `bynk-lsp` on your `PATH`, or run **Bynk:
+Download Language Server**. Some features still check for newer capabilities
+than the minimum, and say so where they do.
+
 If no server can be provisioned — an `executablePath` that doesn't resolve, an
 unsupported platform, or a failed download — the failure is loud and actionable
 (an error notification, a status-bar indicator, and commands to retry) rather
