@@ -34,6 +34,7 @@
     "src/deployPlan.ts",
     "src/deploymentCore.ts",
     "src/domainModelCore.ts",
+    "src/diagram/structure/domainMermaid.ts",
     "src/renameContractCore.ts",
     "src/renameContractPromptCore.ts",
     "src/fieldReplacesInsertCore.ts",

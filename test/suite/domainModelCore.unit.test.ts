@@ -23,7 +23,7 @@ import {
   MAX_TEXT,
   MAX_TYPES,
   clip,
-  domainMessage,
+  showImpactMessage,
   filterModel,
   hasTypeModelCapability,
   inverse,
@@ -408,43 +408,26 @@ describe("the capability (#220)", () => {
   });
 });
 
-describe("what the page may post (#220)", () => {
-  const m = domainMessage;
-  it("reveal, showImpact and highlight take an id the host's model holds, and nothing else", () => {
-    for (const type of ["reveal", "showImpact"] as const) {
-      assert.deepStrictEqual(m({ type, id: "shop.orders.Order" }, REAL_MODEL), { type, id: "shop.orders.Order" });
-      assert.strictEqual(m({ type, id: "shop.orders.Nope" }, REAL_MODEL), undefined);
-      assert.strictEqual(m({ type, id: 3 }, REAL_MODEL), undefined);
-      assert.strictEqual(m({ type }, REAL_MODEL), undefined);
-      assert.strictEqual(m({ type, id: "shop.orders.Order" }, undefined), undefined);
-    }
-    assert.deepStrictEqual(m({ type: "highlight", id: "shop.orders.Order" }, REAL_MODEL), { type: "highlight", id: "shop.orders.Order" });
-    assert.deepStrictEqual(m({ type: "highlight", id: null }, REAL_MODEL), { type: "highlight", id: null });
-    assert.strictEqual(m({ type: "highlight" }, REAL_MODEL), undefined);
+describe("what the page may ask of the host (#220)", () => {
+  const impact = { type: "showImpact", uri: "file:///p/a.bynk", position: { line: 3, character: 5 } };
+
+  it("Show Impact names a place: a URI and a position, and nothing else comes through", () => {
+    assert.deepStrictEqual(showImpactMessage(impact), impact);
+    assert.deepStrictEqual(showImpactMessage({ ...impact, command: "workbench.action.terminal.sendSequence", flag: "--yes", position: { ...impact.position, extra: 1 } }), impact, "extra fields are dropped");
   });
 
-  it("the page cannot name a URI, a command or a flag: the host takes the target from its own model", () => {
-    const hostile = [
-      { type: "reveal", id: "shop.orders.Order", uri: "file:///etc/passwd" },
-      { type: "executeCommand", command: "workbench.action.terminal.sendSequence" },
-      { type: "reveal", id: "__proto__" },
-      { type: "reveal", id: "constructor" },
-      { type: "--yes" },
-      "reveal", 7, null, [], undefined,
+  it("is nothing when it is malformed: another type, a URI that is no string, empty or huge, a bad position", () => {
+    const bad: unknown[] = [
+      null, undefined, 7, "showImpact", [], {}, { type: "reveal", uri: impact.uri, position: impact.position },
+      { ...impact, type: "executeCommand" }, { ...impact, uri: 3 }, { ...impact, uri: "" }, { ...impact, uri: "f".repeat(5000) },
+      { ...impact, position: null }, { ...impact, position: { line: -1, character: 0 } }, { ...impact, position: { line: 1.5, character: 0 } },
+      { ...impact, position: { line: 1, character: "2" } }, { ...impact, position: { line: 1 } }, { type: "showImpact" },
     ];
-    assert.deepStrictEqual(hostile.map((x) => m(x, REAL_MODEL)?.type), [ "reveal", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
-    // The first keeps its id and drops the uri: the result carries only { type, id }.
-    assert.deepStrictEqual(m(hostile[0], REAL_MODEL), { type: "reveal", id: "shop.orders.Order" });
+    for (const raw of bad) assert.strictEqual(showImpactMessage(raw), undefined, JSON.stringify(raw));
   });
 
-  it("refresh carries no payload", () => {
-    assert.deepStrictEqual(m({ type: "refresh" }, undefined), { type: "refresh" });
-    assert.strictEqual(m({ type: "refresh", path: "/x" }, REAL_MODEL), undefined);
-  });
-
-  it("a type with no location cannot be revealed or highlighted", () => {
-    const nowhere = modelOf(answer(entry("a.B", { loc: { uri: "https://x", range: loc().range } })));
-    for (const type of ["reveal", "showImpact", "highlight"]) assert.strictEqual(m({ type, id: "a.B" }, nowhere), undefined);
+  it("does not read a prototype key as a field", () => {
+    assert.strictEqual(showImpactMessage(JSON.parse('{"type":"showImpact","__proto__":{"uri":"file:///x"}}')), undefined);
   });
 });
 
