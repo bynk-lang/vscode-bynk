@@ -59,12 +59,10 @@ export function timingNote(timelines: readonly Pick<Timeline, "starts">[]): stri
   return PARTLY_NOTE;
 }
 
-/** The longest chain's definition, for the legend. With durations only every
- *  step of a request runs one after another, so every step is on the true
- *  critical path; what is outlined is where most of the time went: the longest
- *  step at each level, followed into its callee when the callee was traced too.
- *  Not called the critical path, which a per-step start time (bynk-lang/bynk#3787)
- *  would make computable. */
+/** The longest chain's definition, for the legend: where most of the time went, the longest step at
+ *  each level, followed into its callee when the callee was traced too. Not called the critical
+ *  path: with overlapping steps that would need the dependencies between them, which a trace does
+ *  not carry. */
 export const CRITICAL_NOTE =
   "Longest chain (outlined): the longest step at each level, followed into the callee where it was traced. It is where most of the time went; it is not computed as the critical path, which overlapping steps would need.";
 
