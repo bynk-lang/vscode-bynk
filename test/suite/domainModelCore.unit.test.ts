@@ -13,6 +13,7 @@ import * as path from "path";
 
 import {
   MAX_MEMBERS,
+  MAX_REFERENCES,
   MAX_TEXT,
   MAX_TYPES,
   clip,
@@ -25,6 +26,7 @@ import {
   parseLocation,
   parseTypeModel,
   storeFieldLabel,
+  viewFilter,
   viewState,
   type DomainModel,
 } from "../../src/domainModelCore";
@@ -61,7 +63,7 @@ describe("parseTypeModel against the real answer (#220)", () => {
     );
     const r = parseTypeModel(REAL);
     assert.ok(r.ok);
-    assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0 });
+    assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0, droppedReferences: 0 });
   });
 
   it("an event is a record, and nothing says it is an event (finding F2)", () => {
@@ -140,7 +142,7 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
     const r = parseTypeModel({ types: [entry("a.X"), { id: "a.Y" }, 7, null, entry("a.X")], units: ["a"] });
     assert.ok(r.ok);
     assert.deepStrictEqual([...r.model.types.keys()], ["a.X"]);
-    assert.deepStrictEqual(r.notes, { skipped: 3, duplicates: 1, truncated: 0 });
+    assert.deepStrictEqual(r.notes, { skipped: 3, duplicates: 1, truncated: 0, droppedReferences: 0 });
   });
 
   it("a reference to no declared type is kept apart, in `external`, never silently dropped", () => {
@@ -184,6 +186,21 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
     assert.ok(r.ok);
     assert.strictEqual(r.model.types.size, MAX_TYPES);
     assert.strictEqual(r.notes.truncated, 4);
+  });
+
+  it("a reference is matched as written, however long the id; only what is kept apart is clipped", () => {
+    const longId = `a.${"N".repeat(MAX_TEXT + 50)}`;
+    const m = modelOf(answer(entry(longId), entry("a.B", { references: [longId, `pkg.${"M".repeat(MAX_TEXT + 50)}`] })));
+    assert.deepStrictEqual(m.types.get("a.B")?.references, [longId]);
+    assert.strictEqual(m.types.get("a.B")?.external.length, 1);
+    assert.strictEqual(Array.from(m.types.get("a.B")!.external[0]).length, MAX_TEXT);
+  });
+
+  it("references beyond the cap on one type are counted, not lost without a trace", () => {
+    const refs = Array.from({ length: MAX_REFERENCES + 7 }, (_, i) => `pkg.T${i}`);
+    const r = parseTypeModel(answer(entry("a.B", { references: refs })));
+    assert.ok(r.ok);
+    assert.strictEqual(r.notes.droppedReferences, 7);
   });
 
   it("a name that looks like markup stays a plain string", () => {
@@ -343,13 +360,32 @@ describe("what the page may post (#220)", () => {
 });
 
 describe("a remembered view, read back (#220)", () => {
-  const empty = { units: [], boundaryOnly: false, marks: [], focus: null, expanded: [] };
+  const empty = { units: null, boundaryOnly: false, marks: [], focus: null, expanded: [] };
   it("keeps what is valid for this model and drops the rest", () => {
     const v = viewState({
       units: ["shop.orders", "shop.gone", 7], boundaryOnly: true, marks: ["wire", "bogus", "stored"],
       focus: { id: "shop.orders.Order", hops: 2, direction: "referencedBy" }, expanded: ["shop.catalog", "shop.catalog"],
     }, REAL_MODEL);
     assert.deepStrictEqual(v, { units: ["shop.orders"], boundaryOnly: true, marks: ["wire", "stored"], focus: { id: "shop.orders.Order", hops: 2, direction: "referencedBy" }, expanded: ["shop.catalog"] });
+  });
+
+  it("units: null is all, a list is those, an empty list is a deliberate none; a selection whose units are all gone falls back to all", () => {
+    assert.strictEqual(viewState({}, REAL_MODEL).units, null);
+    assert.strictEqual(viewState({ units: null }, REAL_MODEL).units, null);
+    assert.deepStrictEqual(viewState({ units: [] }, REAL_MODEL).units, []);
+    assert.strictEqual(viewState({ units: ["shop.gone"] }, REAL_MODEL).units, null);
+    assert.strictEqual(viewState({ units: ["shop.gone", 3] }, REAL_MODEL).units, null);
+    assert.deepStrictEqual(viewState({ units: ["shop.gone", "shop.catalog"] }, REAL_MODEL).units, ["shop.catalog"]);
+  });
+
+  it("viewFilter turns a view into the filter it means: the default draws everything, none draws nothing", () => {
+    const draws = (raw: unknown) => filterModel(REAL_MODEL, viewFilter(viewState(raw, REAL_MODEL))).types.size;
+    assert.strictEqual(draws({}), REAL_MODEL.types.size);
+    assert.strictEqual(draws({ units: ["shop.gone"] }), REAL_MODEL.types.size);
+    assert.strictEqual(draws({ units: [] }), 0);
+    assert.strictEqual(draws({ units: ["shop.catalog"] }), 1);
+    assert.strictEqual(draws({ boundaryOnly: true }), 6);
+    assert.strictEqual(draws({ focus: { id: "shop.orders.State", hops: 1, direction: "both" } }), 2);
   });
 
   it("a focus is dropped for an unknown id, hops outside 1 to 3 or not an integer, or an unknown direction", () => {

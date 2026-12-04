@@ -21,6 +21,8 @@ export const MAX_MEMBERS = 200;
 /** A type's boundary lists (the agent fields that store it) and the references it names
  *  that are not declared types are bounded the same way. */
 export const MAX_LIST = 200;
+/** The most references one type's list is read to. */
+export const MAX_REFERENCES = 1000;
 
 export interface Position {
   line: number;
@@ -114,6 +116,8 @@ export interface ParseNotes {
   duplicates: number;
   /** How many types the answer had beyond `MAX_TYPES`, not read. */
   truncated: number;
+  /** References beyond `MAX_REFERENCES` on one type, not read (counted so they are not lost silently). */
+  droppedReferences: number;
 }
 
 export type ParseResult =
@@ -180,7 +184,15 @@ function parseFields(v: unknown): { fields: TypeField[]; more: number } {
 
 const KINDS: ReadonlySet<string> = new Set(["record", "sum", "refined", "alias", "opaque"]);
 
-function parseType(v: unknown): DomainType | undefined {
+/** A type with the references the server listed for it, not yet matched against the ids. */
+interface Parsed {
+  type: DomainType;
+  /** Every name the server listed, unclipped, so one matches the id it names however long. */
+  refs: string[];
+  droppedRefs: number;
+}
+
+function parseType(v: unknown): Parsed | undefined {
   if (!isObj(v)) return undefined;
   const id = str(v.id);
   const unit = str(v.unit);
@@ -215,7 +227,16 @@ function parseType(v: unknown): DomainType | undefined {
 
   const boundary = isObj(v.boundary) ? v.boundary : {};
   const doc = str(v.doc);
-  return {
+  const refs: string[] = [];
+  let droppedRefs = 0;
+  if (Array.isArray(v.references)) {
+    for (const ref of v.references) {
+      if (typeof ref !== "string") continue;
+      if (refs.length < MAX_REFERENCES) refs.push(ref);
+      else droppedRefs++;
+    }
+  }
+  const type: DomainType = {
     id,
     unit,
     name: clip(name),
@@ -226,9 +247,7 @@ function parseType(v: unknown): DomainType | undefined {
     moreMembers: more,
     refines,
     references: [],
-    // Every name the server listed, for now: `parseTypeModel` splits them into `references`
-    // (declared types) and `external` once it knows which ids the answer holds.
-    external: strings(v.references, MAX_LIST * 5),
+    external: [],
     boundary: {
       wire: boundary.wire === true,
       locked: typeof boundary.locked === "string" ? clip(boundary.locked) : null,
@@ -238,6 +257,7 @@ function parseType(v: unknown): DomainType | undefined {
     loc: parseLocation(v.loc),
     extent: parseLocation(v.extent),
   };
+  return { type, refs, droppedRefs };
 }
 
 /** Read a `bynk/typeModel` answer. It is lenient where a newer server may add or change
@@ -248,36 +268,42 @@ export function parseTypeModel(raw: unknown): ParseResult {
   if (raw === null || raw === undefined) return { ok: false, error: "the server has not analysed the project yet" };
   if (!isObj(raw) || !Array.isArray(raw.types)) return { ok: false, error: "the server's type model has no `types` list" };
 
-  const notes: ParseNotes = { skipped: 0, duplicates: 0, truncated: 0 };
+  const notes: ParseNotes = { skipped: 0, duplicates: 0, truncated: 0, droppedReferences: 0 };
   const types = new Map<string, DomainType>();
   const declared: unknown[] = raw.types;
+  const pending = new Map<string, string[]>();
   for (const item of declared) {
     if (types.size >= MAX_TYPES) {
       notes.truncated++;
       continue;
     }
-    const type = parseType(item);
-    if (!type) {
+    const parsed = parseType(item);
+    if (!parsed) {
       notes.skipped++;
       continue;
     }
-    if (types.has(type.id)) {
+    if (types.has(parsed.type.id)) {
       notes.duplicates++;
       continue;
     }
-    types.set(type.id, type);
+    types.set(parsed.type.id, parsed.type);
+    pending.set(parsed.type.id, parsed.refs);
+    notes.droppedReferences += parsed.droppedRefs;
   }
 
   // References are only worth keeping when they name a declared type of this answer; the
   // rest are kept apart, never dropped without a trace (the server can name a type it left out).
   const edges: Edge[] = [];
   for (const type of types.values()) {
-    const named = type.external;
     const references = new Set<string>();
     const external: string[] = [];
-    for (const ref of named) {
+    for (const ref of pending.get(type.id) ?? []) {
+      // Matched as the server wrote it; only what is kept apart is clipped.
       if (types.has(ref)) references.add(ref);
-      else if (!external.includes(ref) && external.length < MAX_LIST) external.push(ref);
+      else {
+        const shown = clip(ref);
+        if (!external.includes(shown) && external.length < MAX_LIST) external.push(shown);
+      }
     }
     type.references = [...references].sort();
     type.external = external;
@@ -461,16 +487,18 @@ function known(id: unknown, model: DomainModel | undefined): DomainType | undefi
 /** The view state a page keeps and may persist (a remembered filter, or one restored after
  *  a refresh): read back, never trusted. */
 export interface ViewState {
-  units: string[];
+  /** The units shown: `null` is all of them (the default), a list is exactly those, and an empty
+   *  list is a deliberate "none". Not the same as `Filter.units`' `undefined`: see `viewFilter`. */
+  units: string[] | null;
   boundaryOnly: boolean;
   marks: MarkKind[];
   focus: Focus | null;
   expanded: string[];
 }
 
-export const EMPTY_VIEW: ViewState = { units: [], boundaryOnly: false, marks: [], focus: null, expanded: [] };
+export const EMPTY_VIEW: ViewState = { units: null, boundaryOnly: false, marks: [], focus: null, expanded: [] };
 
-/** `raw` as a view state for `model`: a unit the model does not have is dropped, `hops`
+/** `raw` as a view state for `model`: a unit the model does not have is dropped (and a selection left with none falls back to all), `hops`
  *  must be an integer from `MIN_HOPS` to `MAX_HOPS` and `direction` one of `DIRECTIONS`
  *  (else the focus is dropped), a mark must be a known kind, a flag must be a boolean
  *  (else false). Anything else gives the empty view. Never throws. */
@@ -486,5 +514,24 @@ export function viewState(raw: unknown, model: DomainModel): ViewState {
     }
   }
   const marks = Array.isArray(raw.marks) ? MARK_KINDS.filter((kind) => (raw.marks as unknown[]).includes(kind)) : [];
-  return { units: pick(raw.units), boundaryOnly: raw.boundaryOnly === true, marks, focus, expanded: pick(raw.expanded) };
+  // A remembered selection whose units have all gone from the project falls back to all of
+  // them, not to none: nothing the reader chose is left, so nothing should be hidden. An
+  // explicit empty list is kept as "none".
+  let shown: string[] | null = null;
+  if (Array.isArray(raw.units)) {
+    const kept = pick(raw.units);
+    shown = kept.length > 0 || raw.units.length === 0 ? kept : null;
+  }
+  return { units: shown, boundaryOnly: raw.boundaryOnly === true, marks, focus, expanded: pick(raw.expanded) };
+}
+
+/** The `Filter` a view means, for `filterModel`: `units: null` becomes no unit filter (all), a
+ *  list stays a list (an empty one keeps nothing). The one place the two readings meet. */
+export function viewFilter(view: ViewState): Filter {
+  return {
+    ...(view.units === null ? {} : { units: view.units }),
+    boundaryOnly: view.boundaryOnly,
+    marks: view.marks,
+    ...(view.focus ? { focus: view.focus } : {}),
+  };
 }
