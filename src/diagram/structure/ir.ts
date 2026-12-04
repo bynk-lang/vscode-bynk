@@ -69,6 +69,12 @@ export interface StructNode {
   /** Offer to open this node in its own, more detailed view (the map's units
    *  open their component view). */
   opens?: boolean;
+  /** What the ↗ link does, in words before the name ("Show the impact of"); the component view's
+   *  link by default. */
+  openLabel?: string;
+  /** The accessible name, where the drawn text is not what a reader should hear (the domain model's
+   *  boxes say their kind, unit and counts in a sentence). */
+  ariaLabel?: string;
   /** Drawn faded: a state unreachable from the initial one. */
   dimmed?: boolean;
   /** #145: the state a live agent instance is in now, on the agent state

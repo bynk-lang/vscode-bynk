@@ -73,8 +73,9 @@ function fieldLine(field: { name: string; type: string; default: boolean }): str
   return `${field.name}: ${field.type}${field.default ? " = …" : ""}`;
 }
 
-/** The compartment's lines for a type, before clipping. */
-function lines(type: DomainType): string[] {
+/** The compartment's lines for a type, before clipping: its fields, variants or base. Shared by the
+ *  drawing, the list view and the Mermaid copy, so the three say the same. */
+export function declarationLines(type: DomainType): string[] {
   switch (type.kind) {
     case "record":
       return type.fields.map(fieldLine);
@@ -92,7 +93,7 @@ function lines(type: DomainType): string[] {
 }
 
 function items(type: DomainType): StructItem[] {
-  const all = lines(type);
+  const all = declarationLines(type);
   const shown = all.slice(0, MAX_LINES);
   const out: StructItem[] = shown.map((text, i) => ({
     ref: { id: ids.item(type.id, i), loc: loc(type) },
@@ -119,6 +120,30 @@ function noteOf(type: DomainType): string {
   return parts.join("\n");
 }
 
+const KIND_WORD: Record<DomainType["kind"], string> = {
+  record: "record",
+  sum: "sum type",
+  refined: "refined type",
+  alias: "alias",
+  opaque: "opaque type",
+  other: "type",
+};
+
+/** The sentence a screen reader hears for a type: `Order, record in shop.orders, 4 fields, wire, locked
+ *  by event, stored in Cart.order`. The drawn text (a stereotype, a name, the marks, the lines) is
+ *  fragments of it. */
+export function accessibleName(type: DomainType): string {
+  const parts = [type.name, `${type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind]} in ${type.unit}`];
+  if (type.kind === "record") parts.push(type.fields.length + type.moreMembers === 0 ? "no fields" : plural(type.fields.length + type.moreMembers, "field"));
+  if (type.kind === "sum") parts.push(plural(type.variants.length + type.moreMembers, "variant"));
+  for (const mark of marksOf(type)) {
+    if (mark.kind === "wire") parts.push("wire");
+    else if (mark.kind === "locked") parts.push(`locked by ${mark.detail[0] ?? "the lock"}`);
+    else parts.push(`stored in ${mark.detail.join(" and ")}`);
+  }
+  return parts.join(", ");
+}
+
 function typeNode(type: DomainType): StructNode {
   const marks = marksOf(type);
   return {
@@ -134,7 +159,51 @@ function typeNode(type: DomainType): StructNode {
     items: items(type),
     ...(marks.length > 0 ? { marked: true } : {}),
     note: noteOf(type),
+    // Every box offers its impact (#146): the ↗ link, and I on the selected box.
+    opens: type.loc !== null,
+    openLabel: "Show the impact of",
+    ariaLabel: accessibleName(type),
   };
+}
+
+// -- The list view: the same model as nested text --
+
+export interface ListType {
+  id: string;
+  name: string;
+  /** `record`, `sum type`, … as the drawing's stereotype and the accessible name say. */
+  kind: string;
+  /** The boundary marks in words (`wire`, `locked: event`, `stored in Cart.order`). */
+  marks: string[];
+  /** The fields, variants or base, in full. */
+  lines: string[];
+  /** The declared types it mentions: the name in its own unit, the id in another. */
+  mentions: string[];
+  loc: ArchLoc | null;
+}
+
+export interface ListUnit {
+  unit: string;
+  types: ListType[];
+}
+
+/** A model as nested text, for a reader who cannot use the drawing and for a project too big to draw:
+ *  every unit with its types, each with what it holds, where it stands at the boundary and what it
+ *  mentions. Built from the same `DomainModel` (so the filters apply), in its order. */
+export function listOf(model: DomainModel): ListUnit[] {
+  const byUnit = new Map<string, ListType[]>(model.units.map((unit) => [unit, []]));
+  for (const type of model.types.values()) {
+    byUnit.get(type.unit)?.push({
+      id: type.id,
+      name: type.name,
+      kind: type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind],
+      marks: marksOf(type).map((m) => (m.kind === "stored" ? `stored in ${m.detail.join(" and ")}` : m.text)),
+      lines: [...declarationLines(type), ...(type.moreMembers > 0 ? [`… and ${type.moreMembers} more`] : [])],
+      mentions: type.references.filter((r) => r !== type.id).map((r) => (model.types.get(r)?.unit === type.unit ? (model.types.get(r)?.name ?? r) : r)),
+      loc: type.loc,
+    });
+  }
+  return [...byUnit].map(([unit, types]) => ({ unit, types }));
 }
 
 function unitDetail(types: DomainType[]): string | null {
