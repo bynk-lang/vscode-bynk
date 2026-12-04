@@ -14,8 +14,9 @@ export interface TailArgsInput {
   environment: string;
   /** The context (or a Worker group's member) to tail; required when the project has several. */
   context?: string;
-  /** Wrangler statuses to keep; omitted or empty is the default `all` (no filter). The `all`
-   *  setting value must be mapped to that, not passed here (P3: `error` is an opt-in). */
+  /** Wrangler statuses to keep. Omitted, empty or exactly `["all"]` is the default: no filter, so
+   *  the `bynk.production.status = all` setting can be passed straight through. `all` mixed with
+   *  another status is refused as ambiguous (P3: `error` is an opt-in). */
   status?: readonly string[];
   /** HTTP verbs to keep; empty keeps all. */
   methods?: readonly string[];
@@ -43,7 +44,9 @@ export function buildTailArgs(input: TailArgsInput): TailArgs {
   args.push("--format", "json");
 
   const wrangler: string[] = [];
-  for (const status of input.status ?? []) {
+  const statuses = input.status ?? [];
+  if (statuses.includes("all") && statuses.length > 1) return { ok: false, reason: "`all` cannot be combined with another status" };
+  for (const status of statuses.length === 1 && statuses[0] === "all" ? [] : statuses) {
     if (!(WRANGLER_STATUSES as readonly string[]).includes(status)) return { ok: false, reason: `"${status}" is not a tail status` };
     wrangler.push("--status", status);
   }

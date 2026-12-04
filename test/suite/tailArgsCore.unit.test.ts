@@ -27,6 +27,13 @@ describe("buildTailArgs", () => {
     );
   });
 
+  it("reads `all` as no filter, so the setting's default is never refused", () => {
+    assert.deepStrictEqual(args({ ...base, status: ["all"] }), args(base));
+    assert.deepStrictEqual(args({ ...base, status: [] }), args(base));
+    refused({ ...base, status: ["all", "error"] });
+    refused({ ...base, status: ["error", "all"] });
+  });
+
   it("never passes a `--format` through to Wrangler", () => {
     const a = args({ ...base, status: ["ok"] });
     assert.strictEqual(a.filter((x) => x === "--format").length, 1);
