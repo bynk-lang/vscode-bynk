@@ -5,7 +5,7 @@
 import * as assert from "assert";
 
 import { fixedMeasurer } from "../../src/diagram/measure";
-import { layoutTiming, MIN_BAR, PLOT_W, ROW_H, scaleFor } from "../../src/diagram/timing/layout";
+import { assignLanes, layoutTiming, MIN_BAR, PLOT_W, ROW_H, scaleFor } from "../../src/diagram/timing/layout";
 import { buildComparison, buildTimeline, collectNested, TIMING_NOTE } from "../../src/requestTimingCore";
 import type { StepView, TraceView } from "../../src/requestTraceCore";
 import type { TimingPayload } from "../../src/webview/timingTypes";
@@ -98,6 +98,48 @@ describe("layoutTiming", () => {
     assert.strictEqual(aBar?.delta, undefined);
     const widest = Math.max(...s.bars.map((x) => x.x + x.w));
     assert.ok(widest <= s.x1 + 1e-6, "both are on one scale, inside the axis");
+  });
+});
+
+describe("overlapping steps on one lifeline take their own sub-lanes (slice 5)", () => {
+  const concurrent = () =>
+    buildTimeline({
+      trace: view({
+        id: "dev:r1",
+        durationMs: 10,
+        steps: [step({ target: "Db.query", ms: 6, startMs: 0 }), step({ target: "Db.query", ms: 6, startMs: 2 }), step({ target: "Db.query", ms: 1, startMs: 8 })],
+      }),
+      nested: {},
+    });
+
+  it("packs bars greedily: the first lane free at a bar's start, touching bars sharing one", () => {
+    const { lanes, count } = assignLanes([
+      { id: "a", start: 0, end: 6 },
+      { id: "b", start: 2, end: 8 },
+      { id: "c", start: 6, end: 7 },
+      { id: "d", start: 8, end: 9 },
+    ]);
+    assert.deepStrictEqual([...lanes], [["a", 0], ["b", 1], ["c", 0], ["d", 0]]);
+    assert.strictEqual(count, 2);
+    assert.strictEqual(assignLanes([]).count, 1);
+  });
+
+  it("gives two overlapping Db.query steps distinct y values and grows the row to fit", () => {
+    const scene = layoutTiming({ timelines: [{ timeline: concurrent(), heading: "GET /a" }], footer: "" }, fixedMeasurer());
+    const q = scene.bars.filter((b) => b.bar.label === "Db.query");
+    assert.strictEqual(q.length, 3);
+    assert.notStrictEqual(q[0].y, q[1].y, "overlapping bars are not painted over each other");
+    assert.strictEqual(q[2].y, q[0].y, "a later bar that fits reuses the first lane");
+    assert.strictEqual(q[1].y - q[0].y, ROW_H);
+    const row = scene.rows.find((r) => r.kind === "capability")!;
+    assert.strictEqual(row.lanes, 2);
+    const next = scene.rows[scene.rows.indexOf(row) + 1];
+    if (next) assert.strictEqual(next.y - row.y, 2 * ROW_H, "the row is tall enough for both lanes");
+  });
+
+  it("a row with nothing overlapping keeps one lane, as before", () => {
+    const scene = layoutTiming({ timelines: [{ timeline: buildTimeline({ trace: view({ id: "x", steps: [step({ target: "Db.q", ms: 1 }), step({ target: "Db.q", ms: 1 })] }), nested: {} }), heading: "h" }], footer: "" }, fixedMeasurer());
+    assert.ok(scene.rows.every((r) => r.lanes === 1));
   });
 });
 

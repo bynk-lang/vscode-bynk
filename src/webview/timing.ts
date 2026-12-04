@@ -18,7 +18,7 @@ import { TIMING_EXPORT } from "../diagram/export";
 import { buildToolbar } from "../diagram/toolbar";
 import { DiagramViewport } from "../diagram/viewport";
 import type { CpuNote } from "../cpuNoteCore";
-import { CRITICAL_NOTE, TIMING_NOTE, toMermaidGantt } from "../requestTimingCore";
+import { CRITICAL_NOTE, timingNote, toMermaidGantt } from "../requestTimingCore";
 import { formatMs, sameSource, sourceLabel, type TraceLocation } from "../requestTraceCore";
 import { CROSS_SOURCE_NOTE, productionTimingNote } from "../tailSamplingCore";
 import { activeFilter, filterBySource, type SourceFilter, sourceFromValue, sourcesOf, sourceValue } from "../traceStoresCore";
@@ -134,8 +134,8 @@ function para(text: string, cls?: string): HTMLParagraphElement {
 function renderLegend(r: TimingRender, cpu?: CpuNote, payload?: TimingPayload): void {
   legend.replaceChildren();
   const t = r.timeline;
-  const note = para(TIMING_NOTE, "bynk-timing-note");
-  note.title = "A step's duration is reported, not its start. A start time per step is proposed in bynk-lang/bynk#3787.";
+  const note = para(timingNote(r.comparison ? [r.comparison.a, r.comparison.b] : [r.timeline]), "bynk-timing-note");
+  note.title = "A step's duration is always reported; its start time only by a runtime from bynk v0.799.0 (bynk-lang/bynk#3787).";
   legend.append(note);
   const key = document.createElement("p");
   key.className = "bynk-timing-key";

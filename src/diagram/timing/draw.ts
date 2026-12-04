@@ -6,7 +6,7 @@
 
 import { px, svg, svgText, svgTitle } from "../svg";
 import type { Drawing } from "../viewport";
-import type { PlacedBar, TimingScene } from "./layout";
+import { type PlacedBar, ROW_H, type TimingScene } from "./layout";
 
 export interface TimingDrawOptions {
   title: string;
@@ -56,7 +56,9 @@ export function drawTiming(scene: TimingScene, opts: TimingDrawOptions): Drawing
   }
   for (const r of scene.rows) {
     const g = svg("g", { class: `bynk-trow bynk-trow--${r.kind}` }, body);
-    svg("line", { class: "bynk-lifeline-line bynk-trow-line", x1: px(scene.x0), y1: px(r.y + 14), x2: px(scene.x1), y2: px(r.y + 14) }, g);
+    for (let lane = 0; lane < r.lanes; lane++) {
+      svg("line", { class: "bynk-lifeline-line bynk-trow-line", x1: px(scene.x0), y1: px(r.y + lane * ROW_H + 14), x2: px(scene.x1), y2: px(r.y + lane * ROW_H + 14) }, g);
+    }
     svgText(r.label, { class: "bynk-name bynk-trow-label", x: px(r.labelX), y: px(r.detail ? r.y + 11 : r.y + 18) }, g);
     if (r.detail) svgText(r.detail, { class: "bynk-stereotype bynk-trow-detail", x: px(r.labelX), y: px(r.y + 23) }, g);
   }

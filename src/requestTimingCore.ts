@@ -6,12 +6,13 @@
 //
 // What the data supports. A `request` event (bynk v0.639.1, `bynk/src/trace.rs`
 // `TraceStep`, ADR 0860) gives each step a duration, `ms`, and the order the
-// steps ran in. It gives no start offset. So overlap and the gaps between
-// steps cannot be known, and nothing here pretends otherwise: the steps of one
-// request are laid end to end in the order they ran, starting at 0, and a call
+// steps ran in. A newer runtime also gives `start_ms`, the offset from the
+// request's start (optional; bynk v0.799.0, bynk-lang/bynk#3787). Where a step reports it, the
+// step is drawn there, so overlap and gaps show. Where it does not, nothing here
+// pretends otherwise: the step is laid after the one before it, and a call
 // step's callee (joined by `request`/`parent`, v0.632.2) starts where that call
-// step does. `TIMING_NOTE` says so on the page and in every export. If Bynk
-// adds a per-step start time, `layoutSteps` is the one place that changes.
+// step does. `timingNote` says which of the two a diagram is, on the page and in
+// every export. `layoutSteps` is the one place that decides a step's position.
 
 import {
   compareTraces,
@@ -27,18 +28,43 @@ import {
   type TraceView,
 } from "./requestTraceCore";
 
-/** The truthful-timing caveat, shown in the legend and written into exports. */
+/** The truthful-timing caveat, shown in the legend and written into exports, when no step reports a
+ *  start time. */
 export const TIMING_NOTE =
-  "Durations only; start times not reported. Steps are drawn end to end in the order they ran, so overlap and gaps between them are not shown. Per-step start times are proposed in bynk-lang/bynk#3787.";
+  "Durations only; start times not reported. Steps are drawn end to end in the order they ran, so overlap and gaps between them are not shown. A runtime from bynk v0.799.0 (bynk-lang/bynk#3787) reports them; this trace is from an older one.";
 
-/** The longest chain's definition, for the legend. With durations only every
- *  step of a request runs one after another, so every step is on the true
- *  critical path; what is outlined is where most of the time went: the longest
- *  step at each level, followed into its callee when the callee was traced too.
- *  Not called the critical path, which a per-step start time (bynk-lang/bynk#3787)
- *  would make computable. */
+/** The caveat when every step reports a start time. */
+export const STARTS_NOTE =
+  "Step start times are as the runtime reported them, measured from the start of the request each step belongs to; overlap and gaps between steps are real. A callee is drawn from the start of the call that made it.";
+
+/** The caveat when only some steps do: those without one are drawn after the step before them. */
+export const PARTLY_NOTE =
+  "Some steps report a start time and some do not: those that do are drawn where they started, the rest after the step before them, so overlap and gaps are shown only where reported.";
+
+/** The note when no timeline has a step: nothing to place, and nothing to say about the runtime. */
+export const EMPTY_NOTE = "No steps were recorded for this request, so there is nothing to place on the timeline.";
+
+/** Whether the steps of a timeline reported when they started; `empty` for a request with no steps,
+ *  which says nothing either way. */
+export type StartTimes = "none" | "partly" | "all" | "empty";
+
+/** The note a diagram of `timelines` carries (a comparison has two). A timeline with no steps is left
+ *  out of the vote: it has no step to say anything about, so it neither claims an older runtime nor
+ *  turns a fully timed comparison into a partly timed one. */
+export function timingNote(timelines: readonly Pick<Timeline, "starts">[]): string {
+  const voting = timelines.filter((t) => t.starts !== "empty");
+  if (voting.length === 0) return EMPTY_NOTE;
+  if (voting.every((t) => t.starts === "all")) return STARTS_NOTE;
+  if (voting.every((t) => t.starts === "none")) return TIMING_NOTE;
+  return PARTLY_NOTE;
+}
+
+/** The longest chain's definition, for the legend: where most of the time went, the longest step at
+ *  each level, followed into its callee when the callee was traced too. Not called the critical
+ *  path: with overlapping steps that would need the dependencies between them, which a trace does
+ *  not carry. */
 export const CRITICAL_NOTE =
-  "Longest chain (outlined): the longest step at each level, followed into the callee where it was traced. With durations only every step runs in turn, so this is where most of the time went.";
+  "Longest chain (outlined): the longest step at each level, followed into the callee where it was traced. It is where most of the time went; it is not computed as the critical path, which overlapping steps would need.";
 
 /** The most requests one diagram nests: a trace's callees, transitively. */
 export const MAX_NESTED_REQUESTS = 40;
@@ -81,6 +107,8 @@ export interface Timeline {
   /** #224: where the request came from when it is not the local dev server (`production sample, staging`);
    *  said in the title of an export. */
   origin?: string;
+  /** Whether the steps reported when they started (`start_ms`): none, some, or all of them (`empty`: no steps). */
+  starts: StartTimes;
   /** The request this draws. */
   requestId: string;
   route: string;
@@ -136,13 +164,14 @@ export function participantOf(target: string): string {
   return dot > 0 ? target.slice(0, dot) : target;
 }
 
-/** Where each step of one request starts and ends: end to end in order, from
- *  `origin`. The one place the "no start offset" assumption lives. */
-export function layoutSteps(steps: readonly Pick<StepView, "ms">[], origin: number): Array<{ start: number; end: number }> {
+/** Where each step of one request starts and ends, from `origin`: at its reported `startMs` when it
+ *  has one, otherwise right after the step before it. The one place a step's position is decided. */
+export function layoutSteps(steps: readonly Pick<StepView, "ms" | "startMs">[], origin: number): Array<{ start: number; end: number }> {
   let at = origin;
   return steps.map((s) => {
-    const start = at;
-    at += Math.max(0, s.ms);
+    // A reported start is where the step began, whatever came before; without one it follows the step before.
+    const start = s.startMs !== undefined ? origin + s.startMs : at;
+    at = start + Math.max(0, s.ms);
     return { start, end: at };
   });
 }
@@ -156,6 +185,8 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
   let unjoined = 0;
   let nextBar = 0;
   const used = new Set<string>();
+  const reported: StepView[] = [];
+  const unreported: StepView[] = [];
 
   const addRow = (row: TimingRow): TimingRow => {
     const known = rowIndex.get(row.id);
@@ -186,7 +217,8 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
       depth,
     });
     const positions = layoutSteps(trace.steps, origin);
-    const total = positions.length > 0 ? (positions[positions.length - 1]?.end ?? origin) - origin : 0;
+    const total = positions.reduce((m, p) => Math.max(m, p.end), origin) - origin;
+    for (const s of trace.steps) (s.startMs !== undefined ? reported : unreported).push(s);
     const requestBar = barId();
     // The request's own span: what it reported, or what its steps add up to if
     // that is longer (a step total past the reported duration is the data's, not ours to trim).
@@ -269,6 +301,7 @@ export function buildTimeline(source: TimingSource, prefix = ""): Timeline {
   const trace = source.trace;
   return {
     ...(trace.source?.kind === "production" ? { origin: `production sample, ${trace.source.environment}` } : {}),
+    starts: reported.length + unreported.length === 0 ? "empty" : reported.length === 0 ? "none" : unreported.length === 0 ? "all" : "partly",
     requestId: trace.id,
     route: trace.route,
     context: trace.context,
@@ -459,7 +492,7 @@ export function toMermaidGantt(timeline: Timeline, comparison?: Comparison): str
     "  dateFormat x",
     `  axisFormat ${ganttAxisFormat(comparison ? comparison.end : timeline.end)}`,
     ...origins.map((o) => `  %% ${o}: measured on Cloudflare, not on your machine.`),
-    `  %% ${TIMING_NOTE}`,
+    `  %% ${timingNote(comparison ? [comparison.a, comparison.b] : [timeline])}`,
     "  %% Times are rounded to whole milliseconds. ★ marks the longest chain; a red bar failed, an active one was still pending.",
   ];
   const ids = { n: 0 };
