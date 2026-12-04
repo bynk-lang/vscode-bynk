@@ -33,6 +33,7 @@
     "src/logChannelWindow.ts",
     "src/deployPlan.ts",
     "src/deploymentCore.ts",
+    "src/domainModelCore.ts",
     "src/renameContractCore.ts",
     "src/renameContractPromptCore.ts",
     "src/fieldReplacesInsertCore.ts",

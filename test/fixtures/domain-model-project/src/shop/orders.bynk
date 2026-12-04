@@ -1,0 +1,27 @@
+context shop.orders
+
+uses shop.catalog
+
+--- An order's identifier.
+type OrderId = String
+type Age = Int where Positive
+type Box[T] = { value: T }
+type State = | Placed(line: Line) | Cancelled
+type Token = opaque String
+type Order = {
+  id: OrderId,
+  lines: Lines,
+  next: Option[Order],
+  box: Box[Line],
+}
+type Lines = List[Line] where MaxLength(50)
+type Unused = { n: Int }
+
+event CartChanged = { order: Order }
+
+agent Cart {
+  key id: String
+  store order: Cell[Option[Order]]
+
+  on call ping() -> Effect[Int] { 1 }
+}

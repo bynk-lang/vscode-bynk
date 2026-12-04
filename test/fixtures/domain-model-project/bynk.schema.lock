@@ -1,0 +1,111 @@
+version = 2
+
+[events."shop.orders.CartChanged"]
+schema = 1
+
+[[events."shop.orders.CartChanged".fields]]
+name = "order"
+type = "Order"
+default = false
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.box"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.box.value"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.box.value.sku"
+type = "String"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.id"
+type = "String"
+refinement = "String "
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.lines"
+type = "List"
+refinement = "List where MaxLength(50)"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.lines[]"
+type = "{}"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.lines[].sku"
+type = "String"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.next"
+type = "Option"
+
+[[events."shop.orders.CartChanged".fields.paths]]
+path = "order.next?"
+type = "@1"
+
+[agents."shop.orders.Cart"]
+version = 1
+floor = 1
+
+[[agents."shop.orders.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.orders.Cart".shapes.fields]]
+name = "order"
+kind = "Cell"
+type = "Option[{box: {value: {sku: String}}[{sku: String}], id: String, lines: List[{sku: String}], next: Option[@1]}]"
+refinement = "Option[{box: {value: {sku: String}}[{sku: String}], id: String , lines: List[{sku: String}] where MaxLength(50), next: Option[@1]}]"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order"
+type = "Option"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.box"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.box.value"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.box.value.sku"
+type = "String"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.id"
+type = "String"
+refinement = "String "
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.lines"
+type = "List"
+refinement = "List where MaxLength(50)"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.lines[]"
+type = "{}"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.lines[].sku"
+type = "String"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.next"
+type = "Option"
+
+[[agents."shop.orders.Cart".shapes.fields.paths]]
+path = "order?.next?"
+type = "@1"

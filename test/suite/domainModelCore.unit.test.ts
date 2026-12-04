@@ -1,0 +1,375 @@
+// #220, slice 1 of the domain model diagram: reading `bynk/typeModel` into a graph
+// (src/domainModelCore.ts). Pure; no editor.
+//
+// Fixtures: test/fixtures/type-model.json is the REAL answer of the pinned `bynk-lsp`
+// (v0.902.18) for test/fixtures/domain-model-project, with the project's path replaced
+// by `file:///PROJECT` (typeModelContract.test.ts asks the real server again and compares
+// the key set). The hand-built models below stand for what the real project cannot
+// show (a package type, a cycle, a type with no location, an unknown kind).
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+
+import {
+  MAX_MEMBERS,
+  MAX_TEXT,
+  MAX_TYPES,
+  clip,
+  domainMessage,
+  filterModel,
+  hasTypeModelCapability,
+  inverse,
+  marksOf,
+  neighbourhood,
+  parseLocation,
+  parseTypeModel,
+  storeFieldLabel,
+  viewState,
+  type DomainModel,
+} from "../../src/domainModelCore";
+
+const FIX = path.resolve(__dirname, "../../../test/fixtures");
+const REAL: unknown = JSON.parse(fs.readFileSync(path.join(FIX, "type-model.json"), "utf8"));
+
+function modelOf(raw: unknown): DomainModel {
+  const r = parseTypeModel(raw);
+  assert.ok(r.ok, r.ok ? "" : r.error);
+  return r.model;
+}
+const REAL_MODEL = modelOf(REAL);
+
+const loc = (line = 0) => ({ uri: "file:///p/a.bynk", range: { start: { line, character: 0 }, end: { line, character: 4 } } });
+/** A hand-built answer entry: only what a test cares about is set. */
+function entry(id: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  const i = id.lastIndexOf(".");
+  return { id, unit: id.slice(0, i), name: id.slice(i + 1), kind: "record", fields: [], variants: [], references: [], boundary: { wire: false, store: [] }, loc: loc(), extent: loc(), ...over };
+}
+const answer = (...types: Record<string, unknown>[]) => ({ types, units: [...new Set(types.map((t) => t.unit))] });
+
+describe("parseTypeModel against the real answer (#220)", () => {
+  it("reads the pinned server's answer: every kind, in the server's order", () => {
+    assert.deepStrictEqual(REAL_MODEL.units, ["shop.catalog", "shop.orders"]);
+    assert.deepStrictEqual([...REAL_MODEL.types.keys()], [
+      "shop.catalog.Line", "shop.orders.Age", "shop.orders.Box", "shop.orders.CartChanged", "shop.orders.Lines",
+      "shop.orders.Order", "shop.orders.OrderId", "shop.orders.State", "shop.orders.Token", "shop.orders.Unused",
+    ]);
+    const kind = (id: string) => REAL_MODEL.types.get(id)?.kind;
+    assert.deepStrictEqual(
+      ["Line", "Age", "Lines", "OrderId", "State", "Token"].map((n) => kind(`shop.${n === "Line" ? "catalog" : "orders"}.${n}`)),
+      ["record", "refined", "refined", "alias", "sum", "opaque"],
+    );
+    const r = parseTypeModel(REAL);
+    assert.ok(r.ok);
+    assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0 });
+  });
+
+  it("an event is a record, and nothing says it is an event (finding F2)", () => {
+    const e = REAL_MODEL.types.get("shop.orders.CartChanged");
+    assert.strictEqual(e?.kind, "record");
+    assert.deepStrictEqual(e?.references, ["shop.orders.Order"]);
+  });
+
+  it("fields keep the text as written, a defaulted flag, and a sum keeps its variants", () => {
+    const order = REAL_MODEL.types.get("shop.orders.Order");
+    assert.deepStrictEqual(order?.fields.map((f) => [f.name, f.type, f.default]), [
+      ["id", "OrderId", false], ["lines", "Lines", false], ["next", "Option[Order]", false], ["box", "Box[Line]", false],
+    ]);
+    const state = REAL_MODEL.types.get("shop.orders.State");
+    assert.deepStrictEqual(state?.variants.map((v) => [v.name, v.fields.map((f) => `${f.name}: ${f.type}`)]), [
+      ["Placed", ["line: Line"]], ["Cancelled", []],
+    ]);
+  });
+
+  it("refined, alias and opaque carry their base; a refined collection's base is its text", () => {
+    const refines = (id: string) => REAL_MODEL.types.get(id)?.refines;
+    assert.deepStrictEqual(refines("shop.orders.Age"), { base: "Int", predicates: ["Positive"] });
+    assert.deepStrictEqual(refines("shop.orders.Lines"), { base: "List[Line]", predicates: ["MaxLength(50)"] });
+    assert.deepStrictEqual(refines("shop.orders.OrderId"), { base: "String", predicates: [] });
+    assert.deepStrictEqual(refines("shop.orders.Token"), { base: "String", predicates: [] });
+    assert.strictEqual(REAL_MODEL.types.get("shop.orders.OrderId")?.doc, "An order's identifier.");
+  });
+
+  it("references are ids of declared types, a self-reference included; a refined collection names none (finding F7)", () => {
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Order")?.references, [
+      "shop.catalog.Line", "shop.orders.Box", "shop.orders.Lines", "shop.orders.Order", "shop.orders.OrderId",
+    ]);
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Lines")?.references, []);
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.State")?.references, ["shop.catalog.Line"]);
+    assert.strictEqual(REAL_MODEL.edges.length, 7);
+    assert.ok(REAL_MODEL.edges.some((e) => e.from === "shop.orders.Order" && e.to === "shop.orders.Order"));
+  });
+
+  it("boundary flags are closures: Line is wire, locked and stored by being inside Order; Unused is none", () => {
+    const line = REAL_MODEL.types.get("shop.catalog.Line");
+    assert.deepStrictEqual(line?.boundary, { wire: true, locked: "event", store: ["shop.orders.Cart.order"] });
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.CartChanged")?.boundary, { wire: true, locked: "event", store: [] });
+    assert.deepStrictEqual(marksOf(REAL_MODEL.types.get("shop.orders.Unused")!), []);
+    assert.deepStrictEqual(marksOf(REAL_MODEL.types.get("shop.orders.State")!), []);
+  });
+
+  it("every type carries a file location for its name and its declaration", () => {
+    for (const t of REAL_MODEL.types.values()) {
+      assert.ok(t.loc && t.extent, t.id);
+      assert.ok(t.loc!.uri.startsWith("file:///PROJECT/src/shop/"), t.id);
+    }
+  });
+});
+
+describe("parseTypeModel on hand-built answers (#220)", () => {
+  it("null (no committed round) and a malformed answer are errors, not models", () => {
+    for (const bad of [null, undefined, 3, "x", [], {}, { types: "no" }]) {
+      const r = parseTypeModel(bad);
+      assert.ok(!r.ok, JSON.stringify(bad));
+    }
+  });
+
+  it("an empty project is an empty model", () => {
+    const m = modelOf({ types: [], units: [] });
+    assert.strictEqual(m.types.size, 0);
+    assert.deepStrictEqual(m.units, []);
+  });
+
+  it("an unknown kind is kept as other, with what the server wrote", () => {
+    const t = modelOf(answer(entry("a.B", { kind: "newkind" }))).types.get("a.B");
+    assert.strictEqual(t?.kind, "other");
+    assert.strictEqual(t?.rawKind, "newkind");
+  });
+
+  it("an entry with no id, unit or name is left out and counted; a repeated id is counted too", () => {
+    const r = parseTypeModel({ types: [entry("a.X"), { id: "a.Y" }, 7, null, entry("a.X")], units: ["a"] });
+    assert.ok(r.ok);
+    assert.deepStrictEqual([...r.model.types.keys()], ["a.X"]);
+    assert.deepStrictEqual(r.notes, { skipped: 3, duplicates: 1, truncated: 0 });
+  });
+
+  it("a reference to no declared type is kept apart, in `external`, never silently dropped", () => {
+    const m = modelOf(answer(entry("a.B", { references: ["a.C", "Money", "pkg.core.Money", "Money", "a.B"] }), entry("a.C")));
+    const b = m.types.get("a.B")!;
+    assert.deepStrictEqual(b.references, ["a.B", "a.C"]);
+    assert.deepStrictEqual(b.external, ["Money", "pkg.core.Money"]);
+    assert.strictEqual(m.edges.length, 2);
+  });
+
+  it("a type the server left out leaves a reference to it in `external`", () => {
+    const m = modelOf(answer(entry("a.B", { references: ["a.Gone"] })));
+    assert.deepStrictEqual(m.types.get("a.B")?.external, ["a.Gone"]);
+  });
+
+  it("a location that is not a file: one leaves the type drawn but without a place to open", () => {
+    const t = modelOf(answer(entry("a.B", { loc: { ...loc(), uri: "https://example.com/x" }, extent: { uri: "command:evil", range: loc().range } }))).types.get("a.B");
+    assert.strictEqual(t?.loc, null);
+    assert.strictEqual(t?.extent, null);
+    for (const bad of [null, 1, {}, { uri: "file:///a", range: {} }, { uri: "file:///a", range: { start: { line: -1, character: 0 }, end: { line: 0, character: 0 } } }, { uri: "file:///a", range: { start: { line: 1.5, character: 0 }, end: { line: 0, character: 0 } } }]) {
+      assert.strictEqual(parseLocation(bad), null, JSON.stringify(bad));
+    }
+    assert.ok(parseLocation({ uri: "FILE:///a", range: loc().range }));
+  });
+
+  it("bounds: text clipped by code point, members and types capped and counted", () => {
+    const long = "é".repeat(MAX_TEXT + 5);
+    assert.strictEqual(Array.from(clip(long)).length, MAX_TEXT);
+    assert.ok(clip(long).endsWith("…"));
+    assert.strictEqual(clip("short"), "short");
+    const astral = "😀".repeat(MAX_TEXT + 1);
+    assert.ok(!/[\uD800-\uDBFF]$/.test(clip(astral)), "a surrogate pair is not split");
+
+    const fields = Array.from({ length: MAX_MEMBERS + 3 }, (_, i) => ({ name: `f${i}`, type: "Int", default: false }));
+    const wide = modelOf(answer(entry("a.W", { fields }))).types.get("a.W")!;
+    assert.strictEqual(wide.fields.length, MAX_MEMBERS);
+    assert.strictEqual(wide.moreMembers, 3);
+
+    const many = Array.from({ length: MAX_TYPES + 4 }, (_, i) => entry(`a.T${String(i).padStart(5, "0")}`));
+    const r = parseTypeModel({ types: many, units: ["a"] });
+    assert.ok(r.ok);
+    assert.strictEqual(r.model.types.size, MAX_TYPES);
+    assert.strictEqual(r.notes.truncated, 4);
+  });
+
+  it("a name that looks like markup stays a plain string", () => {
+    const evil = '"><img src=x onerror=alert(1)>';
+    const t = modelOf(answer(entry("a.B", { name: evil, fields: [{ name: evil, type: evil, default: true }], doc: evil }))).types.get("a.B")!;
+    assert.strictEqual(t.name, evil);
+    assert.strictEqual(t.fields[0].type, evil);
+    assert.strictEqual(t.doc, evil);
+  });
+
+  it("an unknown boundary lock is kept and still a mark", () => {
+    const t = modelOf(answer(entry("a.B", { boundary: { wire: false, locked: "newkind", store: [] } }))).types.get("a.B")!;
+    assert.deepStrictEqual(marksOf(t).map((m) => m.text), ["locked: newkind"]);
+  });
+});
+
+describe("the graph (#220)", () => {
+  // A <-> B, B -> C, C -> D, E alone; F -> A.
+  const g = modelOf(answer(
+    entry("u.A", { references: ["u.B"] }), entry("u.B", { references: ["u.A", "u.C"] }), entry("u.C", { references: ["u.D"] }),
+    entry("u.D"), entry("u.E"), entry("u.F", { references: ["u.A"] }),
+  ));
+  const ids = (m: Map<string, number>) => [...m].sort(([a], [b]) => a.localeCompare(b));
+
+  it("inverse lists what mentions each type, sorted, with a self-reference counted", () => {
+    const inv = inverse(g);
+    assert.deepStrictEqual(inv.get("u.A"), ["u.B", "u.F"]);
+    assert.deepStrictEqual(inv.get("u.E"), []);
+    assert.deepStrictEqual(inverse(REAL_MODEL).get("shop.orders.Order"), ["shop.orders.CartChanged", "shop.orders.Order"]);
+  });
+
+  it("a neighbourhood walks references, referenced-by or both, to a given number of hops", () => {
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 1, "refs")), [["u.A", 0], ["u.B", 1]]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 2, "refs")), [["u.A", 0], ["u.B", 1], ["u.C", 2]]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 1, "referencedBy")), [["u.A", 0], ["u.B", 1], ["u.F", 1]]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 1)), [["u.A", 0], ["u.B", 1], ["u.F", 1]]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 3)), [["u.A", 0], ["u.B", 1], ["u.C", 2], ["u.D", 3], ["u.F", 1]]);
+  });
+
+  it("a cycle ends the walk, zero hops is the type alone, and an unknown id is empty", () => {
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 50)).map(([id]) => id), ["u.A", "u.B", "u.C", "u.D", "u.F"]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", 0)), [["u.A", 0]]);
+    assert.strictEqual(neighbourhood(g, "u.Z", 2).size, 0);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", Number.NaN)), [["u.A", 0]]);
+    assert.deepStrictEqual(ids(neighbourhood(g, "u.A", -3)), [["u.A", 0]]);
+  });
+});
+
+describe("filters (#220)", () => {
+  const keys = (m: DomainModel) => [...m.types.keys()];
+
+  it("no filter keeps everything", () => {
+    const all = filterModel(REAL_MODEL);
+    assert.deepStrictEqual(keys(all), keys(REAL_MODEL));
+    assert.strictEqual(all.edges.length, REAL_MODEL.edges.length);
+  });
+
+  it("by unit keeps its types, the edges between them and the unit; an empty list keeps nothing", () => {
+    const orders = filterModel(REAL_MODEL, { units: ["shop.orders"] });
+    assert.ok(!orders.types.has("shop.catalog.Line"));
+    assert.deepStrictEqual(orders.units, ["shop.orders"]);
+    assert.ok(orders.edges.every((e) => orders.types.has(e.from) && orders.types.has(e.to)));
+    assert.strictEqual(filterModel(REAL_MODEL, { units: [] }).types.size, 0);
+  });
+
+  it("boundary only keeps the types with a mark; Unused, State, Age and Token have none", () => {
+    assert.deepStrictEqual(keys(filterModel(REAL_MODEL, { boundaryOnly: true })), [
+      "shop.catalog.Line", "shop.orders.Box", "shop.orders.CartChanged", "shop.orders.Lines", "shop.orders.Order", "shop.orders.OrderId",
+    ]);
+  });
+
+  it("a mark chip keeps the types with that mark", () => {
+    assert.deepStrictEqual(keys(filterModel(REAL_MODEL, { marks: ["stored"] })).sort(), [
+      "shop.catalog.Line", "shop.orders.Box", "shop.orders.Lines", "shop.orders.Order", "shop.orders.OrderId",
+    ]);
+    assert.ok(!filterModel(REAL_MODEL, { marks: ["stored"] }).types.has("shop.orders.CartChanged"));
+  });
+
+  it("a focus keeps the neighbourhood, computed over the whole model", () => {
+    const f = filterModel(REAL_MODEL, { focus: { id: "shop.orders.State", hops: 1, direction: "both" } });
+    assert.deepStrictEqual(keys(f), ["shop.catalog.Line", "shop.orders.State"]);
+    // Line is in another unit than Order: the unit filter must not cut the walk short.
+    const both = filterModel(REAL_MODEL, { focus: { id: "shop.orders.Order", hops: 2, direction: "refs" }, units: ["shop.catalog"] });
+    assert.deepStrictEqual(keys(both), ["shop.catalog.Line"]);
+    assert.strictEqual(filterModel(REAL_MODEL, { focus: { id: "nope", hops: 1, direction: "both" } }).types.size, 0);
+  });
+
+  it("filtering never changes the model it was given", () => {
+    const before = JSON.stringify([...REAL_MODEL.types.keys()]) + REAL_MODEL.edges.length;
+    filterModel(REAL_MODEL, { boundaryOnly: true, units: ["shop.orders"] });
+    assert.strictEqual(JSON.stringify([...REAL_MODEL.types.keys()]) + REAL_MODEL.edges.length, before);
+  });
+});
+
+describe("marks (#220)", () => {
+  it("wire, locked and stored, in that order, with the words the drawing prints", () => {
+    const marks = marksOf(REAL_MODEL.types.get("shop.orders.Order")!);
+    assert.deepStrictEqual(marks.map((m) => m.text), ["wire", "locked: event", "stored"]);
+    assert.deepStrictEqual(marks[2].detail, ["Cart.order"]);
+  });
+
+  it("a store field id reads as Agent.field whatever the dotted unit", () => {
+    assert.strictEqual(storeFieldLabel("shop.orders.Cart.order"), "Cart.order");
+    assert.strictEqual(storeFieldLabel("a.b.c.d.Cart.order"), "Cart.order");
+    assert.strictEqual(storeFieldLabel("Cart.order"), "Cart.order");
+    assert.strictEqual(storeFieldLabel("odd"), "odd");
+  });
+});
+
+describe("the capability (#220)", () => {
+  it("is the server's experimental.typeModel === true, nothing looser", () => {
+    assert.ok(hasTypeModelCapability({ typeModel: true }));
+    for (const v of [undefined, null, {}, { typeModel: "true" }, { typeModel: 1 }, { typeModel: false }, [], "typeModel"]) {
+      assert.ok(!hasTypeModelCapability(v), JSON.stringify(v));
+    }
+  });
+});
+
+describe("what the page may post (#220)", () => {
+  const m = domainMessage;
+  it("reveal, showImpact and highlight take an id the host's model holds, and nothing else", () => {
+    for (const type of ["reveal", "showImpact"] as const) {
+      assert.deepStrictEqual(m({ type, id: "shop.orders.Order" }, REAL_MODEL), { type, id: "shop.orders.Order" });
+      assert.strictEqual(m({ type, id: "shop.orders.Nope" }, REAL_MODEL), undefined);
+      assert.strictEqual(m({ type, id: 3 }, REAL_MODEL), undefined);
+      assert.strictEqual(m({ type }, REAL_MODEL), undefined);
+      assert.strictEqual(m({ type, id: "shop.orders.Order" }, undefined), undefined);
+    }
+    assert.deepStrictEqual(m({ type: "highlight", id: "shop.orders.Order" }, REAL_MODEL), { type: "highlight", id: "shop.orders.Order" });
+    assert.deepStrictEqual(m({ type: "highlight", id: null }, REAL_MODEL), { type: "highlight", id: null });
+    assert.strictEqual(m({ type: "highlight" }, REAL_MODEL), undefined);
+  });
+
+  it("the page cannot name a URI, a command or a flag: the host takes the target from its own model", () => {
+    const hostile = [
+      { type: "reveal", id: "shop.orders.Order", uri: "file:///etc/passwd" },
+      { type: "executeCommand", command: "workbench.action.terminal.sendSequence" },
+      { type: "reveal", id: "__proto__" },
+      { type: "reveal", id: "constructor" },
+      { type: "--yes" },
+      "reveal", 7, null, [], undefined,
+    ];
+    assert.deepStrictEqual(hostile.map((x) => m(x, REAL_MODEL)?.type), [ "reveal", undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+    // The first keeps its id and drops the uri: the result carries only { type, id }.
+    assert.deepStrictEqual(m(hostile[0], REAL_MODEL), { type: "reveal", id: "shop.orders.Order" });
+  });
+
+  it("refresh carries no payload", () => {
+    assert.deepStrictEqual(m({ type: "refresh" }, undefined), { type: "refresh" });
+    assert.strictEqual(m({ type: "refresh", path: "/x" }, REAL_MODEL), undefined);
+  });
+
+  it("a type with no location cannot be revealed or highlighted", () => {
+    const nowhere = modelOf(answer(entry("a.B", { loc: { uri: "https://x", range: loc().range } })));
+    for (const type of ["reveal", "showImpact", "highlight"]) assert.strictEqual(m({ type, id: "a.B" }, nowhere), undefined);
+  });
+});
+
+describe("a remembered view, read back (#220)", () => {
+  const empty = { units: [], boundaryOnly: false, marks: [], focus: null, expanded: [] };
+  it("keeps what is valid for this model and drops the rest", () => {
+    const v = viewState({
+      units: ["shop.orders", "shop.gone", 7], boundaryOnly: true, marks: ["wire", "bogus", "stored"],
+      focus: { id: "shop.orders.Order", hops: 2, direction: "referencedBy" }, expanded: ["shop.catalog", "shop.catalog"],
+    }, REAL_MODEL);
+    assert.deepStrictEqual(v, { units: ["shop.orders"], boundaryOnly: true, marks: ["wire", "stored"], focus: { id: "shop.orders.Order", hops: 2, direction: "referencedBy" }, expanded: ["shop.catalog"] });
+  });
+
+  it("a focus is dropped for an unknown id, hops outside 1 to 3 or not an integer, or an unknown direction", () => {
+    const bad = (focus: unknown) => viewState({ focus }, REAL_MODEL).focus;
+    assert.strictEqual(bad({ id: "gone", hops: 1, direction: "both" }), null);
+    for (const hops of [0, 4, 1.5, "2", null, Number.NaN]) assert.strictEqual(bad({ id: "shop.orders.Order", hops, direction: "both" }), null, String(hops));
+    assert.strictEqual(bad({ id: "shop.orders.Order", hops: 1, direction: "sideways" }), null);
+    assert.strictEqual(bad("shop.orders.Order"), null);
+  });
+
+  it("flags must be booleans, and anything else gives the empty view without throwing", () => {
+    assert.strictEqual(viewState({ boundaryOnly: "yes" }, REAL_MODEL).boundaryOnly, false);
+    for (const raw of [null, undefined, 5, "x", [], { units: "shop.orders" }]) assert.deepStrictEqual(viewState(raw, REAL_MODEL), empty, JSON.stringify(raw));
+  });
+});
+
+describe("the core stays free of the editor and Node (#220)", () => {
+  it("imports nothing", () => {
+    const text = fs.readFileSync(path.resolve(__dirname, "../../../src/domainModelCore.ts"), "utf8");
+    assert.ok(!/^\s*import\s/m.test(text), "domainModelCore.ts has no import");
+    assert.ok(!/require\(|process\.|Buffer/.test(text));
+  });
+});
