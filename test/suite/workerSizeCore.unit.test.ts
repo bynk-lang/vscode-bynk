@@ -5,7 +5,7 @@
 
 import * as assert from "assert";
 
-import { parseDeployPlan, planSizes } from "../../src/deployPlan";
+import { parseDeployPlan, planSizes, sizesToRecord } from "../../src/deployPlan";
 import { limitInfo, limitOf } from "../../src/platformLimitsCore";
 import {
   budgetOf,
@@ -375,6 +375,21 @@ describe("which plans are recorded, and a build that is too old (#226)", () => {
     assert.strictEqual(planScope("/p", { environment: "staging", context: "" , worker: "" }), full, "an empty scope is the whole project");
     assert.strictEqual(planScope("/p", { environment: "staging", context: "shop.payment" }), undefined);
     assert.strictEqual(planScope("/p", { environment: "staging", worker: "core" }), undefined);
+  });
+
+  it("records what a whole-environment plan measured, as the deployment diagram's plan does, and nothing else", () => {
+    const mk = (contexts: unknown[]) => parseDeployPlan(JSON.stringify({ environment: "staging", order: [], contexts, orphans: {} }));
+    const p = mk([{ worker: "a", contexts: ["shop.a"], size: wire(1000) }, { worker: "b" }]);
+    const got = sizesToRecord("/p", { environment: "staging" }, { kind: "plan", plan: p, warnings: "" });
+    assert.strictEqual(got?.scope, scopeKey("/p", "plan", "staging"));
+    assert.deepStrictEqual(got?.workers.map((w) => [w.worker, w.rawBytes]), [["a", 1000]]);
+    // Refusal: a scoped plan, a refused plan, a failed or cancelled run, and a plan with no sizes record nothing.
+    assert.strictEqual(sizesToRecord("/p", { environment: "staging", worker: "a" }, { kind: "plan", plan: p, warnings: "" }), undefined);
+    assert.strictEqual(sizesToRecord("/p", { environment: "staging" }, { kind: "plan-refused", plan: p, detail: "x", refusals: [] }), undefined);
+    assert.strictEqual(sizesToRecord("/p", { environment: "staging" }, { kind: "failed", detail: "x" }), undefined);
+    assert.strictEqual(sizesToRecord("/p", { environment: "staging" }, { kind: "cancelled" }), undefined);
+    const bare = mk([{ worker: "a" }]);
+    assert.strictEqual(sizesToRecord("/p", { environment: "staging" }, { kind: "plan", plan: bare, warnings: "" }), undefined);
   });
 
   it("keeps every Worker's size and the trend when a scoped plan follows a full one", () => {

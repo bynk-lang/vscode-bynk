@@ -51,7 +51,7 @@ import {
   versionsFromRevertPlan,
   type VersionsNote,
 } from "./deploymentFacetsCore";
-import { onDidChangeWorkerSizes, sizesFor } from "./workerSizes";
+import { onDidChangeWorkerSizes, recordPlanSizes, sizesFor } from "./workerSizes";
 import type { Facets } from "./deploymentCore";
 import { revertArgs, revertOutcome, type RevertPlan } from "./revertCore";
 import type { ViewRefresh } from "./viewRefresh";
@@ -151,7 +151,10 @@ export function registerDeploymentDiagram(
       return { dispose: () => void versionListeners.delete(l) };
     },
   };
-  // #226: the size trend, from the size history the plan run recorded. Read at compose time.
+  // #226: the size trend, from the size history that plans (this diagram's included) record.
+  // `sizesFor` falls back to the last build's sizes when the environment has no plan history:
+  // intended, and safe, because `sizeTrendFacets` shows a trend only for a Worker whose recorded
+  // size is the one drawn.
   const sizeTrendProvider: OverlayProvider = {
     facets: (model) => {
       const h = target && model.environment === target.environment ? sizesFor(target.root, target.environment)?.history : undefined;
@@ -445,6 +448,7 @@ export function registerDeploymentDiagram(
             cts.dispose();
           }
           const outcome = planOutcomeKeepingPlan(result, cancelled);
+          recordPlanSizes(root, { environment }, outcome); // #226: the diagram plans the whole environment, so its sizes feed the trend
           payload = payloadForOutcome(outcome, environment, await readWorkerGroups(root), undefined, result.stderr);
         } catch (e) {
           payload =
