@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (4 December 2026). Design only: no feature code in this change. Awaiting the maintainer's answers to section 9. |
+| **Status** | Settled (4 December 2026). The maintainer answered every question in section 9 as recommended. Slices are built one PR at a time (section 8). |
 | **Issue** | #220. Unblocked by bynk-lang/bynk#3785 (`bynk/typeModel`, closed 30 November). Builds on the diagram engine (`src/diagram/`), the architecture map (`src/architectureMap.ts`), Show Impact (#146, `src/impactView.ts`) and the rename classifier, which already calls `bynk/typeModel` (`src/renameContract.ts:102-115`). Sibling designs: `deployment-diagram.md`, `migration-step.md`. |
 | **Pinned toolchain** | bynk v0.902.18 (`package.json` `bynkServerVersion`); minimum server v0.902.18 (`bynkServerMinVersion`, raised in #309). |
 | **Verified against** | The compiler source at tag `v0.902.18` (`bynk-lang/bynk`, commit `0b6d78c0`, read-only) and this repository at `8f0ad17`. The live answer of a running server was **not** captured: the example in 2.3 is assembled from the response structs and a compiler test's fixture (see 2.3). |
@@ -330,6 +330,8 @@ Click and keyboard (engine), Show Impact, hover mark, Copy as Mermaid (`classDia
 Per-field edges with multiplicity (F1), event stereotype (F2), the unit kind (F3). Each is small once the field exists, and each is behind a presence check so the older answer still draws.
 
 ## 9. Open questions for the maintainer
+
+**Decided 4 December 2026: all as recommended** (questions 1 to 12). The questions stay below for the record.
 
 1. **Drawing: the structure IR, or a sibling IR?** (a) Extend the structure IR and ELK layout with type kinds (class boxes with compartments inside collapsible unit groups). (b) A sibling `diagram/domain/` sharing the engine's lower layers, as the deployment diagram did. (c) Mermaid in the page. **Recommend (a)**: unit grouping with collapse, compartments, muted neighbours and the shared toolbar already exist; (c) loses interaction and theming.
 2. **"Variant of".** The issue lists it as an edge; the response nests variants in the sum. (a) Draw variants as compartment lines (containment, no edge). (b) Draw each variant as its own sub-box with a visible "variant of" edge to its sum. **Recommend (a)**, with a sub-box only for a variant with many payload fields (4.1).

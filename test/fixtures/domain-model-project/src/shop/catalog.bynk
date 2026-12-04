@@ -1,0 +1,3 @@
+commons shop.catalog
+
+type Line = { sku: String }
