@@ -66,15 +66,11 @@ describe("compare model with a git revision (#147)", () => {
 
   it("shows what a revision lacks, and leaves no worktree or diagnostics behind", async function () {
     this.timeout(120_000);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file()));
     // The server commits its first round for the project asynchronously, so
-    // the working-tree side may not have a model yet. A poll that finds none
-    // still opens the diff panel, which takes the focus: the command finds its
-    // project from the active editor, so each poll shows the file again.
+    // the working-tree side may not have a model yet.
     const diff = await waitFor(
-      async () => {
-        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file()));
-        return vscode.commands.executeCommand<(ModelDiff & { graphs: DiffGraphs }) | undefined>("bynk.compareModel", first);
-      },
+      () => vscode.commands.executeCommand<(ModelDiff & { graphs: DiffGraphs }) | undefined>("bynk.compareModel", first),
       (d): d is ModelDiff & { graphs: DiffGraphs } => !!d && d.sections.every((s) => !s.unavailable),
       "the model diff to cover every section",
       90_000,
@@ -183,14 +179,9 @@ function twoCommitRepo(prefix: string, first: string, second: string): { dir: st
 }
 
 async function diffAgainst(file: string, rev: string): Promise<ModelDiff> {
-  // Each poll shows the file again: a poll that finds the working tree not yet
-  // analysed still opens the diff panel, which takes the focus, and the command
-  // finds its project from the active editor (else it answers undefined for good).
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
   return waitFor(
-    async () => {
-      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
-      return vscode.commands.executeCommand<ModelDiff | undefined>("bynk.compareModel", rev);
-    },
+    () => vscode.commands.executeCommand<ModelDiff | undefined>("bynk.compareModel", rev),
     (d): d is ModelDiff => !!d && d.sections.every((s) => !s.unavailable),
     "the model diff to cover every section",
     90_000,

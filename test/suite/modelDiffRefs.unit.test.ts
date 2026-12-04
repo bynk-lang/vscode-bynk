@@ -4,6 +4,7 @@
 import * as assert from "assert";
 
 import {
+  chooseProject,
   dependencyWarning,
   diffSnapshots,
   firstResolvable,
@@ -185,5 +186,24 @@ describe("a pull request shape the extension no longer has (#155)", () => {
     for (const shape of [{ pullRequestModel: { base: "main" } }, { item: { base: { ref: "main" } } }, [], () => 1]) {
       assert.strictEqual(pullRequestRefs(shape), undefined);
     }
+  });
+});
+
+describe("chooseProject: which project Compare Model is about", () => {
+  it("takes the active editor's project first", () => {
+    assert.deepStrictEqual(chooseProject("a", "b", ["a", "b"]), { root: "a" });
+  });
+  it("falls back to the project last served while a webview has the focus", () => {
+    assert.deepStrictEqual(chooseProject(undefined, "b", ["a", "b"]), { root: "b" });
+  });
+  it("ignores a last project that is no longer in the workspace", () => {
+    assert.deepStrictEqual(chooseProject(undefined, "gone", ["a"]), { root: "a" });
+  });
+  it("takes the workspace's only project", () => {
+    assert.deepStrictEqual(chooseProject(undefined, undefined, ["a"]), { root: "a" });
+  });
+  it("says so when it cannot choose", () => {
+    assert.deepStrictEqual(chooseProject(undefined, undefined, ["a", "b"]), { why: "ambiguous" });
+    assert.deepStrictEqual(chooseProject(undefined, undefined, []), { why: "none" });
   });
 });

@@ -35,6 +35,7 @@ import {
   pullRequestRefs,
   scratchProblems,
   withoutLocations,
+  chooseProject,
   parseRefs,
   projectSubpath,
   SCRATCH_PREFIX,
@@ -309,6 +310,8 @@ export function registerModelDiff(
   getClient: () => LanguageClient | undefined,
 ): void {
   let panel: vscode.WebviewPanel | undefined;
+  /** The project last served, for a run that starts with no Bynk editor active. */
+  let lastRoot: vscode.Uri | undefined;
   const show = (html: (nonce: string, cspSource: string, scriptUri: string, elkUri: string) => string): void => {
     if (!panel) {
       panel = vscode.window.createWebviewPanel(
@@ -339,11 +342,27 @@ export function registerModelDiff(
       void vscode.window.showErrorMessage("Bynk: Compare Model needs the language server running.");
       return undefined;
     }
-    const root = await activeProjectRoot();
-    if (!root || root.scheme !== "file") {
+    let root = await activeProjectRoot();
+    if (!root) {
+      // No Bynk editor is active (the diff panel or another webview has the focus).
+      const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/node_modules/**", 50);
+      const projects = manifests.filter((m) => m.scheme === "file").map((m) => vscode.Uri.joinPath(m, "..").toString());
+      const chosen = chooseProject(undefined, lastRoot?.toString(), projects);
+      if ("root" in chosen) root = vscode.Uri.parse(chosen.root);
+      else {
+        void vscode.window.showInformationMessage(
+          chosen.why === "ambiguous"
+            ? "Bynk: Compare Model could not tell which project to compare. Open one of its .bynk files first."
+            : "Open a Bynk project (a folder with a bynk.toml) to compare its model.",
+        );
+        return undefined;
+      }
+    }
+    if (root.scheme !== "file") {
       void vscode.window.showInformationMessage("Open a Bynk project (a folder with a bynk.toml) to compare its model.");
       return undefined;
     }
+    lastRoot = root;
     const repo = await repoRoot(execGit, root.fsPath);
     const sub = repo ? projectSubpath(repo, root.fsPath) : undefined;
     if (!repo || sub === undefined) {
