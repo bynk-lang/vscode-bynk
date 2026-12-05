@@ -7,7 +7,7 @@ import * as path from "path";
 
 import { LAZY_COMMANDS } from "../../src/lazyCommands";
 import { projectRoutes, setRouteProvider, setScenarioLoader } from "../../src/routeProvider";
-import { type Disposable, LazyFeature, type LazyHost, type LazyStage, lazyFailureMessage } from "../../src/lazyFeatureCore";
+import { type Disposable, LazyFeature, chatUnavailableAnswer, type LazyHost, type LazyStage, lazyFailureMessage } from "../../src/lazyFeatureCore";
 
 /** A command registry like VS Code's: a second registration of an id throws. */
 class Registry {
@@ -178,13 +178,27 @@ describe("the lazy features' stubs match their source (#326)", () => {
   const read = (file: string): string => fs.readFileSync(path.join(root, file), "utf8");
   /** The modules whose `register…` registers each feature's commands. */
   const SOURCES: Record<keyof typeof LAZY_COMMANDS, string[]> = {
+    chatParticipant: ["src/chatParticipant.ts"],
     modelDiff: ["src/modelDiff.ts"],
+    openapi: ["src/openapi.ts"],
+    revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
     scenario: ["src/scenario.ts"],
   };
+  /** The ids a module registers: a string literal, or a constant of the module's own naming one. */
   const registered = (files: string[]): string[] =>
-    files.flatMap((f) => [...read(f).matchAll(/(?:registerLocalCommand|registerCommand)\(\s*"([^"]+)"/g)].map((m) => m[1])).sort();
+    files
+      .flatMap((f) => {
+        const text = read(f);
+        return [...text.matchAll(/(?:registerLocalCommand|registerCommand)\(\s*(?:"([^"]+)"|([A-Z_]+)\b)/g)].map((m) => {
+          if (m[1]) return m[1];
+          const constant = new RegExp(`const ${m[2]} = "([^"]+)"`).exec(text);
+          assert.ok(constant, `${m[2]} is a constant in ${f}`);
+          return constant[1];
+        });
+      })
+      .sort();
 
   for (const [name, files] of Object.entries(SOURCES)) {
     it(`${name}: a proxy for exactly the commands its registration registers`, () => {
@@ -232,5 +246,14 @@ describe("projectRoutes loads the scenario feature first (#326)", () => {
   it("is incomplete, not wrong, when the feature cannot load", async () => {
     setScenarioLoader(async () => false);
     assert.deepStrictEqual(await projectRoutes(root), { routes: [], handlers: [], complete: false });
+  });
+});
+
+describe("the chat participant's failure answer (#326)", () => {
+  it("says in the chat that it could not load, and sets the error details the chat shows", () => {
+    const answer = chatUnavailableAnswer();
+    assert.match(answer.markdown, /could not be loaded/);
+    assert.ok(answer.markdown.endsWith("\n"));
+    assert.strictEqual(answer.errorDetails.message, answer.markdown.trim());
   });
 });

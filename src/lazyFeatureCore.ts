@@ -135,3 +135,9 @@ export function lazyFailureMessage(feature: string, stage: LazyStage, error: unk
   const next = stage === "load" ? "Reload the window, or reinstall the extension, and try again." : "Reload the window to try again.";
   return `Bynk: ${STAGE_TEXT[stage]} the ${feature} feature: ${reason}. ${next}`;
 }
+
+/** What the chat answers when its handler's bundle could not be loaded (the error message says why). */
+export function chatUnavailableAnswer(): { markdown: string; errorDetails: { message: string } } {
+  const message = "Bynk: the chat participant could not be loaded; see the error message.";
+  return { markdown: `${message}\n`, errorDetails: { message } };
+}

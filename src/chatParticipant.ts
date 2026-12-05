@@ -35,7 +35,6 @@ import { checkInProject, checkScratch } from "./chatCheck";
 import { relPath, SEVERITY } from "./lmToolsCore";
 import { workspaceRootFor } from "./projectRoots";
 
-const PARTICIPANT_ID = "bynk.chat";
 export const APPLY_FIX_COMMAND = "bynk.chat.applyFix";
 
 /** The tools the model may call itself while answering. */
@@ -137,7 +136,8 @@ function depsFor(request: vscode.ChatRequest, token: vscode.CancellationToken): 
   };
 }
 
-async function handle(
+/** The participant's handler: the participant is created eagerly (`lazyFeatures.ts`), this loads on its first request. */
+export async function handle(
   request: vscode.ChatRequest,
   _context: vscode.ChatContext,
   stream: vscode.ChatResponseStream,
@@ -196,21 +196,7 @@ async function applyFix(rawUri: unknown, rawFix: unknown): Promise<void> {
   void vscode.window.showInformationMessage("Fix applied. Run `bynk check` (or ask @bynk) to confirm it compiles.");
 }
 
-const FOLLOWUPS: Record<string, vscode.ChatFollowup[]> = {
-  explain: [{ label: "Propose a fix", command: "fix", prompt: "" }],
-  fix: [{ label: "Explain the diagnostic", command: "explain", prompt: "" }],
-  learn: [{ label: "Walk through this project", command: "architecture", prompt: "" }],
-  architecture: [{ label: "Learn about services", command: "learn", prompt: "services" }],
-};
-
-export function registerChatParticipant(context: vscode.ExtensionContext): void {
-  const participant = vscode.chat.createChatParticipant(PARTICIPANT_ID, handle);
-  participant.iconPath = vscode.Uri.joinPath(context.extensionUri, "assets", "bynk-icon.png");
-  participant.followupProvider = {
-    provideFollowups: (result) => FOLLOWUPS[String(result.metadata?.command)] ?? [],
-  };
-  context.subscriptions.push(
-    participant,
-    registerLocalCommand(APPLY_FIX_COMMAND, applyFix),
-  );
+/** Register the command the participant's "apply fix" button runs. */
+export function registerChatApplyFix(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(registerLocalCommand(APPLY_FIX_COMMAND, applyFix));
 }

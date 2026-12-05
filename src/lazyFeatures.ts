@@ -10,6 +10,10 @@
 //   notebook           the notebook serializer, so a `.bynknb` opens at once; the
 //                      kernel and the cell commands load when a notebook opens or a
 //                      command runs.
+//   chatParticipant    the participant itself, its followups and its icon, so @bynk is
+//                      offered from the start; the handler loads on its first request, and
+//                      so does the "apply fix" command it offers.
+//   openapi, revert   nothing else: one command each.
 //   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
 //                      documents, so the first one open loads it (already open ones at
 //                      activation too). Anything that needs the routes of a project
@@ -18,11 +22,15 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
+import type * as ChatParticipant from "./chatParticipant";
 import type * as DeploymentDiagram from "./deploymentDiagram";
-import { lazyFeature, loadedLazyFeatures } from "./lazyFeature";
+import { lazyFeature, loadedLazyFeatures, requireFeature } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
+import { chatUnavailableAnswer } from "./lazyFeatureCore";
 import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
+import type * as Openapi from "./openapi";
+import type * as Revert from "./revert";
 import { registerNotebookSerializer } from "./notebookSerializer";
 import { NOTEBOOK_TYPE } from "./notebookCore";
 import { setScenarioLoader } from "./routeProvider";
@@ -73,4 +81,52 @@ export function lazyScenario(context: vscode.ExtensionContext, hub: ViewRefresh)
 /** Not in package.json: which lazy features have loaded, for the integration tests. */
 export function registerLazySeam(context: vscode.ExtensionContext): void {
   context.subscriptions.push(vscode.commands.registerCommand("bynk._lazyFeatures", () => loadedLazyFeatures()));
+}
+
+const PARTICIPANT_ID = "bynk.chat";
+const FOLLOWUPS: Record<string, vscode.ChatFollowup[]> = {
+  explain: [{ label: "Propose a fix", command: "fix", prompt: "" }],
+  fix: [{ label: "Explain the diagnostic", command: "explain", prompt: "" }],
+  learn: [{ label: "Walk through this project", command: "architecture", prompt: "" }],
+  architecture: [{ label: "Learn about services", command: "learn", prompt: "services" }],
+};
+
+export function lazyChatParticipant(context: vscode.ExtensionContext): void {
+  const feature = lazyFeature<typeof ChatParticipant>(context, {
+    name: "chatParticipant",
+    label: "@bynk chat",
+    commands: LAZY_COMMANDS.chatParticipant,
+    register: (m) => m.registerChatApplyFix(context),
+  });
+  const participant = vscode.chat.createChatParticipant(PARTICIPANT_ID, async (request, chatContext, stream, token) => {
+    if (!(await feature.ensureLoaded())) {
+      const answer = chatUnavailableAnswer();
+      stream.markdown(answer.markdown);
+      return { errorDetails: answer.errorDetails };
+    }
+    return requireFeature<typeof ChatParticipant>("chatParticipant").handle(request, chatContext, stream, token);
+  });
+  participant.iconPath = vscode.Uri.joinPath(context.extensionUri, "assets", "bynk-icon.png");
+  participant.followupProvider = {
+    provideFollowups: (result) => FOLLOWUPS[String(result.metadata?.command)] ?? [],
+  };
+  context.subscriptions.push(participant);
+}
+
+export function lazyOpenapi(context: vscode.ExtensionContext): void {
+  lazyFeature<typeof Openapi>(context, {
+    name: "openapi",
+    label: "Export OpenAPI",
+    commands: LAZY_COMMANDS.openapi,
+    register: (m) => m.registerOpenapi(context),
+  });
+}
+
+export function lazyRevert(context: vscode.ExtensionContext): void {
+  lazyFeature<typeof Revert>(context, {
+    name: "revert",
+    label: "Revert",
+    commands: LAZY_COMMANDS.revert,
+    register: (m) => m.registerRevert(context),
+  });
 }

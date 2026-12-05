@@ -63,9 +63,8 @@ describe("lazily loaded features, first use (#326)", () => {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("starts with the notebook and the scenario features not loaded", async () => {
-    const now = await loaded();
-    assert.ok(!now.includes("notebook") && !now.includes("scenario"), `already loaded: ${JSON.stringify(now)}`);
+  it("starts with no lazy feature loaded: activation loads none of them", async () => {
+    assert.deepStrictEqual(await loaded(), []);
   });
 
   it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {
