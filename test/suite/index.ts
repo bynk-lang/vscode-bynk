@@ -18,7 +18,10 @@ export async function run(): Promise<void> {
   const testsRoot = __dirname;
 
   const files = await glob("**/*.test.js", { cwd: testsRoot });
-  for (const file of files) {
+  // #326: the tests of what a lazily loaded feature does as the first thing to touch it
+  // (`*.first_use.test.js`) run before the rest, which load those features.
+  const firstUse = (f: string): number => (/\.first_use\.test\.js$/.test(f) ? 0 : 1);
+  for (const file of [...files].sort((a, b) => firstUse(a) - firstUse(b))) {
     mocha.addFile(path.resolve(testsRoot, file));
   }
 

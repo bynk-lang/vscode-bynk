@@ -1,0 +1,102 @@
+// #326: a lazily loaded feature, when a notebook or a scenario file opening is the
+// first thing to touch it. `index.ts` runs `*.first_use.test.js` before the other
+// suites, which load these features: the tests check that nothing has loaded yet, so
+// an order that breaks that fails here and does not pass by testing a loaded feature.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+
+import * as vscode from "vscode";
+
+import { waitFor } from "./util";
+
+const EXT_ID = "bynk-lang.bynk-vscode";
+const CONTROLLER_ID = "bynk-notebook-controller";
+
+const MONEY = `commons shop.money
+
+fn double(n: Int) -> Int {
+  n * 2
+}
+`;
+
+const NOTEBOOK = {
+  version: 1,
+  unit: "shop.money",
+  cells: [
+    { kind: "markdown", source: ["# First use"] },
+    { kind: "code", source: ["double(21)"] },
+  ],
+};
+
+const SCENARIO = `@context shop
+
+### ping
+GET /ping
+
+? status == 200
+`;
+
+const loaded = (): Thenable<string[]> => vscode.commands.executeCommand<string[]>("bynk._lazyFeatures");
+
+describe("lazily loaded features, first use (#326)", () => {
+  let dir: string;
+
+  before(async function () {
+    this.timeout(120_000);
+    const ext = vscode.extensions.getExtension(EXT_ID);
+    assert.ok(ext, `extension ${EXT_ID} is installed`);
+    await ext.activate();
+    const workspace = path.resolve(__dirname, "../../../test/fixtures/workspace");
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(workspace, ".lazy-")));
+    fs.writeFileSync(path.join(dir, "bynk.toml"), '[project]\nname = "lazy"\n\n[paths]\ninclude = ["src"]\n');
+    fs.mkdirSync(path.join(dir, "src", "shop"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "src", "shop", "money.bynk"), MONEY);
+    fs.writeFileSync(path.join(dir, "tour.bynknb"), JSON.stringify(NOTEBOOK, null, 2));
+    fs.mkdirSync(path.join(dir, "scenarios"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "scenarios", "ping.bynk-http"), SCENARIO);
+  });
+
+  after(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("starts with the notebook and the scenario features not loaded", async () => {
+    const now = await loaded();
+    assert.ok(!now.includes("notebook") && !now.includes("scenario"), `already loaded: ${JSON.stringify(now)}`);
+  });
+
+  it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {
+    this.timeout(180_000);
+    assert.ok(!(await loaded()).includes("notebook"), "the notebook feature is not loaded yet");
+    const doc = await vscode.workspace.openNotebookDocument(vscode.Uri.file(path.join(dir, "tour.bynknb")));
+    assert.strictEqual(doc.notebookType, "bynk-notebook");
+    await vscode.window.showNotebookDocument(doc);
+    await waitFor(loaded, (v): v is string[] => v.includes("notebook"), "the notebook feature to load", 30_000);
+    // The kernel is selectable (the command fails if no such controller is registered) and a cell runs.
+    await vscode.commands.executeCommand("notebook.selectKernel", { id: CONTROLLER_ID, extension: EXT_ID });
+    await vscode.commands.executeCommand("notebook.execute");
+    const cell = doc.cellAt(1);
+    await waitFor(() => cell.outputs.length > 0, (v): v is true => v === true, "the cell's output", 150_000);
+    const text = cell.outputs.flatMap((o) => o.items.filter((i) => i.mime === "text/plain").map((i) => new TextDecoder().decode(i.data)));
+    assert.deepStrictEqual(text, ["42\n: Int"], JSON.stringify(text));
+  });
+
+  it("opening a .bynk-http file as the first use loads the scenario feature and shows its Run lenses", async function () {
+    this.timeout(60_000);
+    assert.ok(!(await loaded()).includes("scenario"), "the scenario feature is not loaded yet");
+    const uri = vscode.Uri.file(path.join(dir, "scenarios", "ping.bynk-http"));
+    const doc = await vscode.workspace.openTextDocument(uri);
+    assert.strictEqual(doc.languageId, "bynk-http");
+    await waitFor(loaded, (v): v is string[] => v.includes("scenario"), "the scenario feature to load", 30_000);
+    const lenses = await waitFor(
+      () => vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", uri),
+      (l): l is vscode.CodeLens[] => l.some((x) => /Run scenario/.test(x.command?.title ?? "")),
+      "the scenario's Run lenses",
+      30_000,
+    );
+    assert.ok(lenses.some((l) => /Run step/.test(l.command?.title ?? "")));
+  });
+});

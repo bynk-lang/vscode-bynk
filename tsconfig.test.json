@@ -24,6 +24,9 @@
   "include": [
     "test/**/*.ts",
     "src/semanticValues.ts",
+    "src/lazyFeatureCore.ts",
+    "src/lazyCommands.ts",
+    "src/routeProvider.ts",
     "src/inlineDoc.ts",
     "src/manifestSchema.ts",
     "src/cliCore.ts",
