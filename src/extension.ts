@@ -42,7 +42,7 @@ import { registerTestCodeLens } from "./testCodeLens";
 import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
 import { provideContractAwareRename } from "./renameContract";
-import { registerDeploymentDiagram } from "./deploymentDiagram";
+import { lazyDeploymentDiagram } from "./lazyFeatures";
 import { registerProductionWatch } from "./tailHub";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
@@ -152,7 +152,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // on edit, follow the cursor where handler-scoped, restore after a reload.
   // #218: the request timing diagram, a plain panel over the trace store.
   registerRequestTiming(context);
-  registerDeploymentDiagram(context, viewRefresh, () => client);
+  lazyDeploymentDiagram(context, viewRefresh, () => client);
   // #223/#224: the production watch (`bynk tail`), off until the user asks for it.
   registerProductionWatch(context);
   const liveViews: Record<string, LivePanel<unknown>> = {

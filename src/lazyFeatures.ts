@@ -1,0 +1,71 @@
+// #326: the features whose implementation loads on first use (see `lazyFeature.ts`).
+// Each is built as `out/features/<name>.js` from the module its `register…` lives
+// in (`scripts/lazy-features.mjs`); nothing here may import those modules except as
+// a type, or the bundle would carry them again (the build checks).
+//
+// What each keeps eager, besides the proxies for its commands (`package.json`
+// contributions and `when` clauses are untouched):
+//   modelDiff          nothing else: three commands.
+//   deploymentDiagram  nothing else: one command and four test seams.
+//   notebook           the notebook serializer, so a `.bynknb` opens at once; the
+//                      kernel and the cell commands load when a notebook opens or a
+//                      command runs.
+//   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
+//                      documents, so the first one open loads it (already open ones at
+//                      activation too). Anything that needs the routes of a project
+//                      (`routeProvider.ts`) loads it too.
+
+import type * as vscode from "vscode";
+import type { LanguageClient } from "vscode-languageclient/node";
+
+import type * as DeploymentDiagram from "./deploymentDiagram";
+import { lazyFeature } from "./lazyFeature";
+import { LAZY_COMMANDS } from "./lazyCommands";
+import type * as ModelDiff from "./modelDiff";
+import type * as Notebook from "./notebook";
+import { registerNotebookSerializer } from "./notebookSerializer";
+import { NOTEBOOK_TYPE } from "./notebookCore";
+import { setScenarioLoader } from "./routeProvider";
+import type * as Scenario from "./scenario";
+import type { ViewRefresh } from "./viewRefresh";
+
+export function lazyModelDiff(context: vscode.ExtensionContext, hub: ViewRefresh, client: () => LanguageClient | undefined): void {
+  lazyFeature<typeof ModelDiff>(context, {
+    name: "modelDiff",
+    label: "Compare Model",
+    commands: LAZY_COMMANDS.modelDiff,
+    register: (m) => m.registerModelDiff(context, hub, client),
+  });
+}
+
+export function lazyDeploymentDiagram(context: vscode.ExtensionContext, hub: ViewRefresh, client: () => LanguageClient | undefined): void {
+  lazyFeature<typeof DeploymentDiagram>(context, {
+    name: "deploymentDiagram",
+    label: "deployment diagram",
+    commands: LAZY_COMMANDS.deploymentDiagram,
+    register: (m) => m.registerDeploymentDiagram(context, hub, client),
+  });
+}
+
+export function lazyNotebook(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(registerNotebookSerializer());
+  lazyFeature<typeof Notebook>(context, {
+    name: "notebook",
+    label: "notebook",
+    commands: LAZY_COMMANDS.notebook,
+    notebookTypes: [NOTEBOOK_TYPE],
+    register: (m) => m.registerNotebook(context),
+  });
+}
+
+export function lazyScenario(context: vscode.ExtensionContext, hub: ViewRefresh): void {
+  const feature = lazyFeature<typeof Scenario>(context, {
+    name: "scenario",
+    label: "request scenario",
+    commands: LAZY_COMMANDS.scenario,
+    documentLanguages: ["bynk-http"],
+    register: (m) => m.registerScenario(context, hub),
+  });
+  setScenarioLoader(() => feature.ensureLoaded());
+  context.subscriptions.push({ dispose: () => setScenarioLoader(undefined) });
+}

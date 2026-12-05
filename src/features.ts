@@ -39,8 +39,6 @@ import { registerExplainView } from "./explainView";
 import { registerFileDecorations } from "./fileDecorations";
 import { registerInlineDocRendering } from "./inlineDocRendering";
 import { registerLmTools } from "./lmTools";
-import { registerModelDiff } from "./modelDiff";
-import { registerNotebook } from "./notebook";
 import { registerOpenapi } from "./openapi";
 import { registerPlatformLimits } from "./platformLimits";
 import { registerWorkerSizes } from "./workerSizes";
@@ -48,7 +46,7 @@ import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
 import { registerRevert } from "./revert";
-import { registerScenario } from "./scenario";
+import { lazyModelDiff, lazyNotebook, lazyScenario } from "./lazyFeatures";
 import { registerTasks } from "./tasks";
 import { registerTomlRecommendation } from "./tomlRecommendation";
 import { registerToolchain } from "./toolchain";
@@ -107,9 +105,9 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #2463: the toolchain's answers as language-model tools.
   ({ context, client, viewRefresh }) => registerLmTools(context, client, viewRefresh),
   // #147: "Bynk: Compare Model with…", the model against a git revision.
-  ({ context, client, viewRefresh }) => registerModelDiff(context, viewRefresh, client),
+  ({ context, client, viewRefresh }) => lazyModelDiff(context, viewRefresh, client),
   // #151: Bynk notebooks (`.bynknb`), cells run with `bynk eval`.
-  ({ context }) => registerNotebook(context),
+  ({ context }) => lazyNotebook(context),
   // #16: "Bynk: Export OpenAPI", a wrapper over `bynk openapi`.
   ({ context }) => registerOpenapi(context),
   // #225: platform-limit hints (payload sizes) and the plan setting the CPU note reads.
@@ -123,7 +121,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #222: "Revert…", a dry run, a confirmation, then `bynk revert`.
   ({ context }) => registerRevert(context),
   // #149: request scenarios (`.bynk-http`), checked against the wire contract.
-  ({ context, viewRefresh }) => registerScenario(context, viewRefresh),
+  ({ context, viewRefresh }) => lazyScenario(context, viewRefresh),
   // B-2: the `bynkc: check` build task (errors → Problems via `$bynkc`).
   ({ context }) => registerTasks(context),
   // #2096: suggest a TOML extension, once, if none is installed.

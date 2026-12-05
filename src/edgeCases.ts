@@ -14,7 +14,7 @@ import { buildNotebook, findRoute, isEdgeCaseRoute, type EdgeCaseRoute, buildSce
 import { commandTarget } from "./livePanel";
 import { decodeEval, decodeRefined, evalArgs, refinedSource, serializeNotebook, type RefinedCell } from "./notebookCore";
 import { projectRootFor } from "./projectRoots";
-import { projectRoutes } from "./scenario";
+import { projectRoutes } from "./routeProvider";
 import { actorClause, writeCall } from "./scenarioPromoteCore";
 import { isHttpHandler } from "./sendRequest";
 import type { ViewRefresh } from "./viewRefresh";

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
 
+import { lazyFeatures } from "./lazy-features.mjs";
 import { webviewEntries } from "./webview-entries.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -36,16 +37,92 @@ const sharedElk = {
     }));
   },
 };
+const nodeOptions = {
+  ...common,
+  external: ["vscode"],
+  format: "cjs",
+  platform: "node",
+  target: "node18",
+};
+
+// #326: the large, rarely used features are their own bundles under `out/features/`,
+// each loaded with `require` on first use (`src/lazyFeature.ts`). A module that both
+// the core and a feature import must be one instance (a module's state, such as
+// `scratchProblems`, is shared between them), so a feature bundle does not carry a
+// copy of what the core already holds: it takes it from the core, which exports those
+// modules as `__bynkCore`. That takes three steps: build the core and the features
+// once to see which modules both hold, build the core again exporting those, and build
+// the features with those imports pointing at the core's exports.
+const rel = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
+const inputsOf = (result) => new Set(Object.keys(Object.values(result.metafile.outputs)[0].inputs));
+
+async function sharedWithCore() {
+  const probe = (options) => esbuild.build({ ...options, write: false, metafile: true, logLevel: "silent" });
+  const core = inputsOf(await probe({ ...nodeOptions, entryPoints: ["src/extension.ts"], outfile: "out/extension.js" }));
+  const shared = new Set();
+  for (const { name, entry } of lazyFeatures) {
+    if (core.has(entry)) throw new Error(`${entry} is in the core bundle: src/extension.ts reaches it other than as a type, so \`out/features/${name}.js\` would not be lazy`);
+    const feature = inputsOf(await probe({ ...nodeOptions, entryPoints: [entry], outfile: `out/features/${name}.js` }));
+    for (const file of feature) if (core.has(file)) shared.add(file);
+  }
+  return [...shared].sort();
+}
+
+/** The core's entry: `extension.ts` plus, as `__bynkCore`, every module a feature shares with it. */
+function coreEntry(shared) {
+  const names = shared.map((_, i) => `m${i}`);
+  return {
+    name: "bynk-core-entry",
+    setup(build) {
+      build.onResolve({ filter: /^bynk-core-entry$/ }, () => ({ path: "bynk-core-entry", namespace: "bynk-core-entry" }));
+      build.onLoad({ filter: /.*/, namespace: "bynk-core-entry" }, () => ({
+        resolveDir: root,
+        loader: "js",
+        contents: [
+          'export * from "./src/extension.ts";',
+          ...shared.map((file, i) => `import * as ${names[i]} from ${JSON.stringify("./" + file)};`),
+          `export const __bynkCore = { ${shared.map((file, i) => `${JSON.stringify(file)}: ${names[i]}`).join(", ")} };`,
+        ].join("\n"),
+      }));
+    },
+  };
+}
+
+/** In a feature bundle, an import of a shared module is the core's instance of it. */
+function fromCore(shared) {
+  const set = new Set(shared);
+  return {
+    name: "bynk-from-core",
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.pluginData?.fromCore || args.kind === "entry-point" || args.namespace !== "file") return undefined;
+        const resolved = await build.resolve(args.path, { importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, kind: args.kind, pluginData: { fromCore: true } });
+        if (resolved.errors.length > 0 || !set.has(rel(resolved.path))) return resolved.errors.length > 0 ? resolved : undefined;
+        return { path: rel(resolved.path), namespace: "bynk-core" };
+      });
+      build.onLoad({ filter: /.*/, namespace: "bynk-core" }, (args) => ({
+        loader: "js",
+        contents: `module.exports = require("../extension.js").__bynkCore[${JSON.stringify(args.path)}];`,
+      }));
+    },
+  };
+}
+
+const shared = await sharedWithCore();
 const builds = [
   {
-    ...common,
-    entryPoints: ["src/extension.ts"],
+    ...nodeOptions,
+    entryPoints: ["bynk-core-entry"],
     outfile: "out/extension.js",
-    external: ["vscode"],
-    format: "cjs",
-    platform: "node",
-    target: "node18",
+    plugins: [coreEntry(shared)],
   },
+  ...lazyFeatures.map(({ name, entry }) => ({
+    ...nodeOptions,
+    entryPoints: [entry],
+    outfile: `out/features/${name}.js`,
+    external: ["vscode", "../extension.js"],
+    plugins: [fromCore(shared)],
+  })),
   ...views.map(({ entry, name }) => ({
     ...common,
     entryPoints: [entry],
@@ -59,8 +136,8 @@ const builds = [
 
 if (watch) {
   for (const options of builds) await (await esbuild.context(options)).watch();
-  console.log(`watching out/extension.js and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`watching out/extension.js, ${lazyFeatures.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 } else {
   await Promise.all(builds.map((options) => esbuild.build(options)));
-  console.log(`built out/extension.js and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`built out/extension.js, ${lazyFeatures.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 }

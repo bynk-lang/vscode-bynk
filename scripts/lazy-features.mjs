@@ -1,0 +1,10 @@
+// The features built as their own bundles under `out/features/` and loaded on
+// first use (#326). `src/lazyFeatures.ts` has the stub for each; the entry is
+// the module that holds the feature's `register…` function. A new entry needs
+// a stub there and a budget in `check-bundle.mjs`.
+export const lazyFeatures = [
+  { name: "deploymentDiagram", entry: "src/deploymentDiagram.ts" },
+  { name: "modelDiff", entry: "src/modelDiff.ts" },
+  { name: "notebook", entry: "src/notebook.ts" },
+  { name: "scenario", entry: "src/scenario.ts" },
+];

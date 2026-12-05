@@ -17,6 +17,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 
+import { lazyFeatures } from "./lazy-features.mjs";
+
 const out = (file) => new URL(`../out/${file}`, import.meta.url);
 const requiresOf = (file) => [
   ...new Set(
@@ -26,12 +28,21 @@ const requiresOf = (file) => [
 
 function checkNode() {
   const isBuiltin = (name) => builtinModules.includes(name.replace(/^node:/, ""));
-  const unresolved = requiresOf("extension.js").filter(
-    (name) => !name.startsWith(".") && !isBuiltin(name) && name !== "vscode",
-  );
+  // #326: a lazy feature's bundle also requires `../extension.js`, the core's exports of the
+  // modules it shares with it.
+  const unresolved = ["extension.js", ...lazyFeatures.map((f) => `features/${f.name}.js`)].flatMap((file) => {
+    if (!existsSync(out(file))) {
+      console.error(`out/${file} is missing. Run \`npm run build\`.`);
+      process.exit(1);
+    }
+    return requiresOf(file)
+      .filter((name) => !(file !== "extension.js" && name === "../extension.js"))
+      .filter((name) => !name.startsWith(".") && !isBuiltin(name) && name !== "vscode")
+      .map((name) => `${name} (out/${file})`);
+  });
 
   if (unresolved.length > 0) {
-    console.error("Unbundled external require(s) in out/extension.js:", unresolved);
+    console.error("Unbundled external require(s):", unresolved);
     console.error("The extension must bundle all deps except `vscode`. Check the esbuild build.");
     process.exit(1);
   }
@@ -85,7 +96,17 @@ const DESKTOP_BUDGETS = {
   // (#224, slice 4) add ~9 KiB of host logic (the two trace stores and their keys, the source filter,
   // the sampling reader and its notes, the traces command); main is 1119 KiB and the branch merged
   // with it 1128.2 KiB, just over. The tail code stays in its own modules, easy to move out later.
-  "extension.js": 1136 * 1024,
+  // #326: the large, rarely used features moved out of `extension.js` into `out/features/`, each
+  // loaded with `require` on first use (`src/lazyFeature.ts`), so `extension.js` is the budget of
+  // what every session parses. The feature bundles are budgeted below, each with ~10% to grow
+  // before its next raise; the total stays where it was, so the split cannot hide growth.
+  // Slice 1 moves the model diff, the deployment diagram, the notebook and request scenarios:
+  // `extension.js` 1136 KiB (1043.6 KiB measured) to 1052 KiB.
+  "extension.js": 1052 * 1024,
+  "features/deploymentDiagram.js": 28 * 1024, // 23.6 KiB measured
+  "features/modelDiff.js": 24 * 1024, // 20.0 KiB
+  "features/notebook.js": 52 * 1024, // 47.4 KiB
+  "features/scenario.js": 32 * 1024, // 28.5 KiB
   total: 3584 * 1024,
 };
 
@@ -98,11 +119,19 @@ function checkDesktopBudgets() {
   if (existsSync(out("mermaid.js"))) {
     fail("out/mermaid.js exists: Mermaid is no longer part of the extension (model-diagrams slice 6). Delete it, or find what builds it.");
   }
-  const files = readdirSync(out("")).filter((f) => f.endsWith(".js"));
+  const files = [
+    ...readdirSync(out("")).filter((f) => f.endsWith(".js")),
+    ...(existsSync(out("features")) ? readdirSync(out("features")).filter((f) => f.endsWith(".js")).map((f) => `features/${f}`) : []),
+  ];
+  for (const { name } of lazyFeatures) {
+    if (!files.includes(`features/${name}.js`)) fail(`out/features/${name}.js is missing: it is a lazy feature (scripts/lazy-features.mjs).`);
+  }
   let total = 0;
   for (const file of files.sort()) {
     const size = statSync(out(file)).size;
     total += size;
+    // A feature bundle must name its own budget: the page default is for webview pages.
+    if (file.startsWith("features/") && !(file in DESKTOP_BUDGETS)) fail(`out/${file} has no budget in DESKTOP_BUDGETS.`);
     const budget = DESKTOP_BUDGETS[file] ?? DESKTOP_BUDGETS.page;
     if (size > budget) fail(`over budget — out/${file}: ${(size / 1024).toFixed(0)} KiB (budget ${(budget / 1024).toFixed(0)} KiB)`);
   }
@@ -161,7 +190,7 @@ function checkPackage() {
   })
     .split(/\r?\n/)
     .filter(Boolean);
-  const allowedOut = /^out\/(?:[\w-]+\.js|web\/.+)$/;
+  const allowedOut = /^out\/(?:[\w-]+\.js|features\/[\w-]+\.js|web\/.+)$/;
   const shipped = /^(?:out|assets|snippets|syntaxes|themes|walkthroughs)\/|^(?:package\.json|README\.md|CHANGELOG\.md|LICENSE(?:-\w+)?(?:\.md)?|language-configuration\.json)$/;
   const stray = files.filter((f) => !shipped.test(f) || (f.startsWith("out/") && !allowedOut.test(f)));
   if (stray.length > 0) {
@@ -173,6 +202,13 @@ function checkPackage() {
   }
   if (!files.includes("out/extension.js")) {
     console.error("The VSIX would not ship out/extension.js. Run `npm run build` first.");
+    process.exit(1);
+  }
+  // #326: a lazy feature is `require`d from beside `extension.js` on first use; one missing
+  // from the VSIX would fail then, not at activation.
+  const missing = lazyFeatures.map((f) => `out/features/${f.name}.js`).filter((f) => !files.includes(f));
+  if (missing.length > 0) {
+    console.error(`The VSIX would not ship the lazy feature bundle(s): ${missing.join(", ")}. Check .vscodeignore and \`npm run build\`.`);
     process.exit(1);
   }
   console.log(`Package OK — ${files.length} files, no stray build output.`);

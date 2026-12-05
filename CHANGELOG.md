@@ -27,6 +27,8 @@ version).
 
 ### Changed
 
+- **Four rarely used features load on first use** (#326, slice 1). Compare Model, the deployment diagram, notebooks (the kernel and the cell commands) and request scenarios (`.bynk-http`) now load their code the first time a command, a notebook or a scenario file needs it, so `extension.js` is about 8% smaller and parses less at activation. Nothing changes in use: the commands, menus, settings and views are the same and still declared up front, and a `.bynknb` still opens at once. If a feature's code cannot be loaded, an error says so and offers to show the output or reload the window.
+
 - **Code for servers older than v0.902.18 removed** (#308, part 2). The extension no longer reads `bynk.schema.lock` itself to decide a rename, no longer falls back on the server's version for field `replaces`, and no longer opens a read-only locked-shape document for a server without the migration-step action. Each of these now rests on the server saying so (`bynk/lockedSymbol`, `experimental.fieldReplaces`); a server that does not leaves the rename as its own and says it needs a newer bynk. Nothing changes for a v0.902.18 or later server.
 
 - **Minimum supported `bynk` is now v0.902.18** (#308, part 1). `bynkServerMinVersion` moves from v0.434.0 to the current pin. A language server older than that now gets an error saying that a newer bynk is needed and how to update it (point `bynk.executablePath` at a newer binary, update or remove the one on your `PATH`, or download the matching server). Plain rename, which applied below v0.434.0, now applies below v0.902.18.

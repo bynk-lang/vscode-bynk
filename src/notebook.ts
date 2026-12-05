@@ -50,9 +50,8 @@ import {
 import { NO_VALUE, decodeResponse, handlerSource, noUnitSuite, noWireShape, renderNoValue, renderResponse, responseJson, suiteNote, withCall } from "./notebookHandlerCore";
 import { registerNotebookPromote } from "./notebookPromote";
 import type { CellOutput } from "./notebookPromoteCore";
-import { registerNotebookSerializer } from "./notebookSerializer";
 import { activeProjectRoot, projectRootFor } from "./projectRoots";
-import { projectRoutes } from "./scenario";
+import { projectRoutes } from "./routeProvider";
 import { actorClause, writeCall, writeHandlerCall } from "./scenarioPromoteCore";
 import { actorsFor, callChoices, websocketNote, type CallChoice } from "./notebookCallCore";
 import { unitMatches } from "./scenarioCore";
@@ -79,10 +78,6 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
   // and unit are what ran.
   const lastShown = new Map<string, { source: string; unit: string; output: CellOutput }>();
   context.subscriptions.push(diagnostics, output);
-
-  context.subscriptions.push(
-    registerNotebookSerializer(),
-  );
 
   const controller = vscode.notebooks.createNotebookController(CONTROLLER_ID, NOTEBOOK_TYPE, "Bynk");
   controller.supportedLanguages = ["bynk"];
