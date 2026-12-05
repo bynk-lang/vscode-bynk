@@ -24,6 +24,8 @@ import {
   isProductionEnvironment,
   renderSweepPlanHtml,
   statusOutcome,
+  sweepBlocker,
+  type MigrateError,
   sweepArgs,
   sweptEnvironments,
   type SweepTarget,
@@ -37,7 +39,7 @@ import { groupHolding, type WorkerGroup } from "./contextNames";
 
 /** A project's status: the classes, or why the driver could not report them. */
 export type MigrationsState =
-  | { kind: "status"; classes: ClassStatus[] }
+  | { kind: "status"; classes: ClassStatus[]; errors?: MigrateError[] }
   | { kind: "failed"; detail: string }
   | { kind: "missing" };
 
@@ -234,6 +236,11 @@ class SweepView implements vscode.Disposable {
       );
       return;
     }
+    const sweepBlock = sweepBlocker(state);
+    if (sweepBlock) {
+      void vscode.window.showErrorMessage(`Bynk: cannot sweep: ${sweepBlock}.`);
+      return;
+    }
     const classes = state.classes;
     if (classes.length === 0) {
       void vscode.window.showInformationMessage("Bynk: no agent classes are recorded in bynk.schema.lock; nothing to sweep.");
@@ -303,8 +310,11 @@ class SweepView implements vscode.Disposable {
   private async onAction(action: string, current: PlanState): Promise<void> {
     if (action === "refresh") {
       const state = await this.store.refresh(current.root);
-      if (state.kind === "status") {
+      const blocked = state.kind === "status" ? sweepBlocker(state) : undefined;
+      if (state.kind === "status" && !blocked) {
         await this.showPlan(current, state.classes);
+      } else if (blocked) {
+        void vscode.window.showErrorMessage(`Bynk: the sweep plan could not be refreshed: ${blocked}.`);
       } else {
         // Keep the plan the user was looking at, but say why it is not refreshed.
         void vscode.window.showErrorMessage(

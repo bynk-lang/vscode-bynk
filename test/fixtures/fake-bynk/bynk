@@ -478,8 +478,11 @@ if (args[0] === "--version") {
       process.stderr.write("bynk migrate status: the project has errors; fix them first (`bynk check`)\n");
       process.exit(1);
     }
-    process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", "migrate-status.json"), "utf8"));
-    process.exit(0);
+    // `BYNK_FAKE_MIGRATE=pending`: the report of a driver since bynk-lang/bynk#5010 (`pending`,
+    // `errors`), which exits 1 beside a full report when the source has an error.
+    const pending = process.env.BYNK_FAKE_MIGRATE === "pending";
+    process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", pending ? "migrate-status.pending.json" : "migrate-status.json"), "utf8"));
+    process.exit(pending ? 1 : 0);
   }
   process.stderr.write("fake bynk: refusing a real sweep in tests\n");
   process.exit(3);
