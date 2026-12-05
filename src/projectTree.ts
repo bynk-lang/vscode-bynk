@@ -33,6 +33,8 @@ import {
 } from "./projectModel";
 import {
   classSummary,
+  errorText,
+  pendingText,
   agentName,
   contextOf,
   liveSteps,
@@ -558,8 +560,10 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
     const classes: Node[] = state.classes
       .filter((status) => !waiting.has(status.class))
       .map((status): Node => ({ type: "migrationClass", root, status }));
-    if (pending.length === 0 && classes.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
-    return [...pending, ...classes];
+    // The project's other errors, which a driver since bynk-lang/bynk#5010 lists with the classes.
+    const errors: Node[] = (state.errors ?? []).map((e): Node => ({ type: "message", label: errorText(e) }));
+    if (pending.length === 0 && classes.length === 0 && errors.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
+    return [...pending, ...classes, ...errors];
   }
 
   /** Where the agent `cls` (`<context>.<Agent>`) is declared, for the agent
@@ -659,6 +663,7 @@ function depsNode(p: Project): Node[] {
  *  retirable, the versions with no path, and where it is deployed. */
 function migrationNotes(c: ClassStatus): Node[] {
   const notes: string[] = [];
+  if (c.pending) notes.push(pendingText(c.pending));
   const retirable = new Set(retirableSteps(c).map((s) => s.from));
   for (const s of [...retirableSteps(c), ...liveSteps(c)]) {
     const range = s.coversFrom === s.from ? `${s.from}` : `${s.coversFrom}..=${s.from}`;

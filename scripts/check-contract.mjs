@@ -4,7 +4,8 @@
 //   - the custom semantic-token types/modifiers match package.json;
 //   - every snippet still parses (`bynk fmt -` as the parse oracle);
 //   - the fixture copies of `bynk doctor --json` and `bynk status --json` equal
-//     the compiler's goldens (a contract from before they were shipped skips this).
+//     the compiler's goldens (a contract from before they were shipped skips this);
+//     a golden that changed shape has one fixture per shape (GOLDEN_SHAPES).
 // The checks live in contract-lib.mjs. This script fetches the inputs.
 //
 //   node scripts/check-contract.mjs [--contract FILE] [--bynk FILE]
@@ -16,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  GOLDEN_FIXTURES,
+  goldenFixtureFiles,
   goldenMismatches,
   legendMismatches,
   missingKeywords,
@@ -58,7 +59,7 @@ if (missing.length)
 failures.push(...legendMismatches(contract, pkg).map((m) => `package.json ${m}`));
 
 const fixtures = Object.fromEntries(
-  Object.entries(GOLDEN_FIXTURES).map(([key, file]) => [key, JSON.parse(read(file))]),
+  Object.entries(goldenFixtureFiles(contract)).map(([key, file]) => [key, JSON.parse(read(file))]),
 );
 const golden = goldenMismatches(contract, fixtures);
 if (golden === null)

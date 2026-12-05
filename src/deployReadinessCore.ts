@@ -35,7 +35,7 @@ import { migrationWarnings, migrationWarningText, parseDeployLock } from "./envi
 import { type DeployPlan, type DeployTarget, entryLine, type PlanOutcome, planSizes } from "./deployPlan";
 import { sizeVerdict } from "./workerSizeCore";
 import { escapeHtml } from "./cliCore";
-import { type ClassStatus, contextOf } from "./migrationsCore";
+import { type ClassStatus, contextOf, errorText, type MigrateError, pendingClassesOf, pendingText } from "./migrationsCore";
 import type { CdModel } from "./webview/contractDiffTypes";
 
 export type CheckStatus = "pass" | "warn" | "fail" | "unavailable";
@@ -94,7 +94,7 @@ export interface ReadinessInput {
   /** The dry-run plan, its refusal, or why it was not run. */
   plan: PlanOutcome | { kind: "unavailable"; reason: string };
   /** `bynk migrate status`. */
-  migrations: { kind: "status"; classes: ClassStatus[] } | { kind: "unavailable"; detail: string };
+  migrations: { kind: "status"; classes: ClassStatus[]; errors?: MigrateError[] } | { kind: "unavailable"; detail: string };
   /** `bynk.deploy.lock`'s text, to tell which classes are deployed to the environment. */
   lock: string | undefined;
   groups: readonly WorkerGroup[];
@@ -276,18 +276,36 @@ function migrationsCheck(input: ReadinessInput): ReadinessCheck {
   }
   const scoped = classes.filter((c) => inScope(contextOf(c.class), input.target, input.groups));
   const warned = migrationWarnings(scoped, input.environment);
-  if (warned.length === 0) {
+  // A pending state change blocks the build whichever environment is targeted, so it
+  // is not filtered by where the class is deployed; the project's other errors come
+  // with the report and are shown as they are, not scoped (they are not per class).
+  // Both are absent from a driver that predates them (bynk-lang/bynk#5010).
+  const pending = pendingClassesOf(scoped);
+  const errors = input.migrations.errors ?? [];
+  if (warned.length === 0 && pending.length === 0 && errors.length === 0) {
     return { id: "migrations", title, status: "pass", summary: "no deployed agent class has records to migrate", details: [] };
   }
   const noPath = warned.filter((c) => c.withoutPath.length > 0).length;
+  const summary = [
+    ...(warned.length > 0
+      ? [
+          `${plural(warned.length, "agent class", "agent classes")} deployed here may hold older records` +
+            (noPath > 0 ? `, ${noPath} with a stored version that has no migrate path` : ""),
+        ]
+      : []),
+    ...(pending.length > 0 ? [`${plural(pending.length, "agent class", "agent classes")} with a pending state change`] : []),
+    ...(errors.length > 0 ? [`the project has ${plural(errors.length, "error", "errors")}`] : []),
+  ].join("; ");
   return {
     id: "migrations",
     title,
     status: "warn",
-    summary:
-      `${plural(warned.length, "agent class", "agent classes")} deployed here may hold older records` +
-      (noPath > 0 ? `, ${noPath} with a stored version that has no migrate path` : ""),
-    details: warned.map((c) => `${c.class}: ${migrationWarningText(c)}`),
+    summary,
+    details: [
+      ...warned.map((c) => `${c.class}: ${migrationWarningText(c)}`),
+      ...pending.map((c) => `${c.class}: ${pendingText(c.pending!)}`),
+      ...errors.map(errorText),
+    ],
     fix: { target: "migrations", label: "Open State Migrations" },
   };
 }

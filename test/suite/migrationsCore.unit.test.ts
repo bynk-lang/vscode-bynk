@@ -12,7 +12,11 @@ import {
   floorOutlook,
   isProductionEnvironment,
   liveSteps,
+  errorText,
+  parseMigrateReport,
   parseMigrateStatus,
+  pendingClassesOf,
+  pendingText,
   renderSweepPlanHtml,
   retirableSteps,
   statusOutcome,
@@ -52,6 +56,71 @@ describe("parseMigrateStatus", () => {
   it("refuses text that is not a status report", () => {
     assert.throws(() => parseMigrateStatus("{}"));
     assert.throws(() => parseMigrateStatus("not json"));
+  });
+});
+
+const PENDING_FIXTURE = fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures/migrate-status.pending.json"), "utf8");
+
+describe("parseMigrateReport: the pinned (older) shape", () => {
+  it("has no pending change and no errors", () => {
+    const report = parseMigrateReport(FIXTURE);
+    assert.deepStrictEqual(report.errors, []);
+    assert.ok(report.classes.every((c) => !("pending" in c)));
+    assert.deepStrictEqual(pendingClassesOf(report.classes), []);
+  });
+});
+
+describe("parseMigrateReport: pending and errors (bynk-lang/bynk#5010)", () => {
+  it("reads pending as null or a change, and the report's errors", () => {
+    const { classes, errors } = parseMigrateReport(PENDING_FIXTURE);
+    assert.strictEqual(classes[0].pending, undefined, "`pending: null` reads as nothing pending");
+    assert.deepStrictEqual(classes[1].pending, {
+      lockedVersion: 3,
+      removed: [{ name: "owner", kind: "Cell", type: "String" }],
+      retyped: [{ name: "total", oldType: "Int", newType: "String", detail: "" }],
+      rekinded: [],
+      renameHints: [{ from: "owner", to: "ownerName" }],
+      renameAmbiguous: false,
+      stepExists: false,
+    });
+    assert.deepStrictEqual(errors, [{ code: "bynk.agent.migrate_incomplete", message: "expected Int, found String", location: "src/shop/cart.bynk:4:3" }]);
+    assert.deepStrictEqual(pendingClassesOf(classes).map((c) => c.class), ["shop.Order"]);
+  });
+  it("tolerates a malformed pending or errors entry", () => {
+    const text = JSON.stringify({ classes: [{ class: "a.B", version: 1, pending: "no" }, { class: "a.C", version: 1, pending: {} }], errors: [{}, 3] });
+    const { classes, errors } = parseMigrateReport(text);
+    assert.strictEqual(classes[0].pending, undefined);
+    assert.strictEqual(classes[1].pending?.stepExists, false);
+    assert.strictEqual(errors.length, 2);
+    assert.ok(!("location" in errors[0]));
+  });
+  it("words a pending change and an error", () => {
+    const { classes, errors } = parseMigrateReport(PENDING_FIXTURE);
+    assert.strictEqual(
+      pendingText(classes[1].pending!),
+      "pending state change from v3: removed owner; retyped total; rename owner → ownerName; needs a `migrate from 3` step",
+    );
+    assert.match(pendingText({ ...classes[1].pending!, renameAmbiguous: true, stepExists: true }), /rename possibly owner → ownerName; a migrate step exists$/);
+    assert.strictEqual(errorText(errors[0]), "bynk.agent.migrate_incomplete: expected Int, found String (src/shop/cart.bynk:4:3)");
+    assert.match(classSummary(classes[1]), /pending state change/);
+    assert.doesNotMatch(classSummary(classes[0]), /pending/);
+  });
+});
+
+describe("statusOutcome: exit codes", () => {
+  it("takes a full report on exit 1 (the driver reports errors instead of refusing)", () => {
+    const o = statusOutcome({ code: 1, stdout: PENDING_FIXTURE, stderr: "" });
+    assert.strictEqual(o.kind, "status");
+    if (o.kind === "status") {
+      assert.strictEqual(o.classes.length, 2);
+      assert.strictEqual(o.errors?.length, 1);
+    }
+  });
+  it("still fails on exit 1 with no report, and on any other exit code", () => {
+    assert.strictEqual(statusOutcome({ code: 1, stdout: "", stderr: "refused" }).kind, "failed");
+    assert.strictEqual(statusOutcome({ code: 1, stdout: "not json", stderr: "" }).kind, "failed");
+    assert.strictEqual(statusOutcome({ code: 2, stdout: PENDING_FIXTURE, stderr: "bad lock" }).kind, "failed");
+    assert.strictEqual(statusOutcome({ code: null, stdout: PENDING_FIXTURE, stderr: "" }).kind, "failed");
   });
 });
 

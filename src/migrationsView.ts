@@ -24,6 +24,7 @@ import {
   isProductionEnvironment,
   renderSweepPlanHtml,
   statusOutcome,
+  type MigrateError,
   sweepArgs,
   sweptEnvironments,
   type SweepTarget,
@@ -37,7 +38,7 @@ import { groupHolding, type WorkerGroup } from "./contextNames";
 
 /** A project's status: the classes, or why the driver could not report them. */
 export type MigrationsState =
-  | { kind: "status"; classes: ClassStatus[] }
+  | { kind: "status"; classes: ClassStatus[]; errors?: MigrateError[] }
   | { kind: "failed"; detail: string }
   | { kind: "missing" };
 
