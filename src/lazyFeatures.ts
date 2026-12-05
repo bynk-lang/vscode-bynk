@@ -15,11 +15,11 @@
 //                      activation too). Anything that needs the routes of a project
 //                      (`routeProvider.ts`) loads it too.
 
-import type * as vscode from "vscode";
+import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import type * as DeploymentDiagram from "./deploymentDiagram";
-import { lazyFeature } from "./lazyFeature";
+import { lazyFeature, loadedLazyFeatures } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
 import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
@@ -68,4 +68,9 @@ export function lazyScenario(context: vscode.ExtensionContext, hub: ViewRefresh)
   });
   setScenarioLoader(() => feature.ensureLoaded());
   context.subscriptions.push({ dispose: () => setScenarioLoader(undefined) });
+}
+
+/** Not in package.json: which lazy features have loaded, for the integration tests. */
+export function registerLazySeam(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(vscode.commands.registerCommand("bynk._lazyFeatures", () => loadedLazyFeatures()));
 }

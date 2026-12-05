@@ -28,6 +28,13 @@ export interface LazyOptions<M> {
   register(module: M): void;
 }
 
+const features = new Map<string, LazyFeature>();
+
+/** The lazy features whose code has loaded, for the tests' seam (`bynk._lazyFeatures`). */
+export function loadedLazyFeatures(): string[] {
+  return [...features].filter(([, f]) => f.isLoaded).map(([name]) => name).sort();
+}
+
 let failureChannel: vscode.OutputChannel | undefined;
 
 /** A failed load is an error the user sees, and the stack goes to the output channel. */
@@ -56,7 +63,8 @@ export function lazyFeature<M>(context: vscode.ExtensionContext, options: LazyOp
     execute: (id, args) => vscode.commands.executeCommand(id, ...args),
     fail: (stage, error) => reportFailure(options.label, stage, error),
   });
-  context.subscriptions.push(feature.start());
+  features.set(options.name, feature);
+  context.subscriptions.push(feature.start(), { dispose: () => features.delete(options.name) });
   const trigger = (): void => void feature.ensureLoaded();
   const languages = new Set(options.documentLanguages ?? []);
   const types = new Set(options.notebookTypes ?? []);

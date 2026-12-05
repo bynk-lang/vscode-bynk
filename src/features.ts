@@ -46,7 +46,7 @@ import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
 import { registerRevert } from "./revert";
-import { lazyModelDiff, lazyNotebook, lazyScenario } from "./lazyFeatures";
+import { lazyModelDiff, lazyNotebook, lazyScenario, registerLazySeam } from "./lazyFeatures";
 import { registerTasks } from "./tasks";
 import { registerTomlRecommendation } from "./tomlRecommendation";
 import { registerToolchain } from "./toolchain";
@@ -104,6 +104,8 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => registerInlineDocRendering(context),
   // #2463: the toolchain's answers as language-model tools.
   ({ context, client, viewRefresh }) => registerLmTools(context, client, viewRefresh),
+  // #326: which lazily loaded features have loaded (a test seam).
+  ({ context }) => registerLazySeam(context),
   // #147: "Bynk: Compare Model with…", the model against a git revision.
   ({ context, client, viewRefresh }) => lazyModelDiff(context, viewRefresh, client),
   // #151: Bynk notebooks (`.bynknb`), cells run with `bynk eval`.
