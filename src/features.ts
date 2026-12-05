@@ -102,10 +102,10 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => registerFileDecorations(context),
   // #849: in-editor doc-comment rendering; client-side, works before the server is up.
   ({ context }) => registerInlineDocRendering(context),
-  // #2463: the toolchain's answers as language-model tools.
-  ({ context, client, viewRefresh }) => registerLmTools(context, client, viewRefresh),
   // #326: which lazily loaded features have loaded (a test seam).
   ({ context }) => registerLazySeam(context),
+  // #2463: the toolchain's answers as language-model tools.
+  ({ context, client, viewRefresh }) => registerLmTools(context, client, viewRefresh),
   // #147: "Bynk: Compare Model with…", the model against a git revision.
   ({ context, client, viewRefresh }) => lazyModelDiff(context, viewRefresh, client),
   // #151: Bynk notebooks (`.bynknb`), cells run with `bynk eval`.
