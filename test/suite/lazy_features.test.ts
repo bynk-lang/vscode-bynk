@@ -26,7 +26,7 @@ describe("lazily loaded features (#326)", () => {
     // `showOutput` is the scenario feature's; it returns nothing, and must not throw or register twice.
     await vscode.commands.executeCommand("bynk.scenario.showOutput");
     await vscode.commands.executeCommand("bynk.scenario.showOutput");
-    // The test seam returns what the loaded deployment diagram holds: nothing shown yet is `undefined`.
+    // The test seam answers from the loaded deployment diagram: no posts yet is an empty array.
     const first = await vscode.commands.executeCommand("bynk._deploymentPosts");
     assert.ok(Array.isArray(first), "the deployment diagram's test seam answers after loading it");
   });

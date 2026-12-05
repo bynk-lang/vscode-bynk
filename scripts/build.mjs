@@ -54,16 +54,20 @@ const nodeOptions = {
 // once to see which modules both hold, build the core again exporting those, and build
 // the features with those imports pointing at the core's exports.
 const rel = (file) => path.relative(root, path.resolve(root, file)).split(path.sep).join("/");
-const inputsOf = (result) => new Set(Object.keys(Object.values(result.metafile.outputs)[0].inputs));
+// The bundle's output, not a source map's (which lists no inputs): watch builds map their sources.
+const inputsOf = (result) =>
+  new Set(Object.keys(Object.values(result.metafile.outputs).find((o) => Object.keys(o.inputs).length > 0)?.inputs ?? {}));
 
 async function sharedWithCore() {
-  const probe = (options) => esbuild.build({ ...options, write: false, metafile: true, logLevel: "silent" });
+  const probe = (options) => esbuild.build({ ...options, sourcemap: false, write: false, metafile: true, logLevel: "silent" });
   const core = inputsOf(await probe({ ...nodeOptions, entryPoints: ["src/extension.ts"], outfile: "out/extension.js" }));
   const shared = new Set();
   for (const { name, entry } of lazyFeatures) {
     if (core.has(entry)) throw new Error(`${entry} is in the core bundle: src/extension.ts reaches it other than as a type, so \`out/features/${name}.js\` would not be lazy`);
     const feature = inputsOf(await probe({ ...nodeOptions, entryPoints: [entry], outfile: `out/features/${name}.js` }));
-    for (const file of feature) if (core.has(file)) shared.add(file);
+    // Only our own modules are shared: a package is duplicated, since the core would export it
+    // wrapped for ESM (`__toESM`), which breaks a package whose `module.exports` is a function.
+    for (const file of feature) if (core.has(file) && file.startsWith("src/")) shared.add(file);
   }
   return [...shared].sort();
 }
@@ -108,6 +112,8 @@ function fromCore(shared) {
   };
 }
 
+// In `--watch` this is worked out once, at startup: a module that becomes shared later is copied into
+// the feature bundle (and the check above does not run again) until watch is restarted.
 const shared = await sharedWithCore();
 const builds = [
   {

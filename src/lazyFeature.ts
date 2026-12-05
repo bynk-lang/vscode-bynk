@@ -38,8 +38,11 @@ export function loadedLazyFeatures(): string[] {
 let failureChannel: vscode.OutputChannel | undefined;
 
 /** A failed load is an error the user sees, and the stack goes to the output channel. */
-function reportFailure(label: string, stage: "load" | "register", error: unknown): void {
-  failureChannel ??= vscode.window.createOutputChannel("Bynk Features");
+function reportFailure(context: vscode.ExtensionContext, label: string, stage: "load" | "register", error: unknown): void {
+  if (!failureChannel) {
+    failureChannel = vscode.window.createOutputChannel("Bynk Features");
+    context.subscriptions.push(failureChannel, { dispose: () => (failureChannel = undefined) });
+  }
   failureChannel.appendLine(`${label} (${stage}): ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   void vscode.window
     .showErrorMessage(lazyFailureMessage(label, stage, error), "Show Output", "Reload Window")
@@ -61,7 +64,7 @@ export function lazyFeature<M>(context: vscode.ExtensionContext, options: LazyOp
     load: () => requireFeature<M>(options.name),
     register: (module) => options.register(module as M),
     execute: (id, args) => vscode.commands.executeCommand(id, ...args),
-    fail: (stage, error) => reportFailure(options.label, stage, error),
+    fail: (stage, error) => reportFailure(context, options.label, stage, error),
   });
   features.set(options.name, feature);
   context.subscriptions.push(feature.start(), { dispose: () => features.delete(options.name) });
