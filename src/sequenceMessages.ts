@@ -44,6 +44,12 @@ export interface OpenComponentMessage {
   range?: RevealRange;
 }
 
+/** Open the project's domain model from the architecture map toolbar. */
+export interface ShowDomainModelMessage {
+  type: "showDomainModel";
+  uri: string;
+}
+
 /** #218: open the request timing diagram of a trace, from the sequence page's
  *  trace picker. `compareId`, when given, is stacked under it. */
 export interface ShowTimingMessage {
@@ -129,6 +135,11 @@ export function isOpenSequence(message: unknown): message is OpenSequenceMessage
 export function isOpenComponent(message: unknown): message is OpenComponentMessage {
   const m = message as { type?: unknown; uri?: unknown; range?: unknown } | null | undefined;
   return m?.type === "openComponent" && typeof m.uri === "string" && m.uri !== "" && (m.range === undefined || isRange(m.range));
+}
+
+export function isShowDomainModel(message: unknown): message is ShowDomainModelMessage {
+  const m = message as { type?: unknown; uri?: unknown } | null | undefined;
+  return m?.type === "showDomainModel" && typeof m.uri === "string" && m.uri !== "";
 }
 
 export function isPageError(message: unknown): message is PageErrorMessage {

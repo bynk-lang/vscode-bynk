@@ -468,6 +468,7 @@ describe("state view (jsdom, model-diagrams slice 6)", function () {
 function archPayload(): ArchPayload {
   const loc = { uri: "file:///a.bynk", range };
   return {
+    uri: "file:///a.bynk",
     model: {
       nodes: [
         {
@@ -544,13 +545,19 @@ describe("architecture view (jsdom, model-diagrams slice 4)", () => {
     assert.deepStrictEqual(dom.posted.slice(-1), [{ type: "openComponent", uri: "file:///a.bynk", range }]);
   });
 
+  it("opens the domain model for this project from the toolbar", async () => {
+    await open();
+    (dom.document.getElementById("bynk-show-domain-model") as HTMLButtonElement).click();
+    assert.deepStrictEqual(dom.posted.slice(-1), [{ type: "showDomainModel", uri: "file:///a.bynk" }]);
+  });
+
   it("hides the events toggle when the model has no events", async () => {
     await open();
     assert.strictEqual((dom.document.getElementById("bynk-toggle-events") as HTMLElement).hidden, true);
   });
 
   it("says so when the project has no contexts", async () => {
-    await open({ model: { nodes: [], edges: [] } });
+    await open({ uri: "file:///a.bynk", model: { nodes: [], edges: [] } });
     assert.strictEqual(dom.root.textContent, "No contexts found in this project.");
   });
 });
@@ -590,7 +597,7 @@ describe("architecture coverage (jsdom, #217)", function () {
   const q = (sel: string): Element | null => dom.root.querySelector(sel);
 
   it("summarises a collapsed unit with a mark and a word, not colour alone", async () => {
-    await open({ model: model(true), coverage: cov });
+    await open({ uri: "file:///shop.bynk", model: model(true), coverage: cov });
     const unit = q('[data-bynk-ref="u:shop"]') as Element;
     assert.ok(unit.classList.contains("bynk-cov-partial"));
     assert.ok(/1 of 2 handlers tested/.test(unit.getAttribute("aria-label") ?? ""), unit.getAttribute("aria-label") ?? "");
@@ -601,7 +608,7 @@ describe("architecture coverage (jsdom, #217)", function () {
   });
 
   it("marks an open unit's members, and the toggle hides the marks", async () => {
-    await open({ model: model(true), coverage: cov });
+    await open({ uri: "file:///shop.bynk", model: model(true), coverage: cov });
     (q('[data-bynk-fold-toggle="u:shop"]') as Element).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     await settle();
     for (let i = 0; i < 100 && !q('[data-bynk-ref="svc:shop/web"]'); i++) await new Promise((r) => setTimeout(r, 10));
@@ -619,25 +626,25 @@ describe("architecture coverage (jsdom, #217)", function () {
   });
 
   it("warns when the source has changed since the run", async () => {
-    await open({ model: model(true), coverage: { ...cov, stale: true } });
+    await open({ uri: "file:///shop.bynk", model: model(true), coverage: { ...cov, stale: true } });
     assert.ok(/changed since that run/.test(q(".bynk-cov-stale")?.textContent ?? ""));
   });
 
   it("leaves the map unchanged on an older server and says coverage needs a newer bynk", async () => {
-    await open({ model: model(false), coverage: cov });
+    await open({ uri: "file:///shop.bynk", model: model(false), coverage: cov });
     assert.ok(!q(".bynk-cov-partial, .bynk-cov-covered, .bynk-cov-uncovered"));
     assert.ok(!q("#bynk-coverage-toggle"));
     assert.ok(/needs a newer bynk/.test(q(".bynk-cov-bar")?.textContent ?? ""));
   });
 
   it("shows no toggle or legend when the run lists none of the model's files", async () => {
-    await open({ model: model(true), coverage: { ...cov, files: {} } });
+    await open({ uri: "file:///shop.bynk", model: model(true), coverage: { ...cov, files: {} } });
     assert.ok(!q(".bynk-cov-bar") && !q("#bynk-coverage-toggle"));
     assert.ok(!q(".bynk-cov-partial, .bynk-cov-covered, .bynk-cov-uncovered"));
   });
 
   it("shows nothing without a run", async () => {
-    await open({ model: model(true) });
+    await open({ uri: "file:///shop.bynk", model: model(true) });
     assert.ok(!q(".bynk-cov-bar") && !q("#bynk-coverage-toggle"));
   });
 });

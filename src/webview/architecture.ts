@@ -36,7 +36,7 @@ import { countLines, NEEDS_NEWER_SERVER, noteCoverage, projectArchitectureCovera
 import { coverageTooltip } from "../projectCoverageCore";
 import { coverageBar } from "./coverageMarks";
 import { toMermaidArch } from "./architecture-gen";
-import type { ArchLoc, ArchPayload, ArchRevealMessage } from "./architectureTypes";
+import type { ArchLoc, ArchPayload, ArchRevealMessage, ArchShowDomainModelMessage } from "./architectureTypes";
 import { type LiveView, startLiveView, type VsCodeApi } from "./live";
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -78,6 +78,11 @@ const eventsToggle = toolbarButton("Events", "Show or hide events and who emits 
   showEvents = !showEvents;
   live?.rerender();
 });
+const domainModelButton = toolbarButton("Domain model", "Show the domain model for this project", "bynk-show-domain-model", () => {
+  if (!payload) return;
+  const message: ArchShowDomainModelMessage = { type: "showDomainModel", uri: payload.uri };
+  post(message);
+});
 const actionsBar = buildToolbar({
   viewport,
   post,
@@ -85,7 +90,7 @@ const actionsBar = buildToolbar({
   drawing: () => (drawing ? { drawing, name: "architecture" } : null),
   fontFamily,
   exportKind: ARCHITECTURE_EXPORT,
-  extra: [eventsToggle],
+  extra: [domainModelButton, eventsToggle],
 });
 let wired = false;
 

@@ -74,6 +74,24 @@ describe("Copy as Mermaid for the domain model (#220)", () => {
   it("an unknown kind is written with the server's word", () => {
     assert.ok(domainMermaid(modelOf({ types: [entry("a.N", { kind: "newkind" })], units: ["a"] }), all).includes("<<newkind>>"));
   });
+
+  it("writes event stereotypes and field multiplicities when the server supplies them", () => {
+    const model = modelOf({
+      units: ["a"],
+      types: [
+        entry("a.Order", {
+          event: true,
+          fields: [{ name: "lines", type: "List[Line]", default: false, targets: [{ id: "a.Line", multiplicity: "many" }] }],
+          references: ["a.Line"],
+        }),
+        entry("a.Line"),
+      ],
+    });
+    const text = domainMermaid(model, all);
+    assert.ok(text.includes("<<event>>"));
+    assert.ok(text.includes("  c0 --> c1 : lines∶ 0..∗"));
+    assert.ok(!text.includes("lines: 0.."));
+  });
 });
 
 describe("classText (#220)", () => {

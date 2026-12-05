@@ -75,6 +75,7 @@ describe("parseTypeModel against the real answer (#220)", () => {
   it("an event is a record, and nothing says it is an event (finding F2)", () => {
     const e = REAL_MODEL.types.get("shop.orders.CartChanged");
     assert.strictEqual(e?.kind, "record");
+    assert.strictEqual(e?.event, false);
     assert.deepStrictEqual(e?.references, ["shop.orders.Order"]);
   });
 
@@ -157,6 +158,60 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
     assert.deepStrictEqual(b.references, ["a.B", "a.C"]);
     assert.deepStrictEqual(b.external, ["Money", "pkg.core.Money"]);
     assert.strictEqual(m.edges.length, 2);
+  });
+
+  it("reads optional event, unit-kind and resolved field-target metadata", () => {
+    const m = modelOf({
+      units: ["shop.catalog", "shop.orders"],
+      unitKinds: { "shop.catalog": "commons", "shop.orders": "context" },
+      types: [
+        entry("shop.orders.CartChanged", {
+          event: true,
+          fields: [
+            { name: "lines", type: "List[Line]", default: false, targets: [{ id: "shop.catalog.Line", multiplicity: "many" }] },
+            { name: "next", type: "Option[CartChanged]", default: false, targets: [{ id: "shop.orders.CartChanged", multiplicity: "option" }] },
+            { name: "byId", type: "Map[Key, Line]", default: false, targets: [
+              { id: "shop.orders.Key", multiplicity: "mapKey" },
+              { id: "shop.catalog.Line", multiplicity: "mapValue" },
+            ] },
+            { name: "box", type: "Box[Line]", default: false, targets: [
+              { id: "shop.orders.Box", multiplicity: "one" },
+              { id: "shop.catalog.Line", multiplicity: "one", argOf: "shop.orders.Box" },
+            ] },
+          ],
+          references: ["shop.catalog.Line", "shop.orders.Box", "shop.orders.CartChanged", "shop.orders.Key"],
+        }),
+        entry("shop.orders.EventKind", {
+          kind: "sum",
+          variants: [{
+            name: "Placed",
+            fields: [{ name: "line", type: "Line", default: false, targets: [{ id: "shop.catalog.Line", multiplicity: "one" }] }],
+          }],
+          references: ["shop.catalog.Line"],
+        }),
+        entry("shop.catalog.Line"),
+        entry("shop.orders.Key"),
+        entry("shop.orders.Box"),
+      ],
+    });
+    assert.strictEqual(m.types.get("shop.orders.CartChanged")?.event, true);
+    assert.deepStrictEqual([...m.unitKinds], [["shop.catalog", "commons"], ["shop.orders", "context"]]);
+    assert.deepStrictEqual([...filterModel(m, { units: ["shop.catalog"] }).unitKinds], [["shop.catalog", "commons"]]);
+    assert.deepStrictEqual(
+      m.edges.filter((edge) => edge.from === "shop.orders.CartChanged").map(({ to, label }) => [to, label]),
+      [
+        ["shop.catalog.Line", "lines: 0..*"],
+        ["shop.orders.CartChanged", "next: 0..1"],
+        ["shop.orders.Key", "byId: key 0..*"],
+        ["shop.catalog.Line", "byId: value 0..*"],
+        ["shop.orders.Box", "box: 1"],
+        ["shop.catalog.Line", "box: 1 of Box"],
+      ],
+    );
+    assert.deepStrictEqual(
+      m.edges.filter((edge) => edge.from === "shop.orders.EventKind").map(({ to, label }) => [to, label]),
+      [["shop.catalog.Line", "line: 1"]],
+    );
   });
 
   it("a type the server left out leaves a reference to it in `external`", () => {

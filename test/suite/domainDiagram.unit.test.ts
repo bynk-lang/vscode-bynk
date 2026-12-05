@@ -112,11 +112,13 @@ describe("the domain model as a structure diagram (#220)", () => {
     const order = node(d, "t:shop.orders.Order")!;
     assert.strictEqual(order.detail, "wire · locked: event · stored");
     assert.strictEqual(order.marked, true);
+    assert.deepStrictEqual(order.boundaryMarks, ["wire", "locked", "stored"]);
     assert.match(order.note!, /Stored in Cart\.order\./);
     assert.match(order.note!, /Reached from a locked event/);
     const unused = node(d, "t:shop.orders.Unused")!;
     assert.strictEqual(unused.detail, null);
     assert.strictEqual(unused.marked, undefined);
+    assert.strictEqual(unused.boundaryMarks, undefined);
     assert.strictEqual(node(d, "t:shop.orders.OrderId")!.note!.split("\n")[0], "An order's identifier.");
   });
 
@@ -141,6 +143,27 @@ describe("the domain model as a structure diagram (#220)", () => {
     const t = node(toDomainDiagram(modelOf(answer(entry("a.N", { kind: "newkind" }))), open("a")), "t:a.N")!;
     assert.strictEqual(t.kind, "type");
     assert.strictEqual(t.stereotype, "newkind");
+  });
+
+  it("uses optional unit kinds, event stereotypes and resolved field multiplicities", () => {
+    const m = modelOf({
+      units: ["shop.catalog", "shop.orders"],
+      unitKinds: { "shop.catalog": "commons", "shop.orders": "context" },
+      types: [
+        entry("shop.orders.Order", {
+          fields: [{ name: "lines", type: "List[Line]", default: false, targets: [{ id: "shop.catalog.Line", multiplicity: "many" }] }],
+          references: ["shop.catalog.Line"],
+        }),
+        entry("shop.orders.CartChanged", { event: true }),
+        entry("shop.catalog.Line"),
+      ],
+    });
+    const d = toDomainDiagram(m, open("shop.catalog", "shop.orders"));
+    assert.strictEqual(node(d, "u:shop.catalog")?.stereotype, "commons");
+    assert.strictEqual(node(d, "u:shop.orders")?.stereotype, "context");
+    assert.strictEqual(node(d, "t:shop.orders.CartChanged")?.stereotype, "event");
+    assert.match(node(d, "t:shop.orders.CartChanged")?.ariaLabel ?? "", /CartChanged, event in shop\.orders/);
+    assert.deepStrictEqual(d.edges.map((edge) => edge.label), ["lines: 0..*"]);
   });
 
   it("a unit with no type is a group that cannot be opened", () => {
@@ -285,6 +308,9 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.match(order!.getAttribute("aria-label") ?? "", /^Order, record in shop\.orders, 4 fields, wire, locked by event, stored in Cart\.order$/);
     assert.ok(q('[data-bynk-ref="t:shop.orders.Order"].bynk-marked') ?? order!.classList.contains("bynk-marked"));
     assert.ok(dom.root.textContent?.includes("lines: Lines"));
+    for (const mark of ["wire", "locked", "stored"]) {
+      assert.ok(q(`[data-bynk-ref="t:shop.orders.Order"] .bynk-boundary-glyph--${mark}`), `${mark} glyph`);
+    }
     assert.strictEqual(q('[data-bynk-foldable="u:shop.orders"]')?.getAttribute("aria-expanded"), "true");
   });
 

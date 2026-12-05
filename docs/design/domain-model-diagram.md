@@ -61,7 +61,7 @@ Properties that shape the design:
 - **Closure, not direct.** Each boundary flag is a closure over `references`, so a type nested in a wire type is itself `wire` (`Line` inside a wire `Order`). The diagram can say "reaches the boundary" but not *why* (which handler or event) from this answer (finding F5).
 - **Dangling and unresolved names.** `references` names a type the project does not declare "as written" (`types.rs:118-122`, `139`): a package type or an unresolved name appears as a bare string that matches no `id`. The client must keep only references that are an `id` in `types`.
 - **Silent omission.** A type with no locatable declaration (`types.rs:383-385`, `loc`/`extent` conversion at `bynk-lsp/src/type_model_request.rs:133-134`) is dropped from `types` without a marker, while another type's `references` may still name it. Same filter handles it.
-- **Not in the answer:** the unit's kind (commons, context, adapter); type parameters (`Box[T]` is `name: "Box"` with the parameter only visible in the text of a field); per-field targets; multiplicity; refined *collections'* element references (only record and sum bodies feed `references`, `types.rs:478-492`); the declaration's full doc text.
+- **Not in the pinned v0.902.18 answer:** the unit's kind, event marker, per-field targets and multiplicity. Newer upstream responses add these fields; the client consumes them when present (2.4). Type parameters and full docs are not used by this view.
 
 ### 2.3 A real answer, assembled
 
@@ -128,10 +128,10 @@ What the example shows that the issue's sketch does not assume: `Order` reaches 
 | Refined types: base and predicates | `refines.base`, `.predicates` (one string) | predicates not separable (F4) |
 | Aliases | `kind: "alias"`, `refines.base` | none |
 | Opaque types | `kind: "opaque"` (not in the issue) | draw them (question 3) |
-| Group by unit, collapsing | `unit`, `units` | unit **kind** absent (F3), so no «context»/«commons» stereotype from this request |
-| "has" edge per field, multiplicity `0..*`, `0..1` | `references[]` (type-level, no multiplicity) | **F1**: no per-field target or multiplicity |
+| Group by unit, collapsing | `unit`, `units`, optional `unitKinds` | older answers have no kind; the unit stays unlabelled |
+| "has" edge per field, multiplicity `0..*`, `0..1` | optional `fields[].targets[]` with resolved ids and multiplicity; `references[]` remains the fallback | older answers keep one unlabelled edge per type reference |
 | "variant of" edge | variants are inside the sum | not an edge in the model (question 2) |
-| Marks wire / locked / stored | `boundary.wire`, `.locked`, `.store` | no "why" (F5); events not identifiable (F2) |
+| Marks wire / locked / stored | `boundary.wire`, `.locked`, `.store`; optional `event: true` distinguishes events | no "why" (F5) |
 | Neighbourhood of the type under the cursor, n hops | `extent`, `loc`, `references` | client-side graph walk; **referenced-by** is an inversion of `references`, done in the core |
 | Click opens the declaration; Show Impact | `loc` | none |
 | "Older servers: needs a newer bynk" | capability `experimental.typeModel` | reduced to a defensive check (4.7) |
@@ -141,7 +141,7 @@ What the example shows that the issue's sketch does not assume: `Order` reaches 
 | Decision | Choice | Why |
 |---|---|---|
 | Drawing engine | The structure IR and ELK layout, extended with type node kinds and a `has` edge; **not** Mermaid in the page | Unit grouping with collapse, compartments, muted neighbours, interaction, export and toolbar already exist there (4.1). Question 1. |
-| Edges | Type-to-type from `references`, **no multiplicity label** until the server gives one | Multiplicity cannot be derived reliably from field text (4.2, F1). Question 4. |
+| Edges | Per-field targets and multiplicity when supplied; legacy `references` otherwise | The server resolves aliases and generic arguments; the client does not parse type text (4.2). |
 | Boundary marks | A word and a glyph in the box header, per mark, plus a legend; colour is secondary | Never colour alone (issue); keeps the SVG export legible in monochrome (4.3). |
 | Default view | Units folded; opening the command from a type shows its 1-hop neighbourhood | A large project must not open as one hairball (4.6). Question 5. |
 | Refresh | Re-ask on open, on an explicit Refresh and, debounced, after the committed round changes; drop stale responses | The request is cheap and read-only; no push exists (4.5). Question 6. |
@@ -155,15 +155,15 @@ What the example shows that the issue's sketch does not assume: `Order` reaches 
 
 ```
 parseTypeModel(raw: unknown): DomainModel | { error }      // lenient, validating
-DomainModel { types: Map<id, DomainType>, units: string[], edges: Edge[] }
-DomainType { id, unit, name, kind, fields[], variants[], refines?, boundary, doc?, loc, extent }
-Edge { from: id, to: id }                                   // from references[], filtered to ids in `types`
+DomainModel { types: Map<id, DomainType>, units: string[], unitKinds: Map, edges: Edge[] }
+DomainType { id, unit, name, kind, event, fields[], variants[], refines?, boundary, doc?, loc, extent }
+Edge { from: id, to: id, label? }                           // per-field targets when present; references[] otherwise
 inverse(model): Map<id, id[]>                               // "referenced by"
 neighbourhood(model, id, hops, direction)                   // both directions by default
 filter(model, { units, boundaryOnly, focus })               // pure; returns a sub-model
 ```
 
-`parseTypeModel` rejects a response whose shape is wrong (a missing `types`, an unknown `kind` is **kept** as `other` and drawn as a plain box, so a new compiler kind does not break the view), bounds string lengths for display, and drops references that are not an `id`. It is the one place the unit/name split relies on the explicit fields, never on `id`.
+`parseTypeModel` rejects a response whose shape is wrong (a missing `types`, an unknown `kind` is **kept** as `other` and drawn as a plain box, so a new compiler kind does not break the view), bounds string lengths for display, and drops references that are not an `id`. Optional unit kinds, event flags, and field targets are consumed only when present; older answers continue to use their type-level references. It is the one place the unit/name split relies on the explicit fields, never on `id`.
 
 **Drawing options**
 
@@ -175,28 +175,24 @@ filter(model, { units, boundaryOnly, focus })               // pure; returns a s
 
 **Recommendation: A.** The deployment diagram took B because a Worker and its artefact chips are not code; a class box with compartments, grouped by unit, is what the structure IR already is. The model in this section is the stable interface either way, so the choice is reversible (question 1).
 
-**Node anatomy (A).** A UML class box: stereotype line (`«record»`, `«sum»`, `«refined»`, `«alias»`, `«opaque»`), name, then compartments as `items`:
+**Node anatomy (A).** A UML class box: stereotype line (`«record»`, `«event»`, `«sum»`, `«refined»`, `«alias»`, `«opaque»`), name, then compartments as `items`:
 
-- **Record:** one line per field, `name: Type`, a defaulted field marked `= …`. The text is the server's `type`, verbatim, so `lines: List[Line]` states the multiplicity in words even where no edge label does.
+- **Record:** one line per field, `name: Type`, a defaulted field marked `= …`. The text is the server's `type`, verbatim; when `targets` is present the outgoing edge also names the field and its multiplicity.
 - **Sum:** one line per variant, `Placed(line: Line)`; a payload-less variant is `Cancelled`. "Nested compartments" in the issue: the variant line is the compartment, its payload in the line. If a variant needs its own compartment (many payload fields), the IR gains a `variant` role that draws a sub-box (slice 2 decides, as a rendering detail with the layout in hand).
 - **Refined, alias, opaque:** one line `base` and, for refined and opaque, the predicate text (`Int where Positive`). The server's `predicates` string is shown as is.
 - **Marks** (4.3) sit in the header.
 
 The `doc` line is the node's tooltip. `StructNode.stereotype`, `detail` and `items` carry the above; the only IR additions are the five kinds, the `has` edge kind and a `marks` list on the node (so the drawing and the Mermaid exporter read the same fact).
 
-**Units.** Each unit is a top-level expandable `StructNode`, folded by default, with `detail` "5 types · 2 on the wire" (the map's `summary` pattern, `architecture.ts:72`). Expanding a unit nests its types. The unit's kind is not in this answer (F3); until it is, the unit node has no «context»/«commons» stereotype. Option: join with `bynk/architectureModel` (which the map already requests) by unit name for the stereotype. That adds a second request to a view that otherwise needs one; I recommend waiting for the upstream ask unless the maintainer wants it now (question 7).
+**Units.** Each unit is a top-level expandable `StructNode`, folded by default, with `detail` "5 types · 2 on the wire" (the map's `summary` pattern, `architecture.ts:72`). Expanding a unit nests its types. Newer answers provide `unitKinds` for «context»/«commons»/«adapter» stereotypes; without it, the node remains unlabelled.
 
 **Layout.** The engine's ELK `layered`, direction DOWN (class diagrams read top-down), `INCLUDE_CHILDREN`, orthogonal routing, the shared `vendor-elk` bundle and the stable `elk.randomSeed` the other diagrams use. Cross-unit edges between folded units collapse to one edge with a count (4.6).
 
-### 4.2 Edges, and why there is no multiplicity yet
+### 4.2 Edges and multiplicity
 
-The issue wants "has" edges with `0..*` and `0..1`. The server gives, per type, a flat, sorted, de-duplicated `references` of ids (2.2). It does **not** give which field produced a reference, so:
+The issue wants "has" edges with `0..*` and `0..1`. Newer answers provide resolved targets and multiplicities on record fields and variant payload fields. Each target draws its own edge, labelled with the field and its multiplicity (`many`/`set` → `0..*`, `option` → `0..1`, `one` → `1`; map keys and values are distinguished). Generic arguments retain the server's `argOf` hint. No type syntax is parsed on the client.
 
-- A type-to-type **`has` edge** per `references` entry is exact. `Order → Line` is drawn once though `lines` and `box` both reach it.
-- A **multiplicity label** needs the field. The only field-level fact is the text (`List[Line]`, `Option[Order]`, `Box[Line]`), which names types **as written in the unit**: `Cat.Line`, a renamed import `Status as Stat`, a local alias. Turning that text into an id means redoing the checker's scope resolution (`types.rs:123-140` uses `UnitTypeInfo::scope`), which the client does not have. A client-side match on the last path segment would be wrong for the very cases (aliases, renames) the server's test pins (`bynk-lsp/tests/type_model_request.rs:490-525`), and "wrong silently" is worse than "absent".
-- `Box[Line]`: the edge is to **both** `Box` and `Line` in `references`; neither says that `Line` is the argument.
-
-So slice 2 draws unlabelled `has` edges and states multiplicity in the compartment text. **F1** asks upstream for a per-field `targets: [{ id, multiplicity }]` (or `refs` on each field and variant field). When it ships, the edge gains its label and edges split per field if the maintainer wants (question 4). This is the one place the issue's design is bigger than the answer.
+For older answers without `targets`, the client keeps the existing behaviour: one unlabelled edge per type-level `references` entry. Cross-unit edges between folded unit groups are still aggregated and counted; expanding both units reveals field-level edges.
 
 A sum's variant payload produces the sum's `references`, so a `Placed(line: Line)` yields `State → Line`. The issue's "variant of" edge (variant to its sum) is containment in the compartment model and is not drawn as an edge (question 2).
 
@@ -206,11 +202,11 @@ Three marks, each a **word**, a **glyph** and a place, so none depends on colour
 
 | Mark | Server field | Header text | Glyph (SVG shape) |
 |---|---|---|---|
-| wire | `boundary.wire` | `wire` | a small plug-like double bar |
-| locked | `boundary.locked` | `locked: event` or `locked: agent` | a padlock outline |
-| stored | `boundary.store.length > 0` | `stored` (tooltip lists the `Agent.field` names) | a cylinder |
+| wire | `boundary.wire` | `wire` | a small plug glyph |
+| locked | `boundary.locked` | `locked: event` or `locked: agent` | a padlock glyph |
+| stored | `boundary.store.length > 0` | `stored` (tooltip lists the `Agent.field` names) | a cylinder glyph |
 
-A legend in the toolbar area explains the three. Colour is added from theme variables (`--vscode-charts-*`, never a fixed hue) and carries nothing the word does not. The accessible name of a box lists them: "Order, record, 4 fields, wire, locked by event, stored in Cart.order". Because each flag is a closure (2.2), the tooltip says "reaches the boundary through what it contains" rather than "is on the wire"; to say *why* is F5.
+A legend in the toolbar area explains the three. The diagram shows each mark as a shape as well as a word and a heavier outline. Colour is added from theme variables (`--vscode-charts-*`, never a fixed hue) and carries nothing the word does not. The accessible name of a box lists them: "Order, record, 4 fields, wire, locked by event, stored in Cart.order". Because each flag is a closure (2.2), the tooltip says "reaches the boundary through what it contains" rather than "is on the wire"; to say *why* is F5.
 
 The marks also drive two filters: **Boundary types only** shows types with any mark, and a mark chip in the legend toggles that mark.
 
@@ -225,7 +221,7 @@ The marks also drive two filters: **Boundary types only** shows types with any m
   - **Kind and marks** go in **one combined annotation** (`<<record · wire · locked: event · stored>>`, which parses, colon included); extra annotation lines are not written.
   - **Units**: a `namespace` block parses but takes an identifier, so a unit would be drawn as `n0`. There are **no namespaces**: the label is the qualified id (`shop.orders.Order`), which also tells two types of one name apart.
   - **Members** are not quoted strings, and the flowchart escaper does not cover them, so `classText` is its own: it replaces `{ } < > ~ * $ %` with look-alikes (`｛ ｝ ‹ › ～ ∗ ＄ ％`), a label or annotation also `"`, puts a zero-width space before a leading `+ - #`, makes one line of any text and clips by code point. Brackets, parentheses, colons, commas, quotes and semicolons parse as they are in a member and are left alone. A `{` or `}` ends the block, `<` or `>` reads as HTML, and Mermaid shows `~` as a generic.
-  - **Edges** are `c0 --> c1` (association; `o--` only if question 8 chooses it).
+  - **Edges** are `c0 --> c1` (association); newer payloads add a field and multiplicity label after `:`. Labels pass through `classText`.
   - The export includes only the **visible** (filtered, open-unit) types, so a screenshot and its text agree; with none open it writes one class that says so.
   - **Tests**: the golden, the structure the parser needs (one generated id per class, one annotation, one member per line, nothing a name holds starts a statement) over a model of hostile names (`"><img …>`, a newline then `class Evil`, `x }`, `{ y }`, `List~int~`, a trailing `*` and `$`, a leading `+ - #`, `%%`, `<<interface>>`, a line separator, an emoji run), and `classText` cases. The hostile model and the real one both parsed in Mermaid 11.4.1.
 - **Save as SVG / PNG**: `exportSvg` and `svgToPngBase64` with a new `DOMAIN_EXPORT: ExportKind` (`export.ts:77-84` pattern: `className: "bynk-diagram bynk-struct"`, `drawingType: "domain"`). The theme variables are resolved and the stylesheet inlined, as the others do.
@@ -253,7 +249,7 @@ The cost is in layout and in the page, not in the request. The server walks ever
 
 - Desktop: the server is at least v0.902.18, so the request exists. The command still checks `experimental.typeModel === true` and, if it is not, shows "Show Domain Model needs a newer `bynk` (the type model arrived in v0.875.0)" with the existing update prompt. This is the issue's "Older servers" bullet, now a guard and not a design.
 - A request that errors shows the error text in the page's banner (as text, not HTML) and a Retry.
-- Web build: the issue and the deployment design both treat the web build as a separate decision. `src/web` has no type-model request today and the WASM server's support was **not verified** here; the command is hidden by `!isWeb` until question 9 is answered. `domainModelCore.ts` stays free of Node and `vscode` so that a web build is cheap later.
+- Web build: the browser worker has no `bynk/typeModel` request handler, so the command remains hidden by `!isWeb` until it does. `domainModelCore.ts` stays free of Node and `vscode` so that a web build is cheap later.
 
 ## 5. Accessibility
 
@@ -324,9 +320,9 @@ Click and keyboard (engine), Show Impact, hover mark, Copy as Mermaid (`classDia
 
 *Acceptance*: every box is reachable by keyboard and opens its declaration; Show Impact opens for the right `(uri, position)`; the Mermaid golden and hostile-name tests pass; the exported SVG has no script and no unresolved variables; the list view is a faithful rendering of the same model.
 
-### Slice 5: when the server gives more (S, after the upstream asks)
+### Slice 5: optional type-model metadata (S)
 
-Per-field edges with multiplicity (F1), event stereotype (F2), the unit kind (F3). Each is small once the field exists, and each is behind a presence check so the older answer still draws.
+Support for per-field targets, event flags and unit kinds is implemented. The fields are optional, preserving the existing behaviour for older servers. Upstream PRs bynk-lang/bynk#5066 and bynk-lang/bynk#5072 are merged; the current pinned v0.902.18 release does not yet include their response additions, so the new wire shape is covered with hand-built tests pending a tagged server release.
 
 ## 9. Open questions for the maintainer
 
@@ -342,12 +338,12 @@ Per-field edges with multiplicity (F1), event stereotype (F2), the unit kind (F3
 8. **UML detail.** Edge style for "has": (a) a plain open arrow, "association"; (b) an aggregation diamond (`o--`). The server knows nothing about ownership, so a diamond would assert more than it says. **Recommend (a).**
 9. **Web build.** (a) Not offered on web until the WASM server is shown to serve `bynk/typeModel`. (b) Offer it if the WASM server does. **Recommend (a)**, then revisit; the core stays Node-free.
 10. **Show as list.** (a) A non-visual list view in slice 4 (cheap from the core, the large-project fallback). (b) A follow-up. (c) Rely on the Project view and Documentation view for non-visual access. **Recommend (a).**
-11. **Naming and placement.** "Show Domain Model" per the issue, in the `Bynk` category, with a type-scoped variant from the editor context menu and a link from the architecture map's title bar. As proposed?
+11. **Naming and placement.** "Show Domain Model" per the issue, in the `Bynk` category, with a type-scoped variant from the editor context menu and a link from the architecture map's title bar. The toolbar link is implemented.
 12. **Soft cap.** Prompt above a node-count threshold chosen from the slice 2 measurement, rather than a fixed number now. OK?
 
-## 10. Findings for upstream (bynk-lang/bynk)
+## 10. Upstream findings and resolution
 
-Nothing below is guessed in the design. Each is a request for the compiler team, to be filed by the maintainer (this lane does not write to that repository).
+These findings were recorded against v0.902.18. F1–F8 were subsequently implemented upstream in bynk-lang/bynk#5066 and bynk-lang/bynk#5072. This follow-up consumes F1–F3; the other additions remain outside the diagram's scope. F9 is still conditional and is not blocking.
 
 - **F1. Per-field targets and multiplicity.** `references` is type-level, sorted and de-duplicated; `fields[].type` is text as written. Ask: each field (and each variant payload field) carries the resolved ids it mentions and a multiplicity (`one`, `option`, `many`, plus a map or set marker), computed by the checker from `TypeRef` (`types.rs:70-110` already walks it). This turns the diagram's "has" edge into the issue's labelled edge with no client guessing.
 - **F2. Mark events.** An event is a `kind: "record"` type that cannot be told from a record (`types.rs:151-211`, `201-205`). Ask: `kind: "event"` or `isEvent: true`.
@@ -361,6 +357,6 @@ Nothing below is guessed in the design. Each is a request for the compiler team,
 
 ## Appendix: sources read
 
-`bynk-lang/bynk` at `v0.902.18` (`0b6d78c0`): `bynk-lsp/src/type_model_request.rs` (the whole file), `bynk-lsp/src/lib.rs:3077-3099` and `6159`, `bynk-ide/src/types.rs` (the whole file), `bynk-lsp/tests/type_model_request.rs` (the whole file), `site/src/content/docs/reference/tooling/bynk-lsp.md:44`, `site/src/content/docs/reference/releases/v0-884-5.md:34`. This repository at `8f0ad17`: `docs/design/deployment-diagram.md`, `docs/design/migration-step.md`, `src/diagram/` (`interact.ts`, `export.ts`, `toolbar.ts`, `structure/ir.ts`, `structure/architecture.ts`, `structure/draw.ts`, `deployment/mermaid.ts`), `src/webviewHost.ts`, `src/diagramHost.ts`, `src/renameContract.ts`, `src/impactView.ts`, `package.json`.
+`bynk-lang/bynk` at `v0.902.18` (`0b6d78c0`), bynk-lang/bynk#5066 and bynk-lang/bynk#5072, and the current type-model request source; `bynk-lsp/src/type_model_request.rs`, `bynk-lsp/src/lib.rs`, `bynk-ide/src/types.rs`, `bynk-lsp/tests/type_model_request.rs`, and the Bynk LSP documentation. This repository at `8f0ad17`: `docs/design/deployment-diagram.md`, `docs/design/migration-step.md`, `src/diagram/` (`interact.ts`, `export.ts`, `toolbar.ts`, `structure/ir.ts`, `structure/architecture.ts`, `structure/draw.ts`, `deployment/mermaid.ts`), `src/webviewHost.ts`, `src/diagramHost.ts`, `src/renameContract.ts`, `src/impactView.ts`, `package.json`.
 
-Not read: bynk-lang/bynk#3785's own thread (this session could not read bynk's issues, only its source), and no server was run, so 2.3 is assembled rather than captured.
+The relevant upstream issues and PRs were read, but no server was run, so 2.3 remains assembled rather than captured.
