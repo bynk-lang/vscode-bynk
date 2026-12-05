@@ -63,7 +63,10 @@ export function domainMermaid(model: DomainModel, isOpen: (unit: string) => bool
   for (const edge of model.edges) {
     const from = ids.get(edge.from);
     const to = ids.get(edge.to);
-    if (from && to && edge.from !== edge.to) out.push(`  ${from} --> ${to}${edge.label ? ` : ${classText(edge.label)}` : ""}`);
+    if (from && to && edge.from !== edge.to) {
+      const label = edge.label ? ` : ${classText(edge.label).replace(/:/g, "\u2236")}` : "";
+      out.push(`  ${from} --> ${to}${label}`);
+    }
   }
   return `${out.join("\n")}\n`;
 }

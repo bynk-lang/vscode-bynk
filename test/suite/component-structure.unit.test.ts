@@ -199,6 +199,10 @@ describe("openComponent message", () => {
       assert.ok(isShowDomainModel({ type: "showDomainModel", uri: "file:///p/shop.bynk" }));
       assert.ok(!isShowDomainModel({ type: "showDomainModel", uri: "" }));
       assert.ok(!isShowDomainModel({ type: "showDomainModel", uri: 1 }));
+      assert.ok(!isShowDomainModel({ type: "showDomainModel", uri: undefined }));
+      assert.ok(!isShowDomainModel({ type: "showDomainModel" }));
+      assert.ok(!isShowDomainModel(null));
+      assert.ok(!isShowDomainModel("showDomainModel"));
       assert.ok(!isShowDomainModel({ type: "openComponent", uri: "file:///p/shop.bynk" }));
     });
   });

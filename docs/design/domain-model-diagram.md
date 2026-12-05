@@ -192,7 +192,7 @@ The `doc` line is the node's tooltip. `StructNode.stereotype`, `detail` and `ite
 
 The issue wants "has" edges with `0..*` and `0..1`. Newer answers provide resolved targets and multiplicities on record fields and variant payload fields. Each target draws its own edge, labelled with the field and its multiplicity (`many`/`set` → `0..*`, `option` → `0..1`, `one` → `1`; map keys and values are distinguished). Generic arguments retain the server's `argOf` hint. No type syntax is parsed on the client.
 
-For older answers without `targets`, the client keeps the existing behavior: one unlabelled edge per type-level `references` entry. Cross-unit edges between folded unit groups are still aggregated and counted; expanding both units reveals field-level edges.
+For older answers without `targets`, the client keeps the existing behaviour: one unlabelled edge per type-level `references` entry. Cross-unit edges between folded unit groups are still aggregated and counted; expanding both units reveals field-level edges.
 
 A sum's variant payload produces the sum's `references`, so a `Placed(line: Line)` yields `State → Line`. The issue's "variant of" edge (variant to its sum) is containment in the compartment model and is not drawn as an edge (question 2).
 
@@ -322,7 +322,7 @@ Click and keyboard (engine), Show Impact, hover mark, Copy as Mermaid (`classDia
 
 ### Slice 5: optional type-model metadata (S)
 
-Support for per-field targets, event flags and unit kinds is implemented. The fields are optional, preserving the existing behavior for older servers. Upstream PRs bynk-lang/bynk#5066 and bynk-lang/bynk#5072 are merged; the current pinned v0.902.18 release does not yet include their response additions, so the new wire shape is covered with hand-built tests pending a tagged server release.
+Support for per-field targets, event flags and unit kinds is implemented. The fields are optional, preserving the existing behaviour for older servers. Upstream PRs bynk-lang/bynk#5066 and bynk-lang/bynk#5072 are merged; the current pinned v0.902.18 release does not yet include their response additions, so the new wire shape is covered with hand-built tests pending a tagged server release.
 
 ## 9. Open questions for the maintainer
 

@@ -89,7 +89,8 @@ describe("Copy as Mermaid for the domain model (#220)", () => {
     });
     const text = domainMermaid(model, all);
     assert.ok(text.includes("<<event>>"));
-    assert.ok(text.includes("  c0 --> c1 : lines: 0..∗"));
+    assert.ok(text.includes("  c0 --> c1 : lines∶ 0..∗"));
+    assert.ok(!text.includes("lines: 0.."));
   });
 });
 
