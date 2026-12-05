@@ -181,6 +181,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     chatParticipant: ["src/chatParticipant.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
+    productionWatch: ["src/tailHub.ts"],
     revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
@@ -209,8 +210,12 @@ describe("the lazy features' stubs match their source (#326)", () => {
   it("every public lazy command is a contributed command, so its title and menus stay eager", () => {
     const manifest = JSON.parse(read("package.json")) as { contributes: { commands: { command: string }[] } };
     const contributed = new Set(manifest.contributes.commands.map((c) => c.command));
+    // Registered for another feature's use (a diagram's link, the status bar item), never contributed: they were not before the split.
+    const internal = new Set(["bynk.production.openSampling", "bynk.production.menu"]);
     for (const id of Object.values(LAZY_COMMANDS).flat()) {
-      if (!id.startsWith("bynk._")) assert.ok(contributed.has(id), `${id} is not in package.json`);
+      if (id.startsWith("bynk._")) continue;
+      if (internal.has(id)) assert.ok(!contributed.has(id), `${id} is contributed now: drop it from the internal list`);
+      else assert.ok(contributed.has(id), `${id} is not in package.json`);
     }
   });
 

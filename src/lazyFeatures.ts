@@ -14,6 +14,11 @@
 //                      offered from the start; the handler loads on its first request, and
 //                      so does the "apply fix" command it offers.
 //   openapi, revert   nothing else: one command each.
+//   productionWatch    the `bynk.production.watching` context key, and the Problems entries, the
+//                      code lens and the Production Errors tree (a contributed view and a provider),
+//                      which show an idle watch until the hub loads; the hub, its sessions, the
+//                      status bar item (it exists only while a session does) and the commands load
+//                      when a command runs.
 //   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
 //                      documents, so the first one open loads it (already open ones at
 //                      activation too). Anything that needs the routes of a project
@@ -31,6 +36,8 @@ import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
 import type * as Revert from "./revert";
+import type * as TailHub from "./tailHub";
+import { registerProductionProblems } from "./tailProblems";
 import { registerNotebookSerializer } from "./notebookSerializer";
 import { NOTEBOOK_TYPE } from "./notebookCore";
 import { setScenarioLoader } from "./routeProvider";
@@ -128,5 +135,16 @@ export function lazyRevert(context: vscode.ExtensionContext): void {
     label: "Revert",
     commands: LAZY_COMMANDS.revert,
     register: (m) => m.registerRevert(context),
+  });
+}
+
+export function lazyProductionWatch(context: vscode.ExtensionContext): void {
+  void vscode.commands.executeCommand("setContext", "bynk.production.watching", false);
+  const problems = registerProductionProblems(context);
+  lazyFeature<typeof TailHub>(context, {
+    name: "productionWatch",
+    label: "production watch",
+    commands: LAZY_COMMANDS.productionWatch,
+    register: (m) => m.registerProductionWatch(context, problems),
   });
 }

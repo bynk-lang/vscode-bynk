@@ -106,11 +106,16 @@ const DESKTOP_BUDGETS = {
   // 1026 KiB (1018.4 KiB measured). Only what VS Code can do without loading a feature moves:
   // a feature with a tree view, a status bar item, a provider or an exported API others read
   // keeps that part eager, which is why most of the remaining bundle is not splittable by a stub.
-  "extension.js": 1026 * 1024,
+  // Slice 3 moves the production watch's hub, sessions, status bar item and commands (the
+  // Problems entries, lens and tree stay eager over an idle hub): 1026 KiB to 998 KiB (991.0 KiB
+  // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
+  // refactors are in #333.
+  "extension.js": 998 * 1024,
+  "features/productionWatch.js": 30 * 1024, // 26.8 KiB measured
   "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
   "features/openapi.js": 4 * 1024, // 2.9 KiB
   "features/revert.js": 14 * 1024, // 12.5 KiB
-  "features/deploymentDiagram.js": 28 * 1024, // 23.6 KiB measured
+  "features/deploymentDiagram.js": 32 * 1024, // 29.5 KiB measured (23.6 KiB when split; main has grown it)
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB
