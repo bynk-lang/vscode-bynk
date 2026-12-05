@@ -178,7 +178,10 @@ describe("the lazy features' stubs match their source (#326)", () => {
   const read = (file: string): string => fs.readFileSync(path.join(root, file), "utf8");
   /** The modules whose `register…` registers each feature's commands. */
   const SOURCES: Record<keyof typeof LAZY_COMMANDS, string[]> = {
+    chatParticipant: ["src/chatParticipant.ts"],
     modelDiff: ["src/modelDiff.ts"],
+    openapi: ["src/openapi.ts"],
+    revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
     scenario: ["src/scenario.ts"],

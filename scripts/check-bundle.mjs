@@ -102,7 +102,14 @@ const DESKTOP_BUDGETS = {
   // before its next raise; the total stays where it was, so the split cannot hide growth.
   // Slice 1 moves the model diff, the deployment diagram, the notebook and request scenarios:
   // `extension.js` 1136 KiB (1043.6 KiB measured) to 1052 KiB.
-  "extension.js": 1052 * 1024,
+  // Slice 2 moves the @bynk chat participant's handler, Revert and Export OpenAPI: 1052 KiB to
+  // 1026 KiB (1018.4 KiB measured). Only what VS Code can do without loading a feature moves:
+  // a feature with a tree view, a status bar item, a provider or an exported API others read
+  // keeps that part eager, which is why most of the remaining bundle is not splittable by a stub.
+  "extension.js": 1026 * 1024,
+  "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
+  "features/openapi.js": 4 * 1024, // 2.9 KiB
+  "features/revert.js": 14 * 1024, // 12.5 KiB
   "features/deploymentDiagram.js": 28 * 1024, // 23.6 KiB measured
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB

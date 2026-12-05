@@ -3,6 +3,7 @@
 /** The bundles and the commands each one's registration registers; `lazyFeatures.unit.test.ts`
  *  checks the lists against the source. No `vscode` import, so a test can read it. */
 export const LAZY_COMMANDS = {
+  chatParticipant: ["bynk.chat.applyFix"],
   modelDiff: ["bynk.compareModel", "bynk.compareModelBetween", "bynk.compareModelPullRequest"],
   deploymentDiagram: [
     "bynk.showDeploymentDiagram",
@@ -11,6 +12,8 @@ export const LAZY_COMMANDS = {
     "bynk._deploymentPageMessage",
     "bynk._cancelDeploymentPlan",
   ],
+  openapi: ["bynk.exportOpenapi"],
+  revert: ["bynk.revert"],
   notebook: ["bynk.notebook.new", "bynk.notebook.insertHandlerCall", "bynk.notebook.chooseUnit", "bynk.notebook.promoteCell", "bynk.notebook.promoteNotebook"],
   scenario: ["bynk.scenario.run", "bynk.scenario.runAgainst", "bynk.scenario.promote", "bynk.scenario.showOutput", "bynk._scenarioSave"],
 } as const;

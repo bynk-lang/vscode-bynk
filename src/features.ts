@@ -24,7 +24,6 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import type { ApprovalState } from "./approveRequirements";
 import { registerApplyFixes } from "./applyFixes";
 import { registerCapabilityPath } from "./capabilityPath";
-import { registerChatParticipant } from "./chatParticipant";
 import { registerClient } from "./client";
 import { registerClientCheck } from "./clientCheck";
 import { registerDebug } from "./debug";
@@ -39,14 +38,12 @@ import { registerExplainView } from "./explainView";
 import { registerFileDecorations } from "./fileDecorations";
 import { registerInlineDocRendering } from "./inlineDocRendering";
 import { registerLmTools } from "./lmTools";
-import { registerOpenapi } from "./openapi";
 import { registerPlatformLimits } from "./platformLimits";
 import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
-import { registerRevert } from "./revert";
-import { lazyModelDiff, lazyNotebook, lazyScenario, registerLazySeam } from "./lazyFeatures";
+import { lazyChatParticipant, lazyModelDiff, lazyNotebook, lazyOpenapi, lazyRevert, lazyScenario, registerLazySeam } from "./lazyFeatures";
 import { registerTasks } from "./tasks";
 import { registerTomlRecommendation } from "./tomlRecommendation";
 import { registerToolchain } from "./toolchain";
@@ -75,7 +72,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #2469: the server's "Show capability path" action opens the references peek.
   ({ context }) => registerCapabilityPath(context),
   // #2465: `@bynk` in the Chat view, orchestrating the language-model tools.
-  ({ context }) => registerChatParticipant(context),
+  ({ context }) => lazyChatParticipant(context),
   // #131: "Bynk: Generate TypeScript Client", a wrapper over `bynk client`.
   ({ context }) => registerClient(context),
   // #132: warn when the generated TypeScript client is stale.
@@ -111,7 +108,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #151: Bynk notebooks (`.bynknb`), cells run with `bynk eval`.
   ({ context }) => lazyNotebook(context),
   // #16: "Bynk: Export OpenAPI", a wrapper over `bynk openapi`.
-  ({ context }) => registerOpenapi(context),
+  ({ context }) => lazyOpenapi(context),
   // #225: platform-limit hints (payload sizes) and the plan setting the CPU note reads.
   ({ context, viewRefresh, output }) => registerPlatformLimits(context, viewRefresh, output),
   // #2480: share a selection or a single-file program as a playground link.
@@ -121,7 +118,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #227: the quick fix that deletes a `replaces` clause the compiler says is settled.
   ({ context }) => registerReplacesSettled(context),
   // #222: "Revert…", a dry run, a confirmation, then `bynk revert`.
-  ({ context }) => registerRevert(context),
+  ({ context }) => lazyRevert(context),
   // #149: request scenarios (`.bynk-http`), checked against the wire contract.
   ({ context, viewRefresh }) => lazyScenario(context, viewRefresh),
   // B-2: the `bynkc: check` build task (errors → Problems via `$bynkc`).
