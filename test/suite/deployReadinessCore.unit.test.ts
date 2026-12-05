@@ -22,7 +22,7 @@ import {
   type ReadinessCheck,
   type ReadinessInput,
 } from "../../src/deployReadinessCore";
-import { parseMigrateStatus } from "../../src/migrationsCore";
+import { parseMigrateReport, parseMigrateStatus } from "../../src/migrationsCore";
 import { clearTestRuns, forgetTestRun, lastTestRun, recordTestRun } from "../../src/testResults";
 import type { CdModel, CdService } from "../../src/webview/contractDiffTypes";
 
@@ -152,6 +152,40 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(check(r, "migrations").status, "pass");
       const none = evaluateReadiness(input({ migrations: { kind: "unavailable", detail: "bynk is not installed" } }));
       assert.strictEqual(check(none, "migrations").status, "unavailable");
+    });
+    it("warns for a pending state change and the report's errors, when the driver gives them", () => {
+      const report = parseMigrateReport(fixture("migrate-status.pending.json"));
+      // Order is deployed nowhere, yet its pending change still blocks a build.
+      const r = evaluateReadiness(
+        input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: report.classes, errors: report.errors } }),
+      );
+      const c = check(r, "migrations");
+      assert.strictEqual(c.status, "warn");
+      assert.match(c.summary, /1 agent class with a pending state change/);
+      assert.match(c.summary, /the project has 1 error/);
+      assert.ok(c.details.some((d) => /^shop\.Order: pending state change from v3: removed owner; retyped total; rename owner → ownerName; needs a `migrate from 3` step/.test(d)));
+      assert.ok(c.details.includes("bynk.agent.migrate_incomplete: expected Int, found String (src/shop/cart.bynk:4:3)"));
+      assert.strictEqual(c.fix?.target, "migrations");
+    });
+    it("does not hide a pending change in another context behind the deploy's target", () => {
+      const report = parseMigrateReport(fixture("migrate-status.pending.json"));
+      const r = evaluateReadiness(
+        input({ environment: "prod", target: { environment: "prod", context: "shop.other" }, migrations: { kind: "status", classes: report.classes } }),
+      );
+      const c = check(r, "migrations");
+      assert.strictEqual(c.status, "warn");
+      assert.ok(c.details.some((d) => d.startsWith("shop.Order: pending state change")));
+    });
+    it("surfaces errors alone, and is unchanged for a report without pending or errors", () => {
+      const errorsOnly = evaluateReadiness(
+        input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: [], errors: [{ code: "bynk.x", message: "boom" }] } }),
+      );
+      assert.strictEqual(check(errorsOnly, "migrations").status, "warn");
+      assert.deepStrictEqual(check(errorsOnly, "migrations").details, ["bynk.x: boom"]);
+      // The pinned (older) report: no `pending`, no `errors`.
+      assert.strictEqual(CLASSES.every((c) => c.pending === undefined), true);
+      const r = evaluateReadiness(input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: CLASSES } }));
+      assert.strictEqual(check(r, "migrations").status, "pass");
     });
     it("reads a group member's class as deployed where the ledger says", () => {
       const classes = parseMigrateStatus(
