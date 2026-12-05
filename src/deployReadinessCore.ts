@@ -276,11 +276,11 @@ function migrationsCheck(input: ReadinessInput): ReadinessCheck {
   }
   const scoped = classes.filter((c) => inScope(contextOf(c.class), input.target, input.groups));
   const warned = migrationWarnings(scoped, input.environment);
-  // A pending state change blocks the build whichever environment is targeted, so it
-  // is not filtered by where the class is deployed; the project's other errors come
-  // with the report and are shown as they are, not scoped (they are not per class).
-  // Both are absent from a driver that predates them (bynk-lang/bynk#5010).
-  const pending = pendingClassesOf(scoped);
+  // A pending state change is a compile error, so it blocks the build whatever is
+  // targeted: it is not narrowed to the target's contexts or to where the class is
+  // deployed, and nor are the report's other errors (they are not per class). Both
+  // are absent from a driver that predates them (bynk-lang/bynk#5010).
+  const pending = pendingClassesOf(classes);
   const errors = input.migrations.errors ?? [];
   if (warned.length === 0 && pending.length === 0 && errors.length === 0) {
     return { id: "migrations", title, status: "pass", summary: "no deployed agent class has records to migrate", details: [] };

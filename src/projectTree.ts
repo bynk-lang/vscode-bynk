@@ -538,8 +538,9 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
 
   private async migrationChildren(root: vscode.Uri): Promise<Node[]> {
     // The classes waiting on a step come first, from the compiler's own contract
-    // diff; the driver's refusal (it will not report while the project has errors)
-    // follows them rather than standing alone.
+    // diff. The driver follows them: a driver before bynk-lang/bynk#5010 refuses while
+    // the project has errors (shown as its message); a newer one reports, with the
+    // errors listed after its classes.
     const pending: Node[] = (await pendingClasses(this.stepHost(), root)).map((p) => ({
       type: "migrationPending",
       root,

@@ -167,6 +167,15 @@ describe("deploy readiness core (#221)", () => {
       assert.ok(c.details.includes("bynk.agent.migrate_incomplete: expected Int, found String (src/shop/cart.bynk:4:3)"));
       assert.strictEqual(c.fix?.target, "migrations");
     });
+    it("does not hide a pending change in another context behind the deploy's target", () => {
+      const report = parseMigrateReport(fixture("migrate-status.pending.json"));
+      const r = evaluateReadiness(
+        input({ environment: "prod", target: { environment: "prod", context: "shop.other" }, migrations: { kind: "status", classes: report.classes } }),
+      );
+      const c = check(r, "migrations");
+      assert.strictEqual(c.status, "warn");
+      assert.ok(c.details.some((d) => d.startsWith("shop.Order: pending state change")));
+    });
     it("surfaces errors alone, and is unchanged for a report without pending or errors", () => {
       const errorsOnly = evaluateReadiness(
         input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: [], errors: [{ code: "bynk.x", message: "boom" }] } }),

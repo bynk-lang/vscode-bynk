@@ -179,6 +179,22 @@ export function pendingClassesOf(classes: readonly ClassStatus[]): ClassStatus[]
   return classes.filter((c) => c.pending !== undefined);
 }
 
+/** Why a sweep must not start from this report, or undefined when it may. A
+ *  project with a compile error, or a state change still pending, cannot be
+ *  built or deployed, so there is nothing to sweep: a driver before
+ *  bynk-lang/bynk#5010 refused such a project outright, and a report that
+ *  lists the same must stop the sweep too (fail closed). */
+export function sweepBlocker(report: { classes: readonly ClassStatus[]; errors?: readonly MigrateError[] }): string | undefined {
+  const errors = report.errors ?? [];
+  const pending = pendingClassesOf(report.classes);
+  if (errors.length === 0 && pending.length === 0) return undefined;
+  const why = [
+    ...(errors.length > 0 ? [`the project has ${errors.length === 1 ? "an error" : `${errors.length} errors`} (${errorText(errors[0])})`] : []),
+    ...(pending.length > 0 ? [`${pending.map((c) => c.class).join(", ")} ${pending.length === 1 ? "has" : "have"} a pending state change`] : []),
+  ].join(", and ");
+  return `${why}; fix ${errors.length > 0 ? "them" : "it"} first (\`bynk check\`)`;
+}
+
 /** `CODE: message (location)` for an error of the report. */
 export function errorText(e: MigrateError): string {
   return `${e.code ? `${e.code}: ` : ""}${e.message}${e.location ? ` (${e.location})` : ""}`;

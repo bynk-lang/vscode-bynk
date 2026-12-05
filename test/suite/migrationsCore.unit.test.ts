@@ -19,6 +19,7 @@ import {
   pendingText,
   renderSweepPlanHtml,
   retirableSteps,
+  sweepBlocker,
   statusOutcome,
   sweepArgs,
   sweptClasses,
@@ -104,6 +105,19 @@ describe("parseMigrateReport: pending and errors (bynk-lang/bynk#5010)", () => {
     assert.strictEqual(errorText(errors[0]), "bynk.agent.migrate_incomplete: expected Int, found String (src/shop/cart.bynk:4:3)");
     assert.match(classSummary(classes[1]), /pending state change/);
     assert.doesNotMatch(classSummary(classes[0]), /pending/);
+  });
+});
+
+describe("sweepBlocker", () => {
+  it("lets a clean report, older or newer, be swept", () => {
+    assert.strictEqual(sweepBlocker(parseMigrateReport(FIXTURE)), undefined);
+    assert.strictEqual(sweepBlocker({ classes: parseMigrateReport(PENDING_FIXTURE).classes.slice(0, 1), errors: [] }), undefined);
+  });
+  it("refuses a report with errors or a pending change, naming them", () => {
+    const report = parseMigrateReport(PENDING_FIXTURE);
+    assert.match(sweepBlocker(report)!, /the project has an error \(bynk\.agent\.migrate_incomplete: .*\), and shop\.Order has a pending state change; fix them first/);
+    assert.match(sweepBlocker({ classes: [], errors: [{ code: "bynk.x", message: "boom" }] })!, /^the project has an error \(bynk\.x: boom\); fix them first/);
+    assert.match(sweepBlocker({ classes: report.classes, errors: [] })!, /^shop\.Order has a pending state change; fix it first/);
   });
 });
 
