@@ -26,6 +26,7 @@ import type * as ChatParticipant from "./chatParticipant";
 import type * as DeploymentDiagram from "./deploymentDiagram";
 import { lazyFeature, loadedLazyFeatures, requireFeature } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
+import { chatUnavailableAnswer } from "./lazyFeatureCore";
 import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
@@ -99,9 +100,9 @@ export function lazyChatParticipant(context: vscode.ExtensionContext): void {
   });
   const participant = vscode.chat.createChatParticipant(PARTICIPANT_ID, async (request, chatContext, stream, token) => {
     if (!(await feature.ensureLoaded())) {
-      const message = "Bynk: the chat participant could not be loaded; see the error message.";
-      stream.markdown(`${message}\n`);
-      return { errorDetails: { message } };
+      const answer = chatUnavailableAnswer();
+      stream.markdown(answer.markdown);
+      return { errorDetails: answer.errorDetails };
     }
     return requireFeature<typeof ChatParticipant>("chatParticipant").handle(request, chatContext, stream, token);
   });

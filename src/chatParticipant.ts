@@ -35,7 +35,7 @@ import { checkInProject, checkScratch } from "./chatCheck";
 import { relPath, SEVERITY } from "./lmToolsCore";
 import { workspaceRootFor } from "./projectRoots";
 
-export const APPLY_FIX_COMMAND = "bynk.chat.applyFix"; // the command registered in `registerChatApplyFix`
+export const APPLY_FIX_COMMAND = "bynk.chat.applyFix";
 
 /** The tools the model may call itself while answering. */
 const MODEL_TOOLS = [
@@ -198,5 +198,5 @@ async function applyFix(rawUri: unknown, rawFix: unknown): Promise<void> {
 
 /** Register the command the participant's "apply fix" button runs. */
 export function registerChatApplyFix(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(registerLocalCommand("bynk.chat.applyFix", applyFix));
+  context.subscriptions.push(registerLocalCommand(APPLY_FIX_COMMAND, applyFix));
 }
