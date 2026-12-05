@@ -9,7 +9,7 @@
 //     first), then one member per line;
 //   - a `namespace` takes an identifier, not a label, so a unit would show as `n0`: the unit is the front
 //     of each class's label (`shop.orders.Order`) instead, and there are no namespaces;
-//   - `A --> B` is the edge.
+//   - `A --> B : field: 0..*` is an edge with a field target; older models have no label.
 // A member line may not end a block (`}`), start another (`{`), open an HTML tag (`<`), be read as a generic
 // (`~`), carry a visibility mark or classifier (a leading `+ - #`, a trailing `*` or `$`), or be a comment
 // (`%%`); a label or annotation may not hold `"`. Each is replaced by a look-alike that has no meaning to Mermaid.
@@ -53,18 +53,17 @@ export function domainMermaid(model: DomainModel, isOpen: (unit: string) => bool
   const out: string[] = ["classDiagram"];
   for (const type of visible) {
     const id = ids.get(type.id) as string;
-    const annotation = [type.kind === "other" ? (type.rawKind ?? KIND_WORD.other) : KIND_WORD[type.kind], ...marksOf(type).map((m) => m.text)].join(" · ");
+    const annotation = [type.event ? "event" : type.kind === "other" ? (type.rawKind ?? KIND_WORD.other) : KIND_WORD[type.kind], ...marksOf(type).map((m) => m.text)].join(" · ");
     const all = declarationLines(type);
     const members = all.slice(0, MAX_LINES).map((line) => classText(line));
     const more = all.length - members.length + type.moreMembers;
     if (more > 0) members.push(`… and ${more} more`);
     out.push(`  class ${id}["${classText(type.id, true)}"] {`, `    <<${classText(annotation, true)}>>`, ...members.map((m) => `    ${m}`), "  }");
   }
-  for (const type of visible) {
-    for (const ref of type.references) {
-      const to = ids.get(ref);
-      if (to && ref !== type.id) out.push(`  ${ids.get(type.id)} --> ${to}`);
-    }
+  for (const edge of model.edges) {
+    const from = ids.get(edge.from);
+    const to = ids.get(edge.to);
+    if (from && to && edge.from !== edge.to) out.push(`  ${from} --> ${to}${edge.label ? ` : ${classText(edge.label)}` : ""}`);
   }
   return `${out.join("\n")}\n`;
 }

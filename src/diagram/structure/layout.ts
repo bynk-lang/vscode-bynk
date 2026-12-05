@@ -93,7 +93,8 @@ const OPEN_W = 18;
  *  height. `draw.ts` centres the text in what is left. */
 export function headerReserve(n: StructNode): number {
   const unit = n.kind === "context" || n.kind === "adapter";
-  const top = (unit ? 22 : 0) + (n.opens ? OPEN_W : 0);
+  const marks = n.boundaryMarks?.length ?? 0;
+  const top = (unit ? 22 : 0) + (n.opens ? OPEN_W : 0) + (marks > 0 ? marks * 14 + 4 : 0);
   return Math.max(top, n.expandable ? M.toggleW : 0);
 }
 

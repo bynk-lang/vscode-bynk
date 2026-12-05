@@ -9,7 +9,7 @@ import { fixedMeasurer } from "../../src/diagram/measure";
 import { componentIds, toComponentDiagram, unitOfUri } from "../../src/diagram/structure/component";
 import type { StructDiagram, StructNode } from "../../src/diagram/structure/ir";
 import { layoutStructure } from "../../src/diagram/structure/layout";
-import { isAllowedScheme, isOpenComponent } from "../../src/sequenceMessages";
+import { isAllowedScheme, isOpenComponent, isShowDomainModel } from "../../src/sequenceMessages";
 import { componentModel, L } from "./componentFixture";
 
 const all = (d: StructDiagram): StructNode[] => {
@@ -192,5 +192,14 @@ describe("openComponent message", () => {
     assert.ok(!isOpenComponent({ type: "openComponent", uri: "" }));
     assert.ok(!isOpenComponent({ type: "openComponent", uri: "file:///x.bynk", range: { start: 1 } }));
     assert.ok(!isOpenComponent({ type: "openSequence", uri: "file:///x.bynk", range: R }));
+  });
+
+  describe("showDomainModel message", () => {
+    it("accepts only a non-empty project URI", () => {
+      assert.ok(isShowDomainModel({ type: "showDomainModel", uri: "file:///p/shop.bynk" }));
+      assert.ok(!isShowDomainModel({ type: "showDomainModel", uri: "" }));
+      assert.ok(!isShowDomainModel({ type: "showDomainModel", uri: 1 }));
+      assert.ok(!isShowDomainModel({ type: "openComponent", uri: "file:///p/shop.bynk" }));
+    });
   });
 });

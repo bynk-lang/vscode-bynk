@@ -90,6 +90,8 @@ export interface StructNode {
   /** Domain model: at a boundary (wire, locked or stored). Drawn with a heavier outline; the
    *  words are in `detail`, so the outline is never the only sign. */
   marked?: boolean;
+  /** Domain model: pictograms for the boundary marks, in `detail`. */
+  boundaryMarks?: ("wire" | "locked" | "stored")[];
 }
 
 /** One line of a node's compartment. */

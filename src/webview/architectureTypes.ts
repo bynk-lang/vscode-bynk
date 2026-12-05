@@ -188,6 +188,8 @@ export interface ArchModel {
  *  in the model already carries its own (see the module doc). */
 export interface ArchPayload {
   model: ArchModel;
+  /** The file used to resolve this project's model, for project-scoped actions. */
+  uri: string;
   /** #217: the last coverage run's lines for the model's files; client-only,
    *  never on the wire from the server. */
   coverage?: ArchCoverage;
@@ -207,4 +209,10 @@ export interface ArchRevealMessage {
   type: "reveal";
   uri: string;
   range: Range;
+}
+
+/** Open the type model for the same project as the architecture map. */
+export interface ArchShowDomainModelMessage {
+  type: "showDomainModel";
+  uri: string;
 }

@@ -57,6 +57,8 @@ export const DIAGRAM_CSS = `
 .bynk-diagram .bynk-snode--alias > .bynk-snode-box { stroke-dasharray: 5 3; }
 .bynk-diagram .bynk-snode--opaque > .bynk-snode-box { stroke-dasharray: 2 3; }
 .bynk-diagram .bynk-marked > .bynk-snode-box { stroke-width: 2.5; }
+.bynk-diagram .bynk-boundary-glyph { fill: none; stroke: var(--vscode-descriptionForeground); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.bynk-diagram .bynk-boundary-glyph--locked rect { fill: var(--vscode-editor-background); }
 .bynk-diagram .bynk-sedge--has .bynk-sedge-line { stroke: var(--vscode-editor-foreground); }
 .bynk-diagram .bynk-snode--platform > .bynk-snode-box { fill: none; stroke-dasharray: 3 3; }
 .bynk-diagram .bynk-snode--platform text { fill: var(--vscode-descriptionForeground); }

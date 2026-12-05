@@ -148,6 +148,7 @@ function drawNode(p: PlacedStructNode, parent: Element): void {
   }
   const rx = n.kind === "event" ? Math.min(h / 2, 14) : n.kind === "state" || n.kind === "computed" ? 10 : 3;
   svg("rect", { class: "bynk-snode-box", x: px(x), y: px(y), width: px(w), height: px(h), rx }, g);
+  if (n.boundaryMarks?.length) drawBoundaryMarks(n, x, y, w, g);
   if (n.kind === "context" || n.kind === "adapter") {
     // The UML component icon, top right.
     const ix = x + w - 20;
@@ -206,6 +207,31 @@ function drawItem(item: StructItem, owner: StructNode, at: { x: number; w: numbe
   const what = item.role === "operation" ? `Operation ${item.text} of ${owner.name}` : `${item.text}, of ${owner.name}`;
   identify(g, item.ref, what);
   if (item.role === "operation") drawOpenLink(item.ref.id, `Open the sequence diagram of ${owner.name} ${item.text}`, at.x + at.w - 12, at.y - 4, parent);
+}
+
+function drawBoundaryMarks(n: StructNode, x: number, y: number, w: number, parent: Element): void {
+  const marks = n.boundaryMarks;
+  if (!marks) return;
+  const right = x + w - (n.opens ? 18 : 0) - 6;
+  for (const [i, kind] of marks.entries()) {
+    const cx = right - (marks.length - i - 1) * 14;
+    const g = svg("g", {
+      class: `bynk-boundary-glyph bynk-boundary-glyph--${kind}`,
+      "aria-hidden": "true",
+    }, parent);
+    if (kind === "wire") {
+      svg("path", {
+        d: `M${px(cx - 3)},${px(y + 2)} V${px(y + 5)} M${px(cx + 3)},${px(y + 2)} V${px(y + 5)} M${px(cx - 4)},${px(y + 5)} H${px(cx + 4)} V${px(y + 8)} H${px(cx + 1)} V${px(y + 11)}`,
+      }, g);
+    } else if (kind === "locked") {
+      svg("path", { d: `M${px(cx - 3)},${px(y + 6)} V${px(y + 4)} A3 3 0 0 1 ${px(cx + 3)} ${px(y + 4)} V${px(y + 6)}` }, g);
+      svg("rect", { x: px(cx - 4), y: px(y + 6), width: 8, height: 6, rx: 1 }, g);
+    } else {
+      svg("path", {
+        d: `M${px(cx - 4)},${px(y + 3)} C${px(cx - 4)},${px(y + 1)} ${px(cx + 4)},${px(y + 1)} ${px(cx + 4)},${px(y + 3)} V${px(y + 9)} C${px(cx + 4)},${px(y + 11)} ${px(cx - 4)},${px(y + 11)} ${px(cx - 4)},${px(y + 9)} Z M${px(cx - 4)},${px(y + 3)} C${px(cx - 4)},${px(y + 5)} ${px(cx + 4)},${px(y + 5)} ${px(cx + 4)},${px(y + 3)} M${px(cx - 4)},${px(y + 6)} C${px(cx - 4)},${px(y + 8)} ${px(cx + 4)},${px(y + 8)} ${px(cx + 4)},${px(y + 6)}`,
+      }, g);
+    }
+  }
 }
 
 /** A ↗ link: its own focusable button, marked `data-bynk-open` so the

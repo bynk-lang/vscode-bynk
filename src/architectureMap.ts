@@ -25,9 +25,11 @@ import { diagramMessages } from "./diagramHost";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { modelCoverage } from "./modelCoverage";
 import { projectRootFor } from "./projectRoots";
+import { isShowDomainModel } from "./sequenceMessages";
 import type { ViewRefresh } from "./viewRefresh";
 import type { ArchModel, ArchPayload } from "./webview/architectureTypes";
 import type { AgentStateModel } from "./webview/stateTypes";
+import { allowedPageUri } from "./webviewHost";
 
 interface ArchitectureModelParams {
   textDocument: { uri: string };
@@ -99,11 +101,16 @@ export function registerArchitectureMap(
       // #217: the last coverage run's lines for the files the model's
       // declarations are in, if there is a run.
       const coverage = await coverageFor(client, model);
-      return { model, ...(coverage ? { coverage } : {}) };
+      return { model, uri: target.uri, ...(coverage ? { coverage } : {}) };
     },
     missMessage:
       "Bynk: no architecture model for this project (not a project file, or no committed analysis yet).",
-    onMessage: (message) => void shared.handle(message),
+    onMessage: (message) => {
+      if (shared.handle(message)) return;
+      if (isShowDomainModel(message) && allowedPageUri(message.uri)) {
+        void vscode.commands.executeCommand("bynk.showDomainModel", message.uri);
+      }
+    },
     onDispose: () => shared.dispose(),
   }, hub);
   context.subscriptions.push(

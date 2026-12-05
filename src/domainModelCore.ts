@@ -5,11 +5,10 @@
 //
 import type { CursorHint, DomainPayload } from "./webview/domainTypes";
 
-// Nothing here guesses. A fact the answer lacks (a field's target type, a
-// multiplicity, a unit's kind) is absent from the model, not derived from text; the
-// design's section 10 lists what to ask upstream. What the model does do is the
-// client's own work: keep only the references that name a declared type, invert them
-// ("referenced by"), walk neighbourhoods, filter, and read the boundary flags as marks.
+// Optional metadata from newer servers is kept when present; older answers still use
+// their type-level references. The client never derives targets or multiplicity from field
+// text. It also inverts references ("referenced by"), walks neighbourhoods, filters, and
+// reads the boundary flags as marks.
 
 /** The `kind` values the server says (`bynk-ide/src/types.rs`); anything else is `other`. */
 export type TypeKind = "record" | "sum" | "refined" | "alias" | "opaque" | "other";
@@ -49,6 +48,14 @@ export interface TypeField {
   type: string;
   /** The field has an initialiser. */
   default: boolean;
+  /** Resolved target ids and cardinalities, when supplied by newer servers. */
+  targets?: TypeTarget[];
+}
+
+export interface TypeTarget {
+  id: string;
+  multiplicity: string;
+  argOf?: string;
 }
 
 export interface TypeVariant {
@@ -77,6 +84,8 @@ export interface DomainType {
   unit: string;
   name: string;
   kind: TypeKind;
+  /** The declaration is an event whose body is still a record. */
+  event: boolean;
   /** The kind as the server wrote it, when it is not one this version knows. */
   rawKind?: string;
   fields: TypeField[];
@@ -100,6 +109,8 @@ export interface DomainType {
 export interface Edge {
   from: string;
   to: string;
+  /** The field and multiplicity, when the server supplies per-field targets. */
+  label?: string;
 }
 
 export interface DomainModel {
@@ -107,7 +118,9 @@ export interface DomainModel {
   types: Map<string, DomainType>;
   /** Every unit of the answer, sorted; a unit with no type is kept (a unit may declare none). */
   units: string[];
-  /** One edge per reference to a declared type, in `types` order; a self-reference is an edge. */
+  /** Unit kinds from newer servers, keyed by unit name. */
+  unitKinds: Map<string, string>;
+  /** Resolved field-target edges, or type-level references when targets are absent; self-references are kept. */
   edges: Edge[];
 }
 
@@ -168,7 +181,26 @@ function parseField(v: unknown): TypeField | undefined {
   const name = str(v.name);
   const type = str(v.type);
   if (name === undefined || type === undefined) return undefined;
-  return { name: clip(name), type: clip(type), default: v.default === true };
+  return {
+    name: clip(name),
+    type: clip(type),
+    default: v.default === true,
+    ...(Array.isArray(v.targets) ? { targets: parseTargets(v.targets) } : {}),
+  };
+}
+
+function parseTargets(v: unknown): TypeTarget[] {
+  if (!Array.isArray(v)) return [];
+  const targets: TypeTarget[] = [];
+  for (const item of v) {
+    if (!isObj(item)) continue;
+    const id = str(item.id);
+    const multiplicity = str(item.multiplicity);
+    if (!id || !multiplicity) continue;
+    const argOf = str(item.argOf);
+    targets.push({ id, multiplicity: clip(multiplicity), ...(argOf ? { argOf: clip(argOf) } : {}) });
+  }
+  return targets;
 }
 
 function parseFields(v: unknown): { fields: TypeField[]; more: number } {
@@ -243,6 +275,7 @@ function parseType(v: unknown): Parsed | undefined {
     unit,
     name: clip(name),
     kind,
+    event: v.event === true,
     ...(kind === "other" && rawKind !== undefined ? { rawKind: clip(rawKind) } : {}),
     fields: own.fields,
     variants,
@@ -309,13 +342,47 @@ export function parseTypeModel(raw: unknown): ParseResult {
     }
     type.references = [...references].sort();
     type.external = external;
-    for (const to of type.references) edges.push({ from: type.id, to });
+    const fields = [...type.fields, ...type.variants.flatMap((variant) => variant.fields)];
+    const targeted = new Set<string>();
+    for (const field of fields) {
+      for (const target of field.targets ?? []) {
+        if (!types.has(target.id)) continue;
+        targeted.add(target.id);
+        const multiplicity = multiplicityText(target.multiplicity);
+        const argumentType = target.argOf?.split(".").pop();
+        const argument = argumentType ? ` of ${argumentType}` : "";
+        edges.push({ from: type.id, to: target.id, label: `${field.name}: ${multiplicity}${argument}` });
+      }
+    }
+    for (const to of type.references) if (!targeted.has(to)) edges.push({ from: type.id, to });
   }
 
   const units = new Set<string>();
   if (Array.isArray(raw.units)) for (const unit of raw.units) if (typeof unit === "string") units.add(unit);
   for (const type of types.values()) units.add(type.unit);
-  return { ok: true, model: { types, units: [...units].sort(), edges }, notes };
+  const unitKinds = new Map<string, string>();
+  if (isObj(raw.unitKinds)) {
+    for (const [unit, kind] of Object.entries(raw.unitKinds)) if (typeof kind === "string") unitKinds.set(unit, clip(kind));
+  }
+  return { ok: true, model: { types, units: [...units].sort(), unitKinds, edges }, notes };
+}
+
+function multiplicityText(value: string): string {
+  switch (value) {
+    case "one":
+      return "1";
+    case "option":
+      return "0..1";
+    case "many":
+    case "set":
+      return "0..*";
+    case "mapKey":
+      return "key 0..*";
+    case "mapValue":
+      return "value 0..*";
+    default:
+      return value;
+  }
 }
 
 /** What the page says when the server cannot answer. */
@@ -519,7 +586,12 @@ export function filterModel(model: DomainModel, filter: Filter = {}): DomainMode
   const edges = model.edges.filter((edge) => types.has(edge.from) && types.has(edge.to));
   const kept = new Set<string>();
   for (const type of types.values()) kept.add(type.unit);
-  return { types, units: model.units.filter((unit) => kept.has(unit)), edges };
+  return {
+    types,
+    units: model.units.filter((unit) => kept.has(unit)),
+    unitKinds: new Map([...model.unitKinds].filter(([unit]) => kept.has(unit))),
+    edges,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -2,14 +2,14 @@
 // IR: the domain model as a UML class diagram (docs/design/domain-model-diagram.md, 4.1).
 //
 // - Each unit is a group, folded by default; opened, it holds a class box per type.
-//   The type model gives no unit kind (finding F3), so a unit has no stereotype.
+//   Newer answers include a unit kind; older answers leave the stereotype blank.
 // - A box has a stereotype (`«record»`), the name, the boundary marks in words under it,
 //   and a compartment: a record's fields, a sum's variants, a refined, alias or opaque
-//   type's base. The text is the server's, verbatim, so `lines: List[Line]` says its own
-//   multiplicity; no edge label does, until the server gives per-field targets (F1).
-// - A `has` edge runs from a type to each declared type it mentions. Between folded units
-//   the edges are lifted to the units and counted. A self-reference is no edge (a self-loop
-//   does not lay out); the box's tooltip says it.
+//   type's base. Field targets and multiplicities label edges when the server supplies them;
+//   older answers keep the unlabelled type-level references.
+// - A `has` edge runs to each resolved field target, or each type-level reference when targets
+//   are absent. Between folded units the edges are lifted to the units and counted. A
+//   self-reference is no edge (a self-loop does not lay out); the box's tooltip says it.
 //
 // Pure: no DOM, no `vscode`.
 
@@ -29,7 +29,7 @@ export const ids = {
   unit: (unit: string): string => `u:${unit}`,
   type: (id: string): string => `t:${id}`,
   item: (id: string, index: number): string => `i:${id}/${index}`,
-  edge: (from: string, to: string): string => `has:${from}>${to}`,
+  edge: (from: string, to: string, occurrence?: number): string => `has:${from}>${to}${occurrence === undefined ? "" : `#${occurrence}`}`,
 };
 
 /** The most type boxes drawn without asking. A project past it opens folded and an expansion that
@@ -133,7 +133,8 @@ const KIND_WORD: Record<DomainType["kind"], string> = {
  *  by event, stored in Cart.order`. The drawn text (a stereotype, a name, the marks, the lines) is
  *  fragments of it. */
 export function accessibleName(type: DomainType): string {
-  const parts = [type.name, `${type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind]} in ${type.unit}`];
+  const kind = type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind];
+  const parts = [type.name, `${kind} in ${type.unit}`];
   if (type.kind === "record") parts.push(type.fields.length + type.moreMembers === 0 ? "no fields" : plural(type.fields.length + type.moreMembers, "field"));
   if (type.kind === "sum") parts.push(plural(type.variants.length + type.moreMembers, "variant"));
   for (const mark of marksOf(type)) {
@@ -150,7 +151,7 @@ function typeNode(type: DomainType): StructNode {
     ref: { id: ids.type(type.id), loc: loc(type) },
     kind: KIND_NODE[type.kind],
     name: type.name,
-    stereotype: type.kind === "other" ? (type.rawKind ?? "type") : type.kind,
+    stereotype: type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : type.kind,
     detail: marks.length > 0 ? marks.map((m) => m.text).join(" · ") : null,
     children: [],
     expandable: false,
@@ -158,6 +159,7 @@ function typeNode(type: DomainType): StructNode {
     cycle: false,
     items: items(type),
     ...(marks.length > 0 ? { marked: true } : {}),
+    ...(marks.length > 0 ? { boundaryMarks: marks.map((mark) => mark.kind) } : {}),
     note: noteOf(type),
     // Every box offers its impact (#146): the ↗ link, and I on the selected box.
     opens: type.loc !== null,
@@ -196,7 +198,7 @@ export function listOf(model: DomainModel): ListUnit[] {
     byUnit.get(type.unit)?.push({
       id: type.id,
       name: type.name,
-      kind: type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind],
+      kind: type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind],
       marks: marksOf(type).map((m) => (m.kind === "stored" ? `stored in ${m.detail.join(" and ")}` : m.text)),
       lines: [...declarationLines(type), ...(type.moreMembers > 0 ? [`… and ${type.moreMembers} more`] : [])],
       mentions: type.references.filter((r) => r !== type.id).map((r) => (model.types.get(r)?.unit === type.unit ? (model.types.get(r)?.name ?? r) : r)),
@@ -236,7 +238,7 @@ export function toDomainDiagram(model: DomainModel, opts: DomainOptions): Struct
       ref: { id: ids.unit(unit), loc: null },
       kind: "unit",
       name: unit,
-      stereotype: null,
+      stereotype: model.unitKinds.get(unit) ?? null,
       detail: unitDetail(types),
       children: expanded ? types.map(typeNode) : [],
       expandable: types.length > 0 && !opts.fixedOpen,
@@ -251,25 +253,39 @@ export function toDomainDiagram(model: DomainModel, opts: DomainOptions): Struct
     if (!type) return undefined;
     return open(type.unit) ? { id: ids.type(id), folded: false } : { id: ids.unit(type.unit), folded: true };
   };
-  const counts = new Map<string, { source: string; target: string; count: number; lifted: boolean }>();
-  for (const edge of model.edges) {
+  const counts = new Map<string, { source: string; target: string; count: number }>();
+  const edges: StructEdge[] = [];
+  for (const [index, edge] of model.edges.entries()) {
     if (edge.from === edge.to) continue;
     const a = end(edge.from);
     const b = end(edge.to);
     if (!a || !b || a.id === b.id) continue;
+    if (!a.folded && !b.folded) {
+      edges.push({
+        ref: { id: ids.edge(a.id, b.id, edge.label === undefined ? undefined : index), loc: null },
+        kind: "has",
+        source: a.id,
+        target: b.id,
+        label: edge.label ?? null,
+        cycle: false,
+      });
+      continue;
+    }
     const key = ids.edge(a.id, b.id);
     const entry = counts.get(key);
     if (entry) entry.count++;
-    else counts.set(key, { source: a.id, target: b.id, count: 1, lifted: a.folded || b.folded });
+    else counts.set(key, { source: a.id, target: b.id, count: 1 });
   }
-  const edges: StructEdge[] = [...counts.entries()].map(([key, e]) => ({
-    ref: { id: key, loc: null },
-    kind: "has",
-    source: e.source,
-    target: e.target,
-    // A lifted edge stands for several references: say how many, in words, not by line weight.
-    label: e.lifted && e.count > 1 ? `×${e.count}` : null,
-    cycle: false,
-  }));
+  for (const [key, e] of counts) {
+    edges.push({
+      ref: { id: key, loc: null },
+      kind: "has",
+      source: e.source,
+      target: e.target,
+      // A lifted edge stands for several references: say how many, in words, not by line weight.
+      label: e.count > 1 ? `×${e.count}` : null,
+      cycle: false,
+    });
+  }
   return { nodes, edges };
 }
