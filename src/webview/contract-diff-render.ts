@@ -11,6 +11,14 @@ export function changeLabel(c: CdChange): string {
   return `${c.kind} ${c.unit}.${c.name}`;
 }
 
+/** What the server could not say about a change row, in plain words; `null` for a row it
+ *  classified. Shown with the row, so "unknown" is never left to be guessed at. */
+export function unknownSentence(c: CdChange): string | null {
+  return c.class === "unknown"
+    ? "Not classified: the file that declares it does not parse, so the server cannot say whether this change is compatible or breaking. Fix the syntax errors first."
+    : null;
+}
+
 /** One line for the header: how many of each, in the view's own words. The
  *  schema-change counts and the service-contract counts are separate groups,
  *  because "breaking" means a different thing in each (`bynk check` refuses a
@@ -18,7 +26,8 @@ export function changeLabel(c: CdChange): string {
  *  verdict). */
 export function summarySentence(model: CdModel): string {
   const breaking = model.changes.filter((c) => c.class === "breaking").length;
-  const compatible = model.changes.length - breaking;
+  const unknown = model.changes.filter((c) => c.class === "unknown").length;
+  const compatible = model.changes.filter((c) => c.class === "compatible").length;
   const moved = model.services.length;
   if (model.changes.length === 0 && moved === 0) return "No boundary changes since the lock.";
   const groups: string[] = [];
@@ -26,6 +35,7 @@ export function summarySentence(model: CdModel): string {
     const kinds: string[] = [];
     if (breaking > 0) kinds.push(`${breaking} breaking`);
     if (compatible > 0) kinds.push(`${compatible} compatible`);
+    if (unknown > 0) kinds.push(`${unknown} not classified`);
     groups.push(`${kinds.join(", ")} schema change${model.changes.length === 1 ? "" : "s"}`);
   }
   if (moved > 0) groups.push(`${moved} service contract${moved === 1 ? "" : "s"} changed${serviceVerdicts(model.services)}`);
@@ -41,6 +51,8 @@ function serviceVerdicts(services: CdService[]): string {
   const parts: string[] = [];
   if (breaking > 0) parts.push(`${breaking} breaking`);
   if (compatible > 0) parts.push(`${compatible} compatible for callers`);
+  const unknown = services.filter((s) => s.status === "unknown").length;
+  if (unknown > 0) parts.push(`${unknown} not classified`);
   return parts.length > 0 ? ` (${parts.join(", ")})` : "";
 }
 
@@ -73,6 +85,10 @@ export function ledgerSentence(state: CdLedgerState, rows: number): string | nul
   }
 }
 
+/** What an `unknown` service row means, in plain words. */
+export const UNKNOWN_SERVICE_SENTENCE =
+  "Not classified: a file that does not parse could be the one that provides it, so it is not known to be removed. Fix the syntax errors first.";
+
 export function serviceSentence(s: CdService): string {
   switch (s.status) {
     case "changed":
@@ -81,6 +97,8 @@ export function serviceSentence(s: CdService): string {
       return `${s.service}: not in the live record (now ${short(s.current)})`;
     case "removed":
       return `${s.service}: live as ${short(s.live)}, no longer provided`;
+    case "unknown":
+      return `${s.service}: live as ${short(s.live)}, not provided by any file that parses. ${UNKNOWN_SERVICE_SENTENCE}`;
   }
 }
 
@@ -99,6 +117,7 @@ export function serviceClass(s: CdService): string {
 /** The row's style class. Neither verdict gets the schema table's green: a
  *  service change is refused at deploy either way. */
 export function serviceRowClass(s: CdService): string {
+  if (s.status === "unknown") return "cd-row cd-unknown";
   if (!s.compat) return "cd-row cd-changed";
   return s.compat.verdict === "breaking" ? "cd-row cd-breaking" : "cd-row cd-service-compatible";
 }
@@ -145,6 +164,9 @@ export function serviceNote(services: CdService[]): string {
   note += services.some((s) => s.compat?.verdict === "compatible") ? ", even when the change is compatible for callers." : ".";
   // Only a changed row can carry a verdict: an added or removed service has
   // no live contract to compare with.
+  if (services.some((s) => s.status === "unknown")) {
+    note += " A row marked unknown is a live service that may be provided by a file that does not parse, so it is not counted as removed.";
+  }
   if (services.some((s) => s.status === "changed" && !s.compat)) {
     note += " A changed row with no verdict has no recorded structure to classify yet; the next whole-project deploy records it.";
   }
@@ -206,7 +228,7 @@ export function renderContractDiff(root: HTMLElement, payload: CdPayload, reveal
       row.append(
         el("td", "cd-class", c.class),
         el("td", "cd-name", changeLabel(c)),
-        el("td", "cd-detail", `${c.detail} (locked at v${c.lockedVersion})`),
+        el("td", "cd-detail", [`${c.detail} (locked at v${c.lockedVersion})`, unknownSentence(c)].filter((t) => t !== null).join(" ")),
       );
       clickable(row, c.loc, reveal);
       table.append(row);

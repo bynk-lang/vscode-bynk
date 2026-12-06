@@ -14,6 +14,7 @@ import {
   serviceRowClass,
   serviceSentence,
   summarySentence,
+  unknownSentence,
 } from "../../src/webview/contract-diff-render";
 import type { CdChange, CdCompat, CdModel, CdService } from "../../src/webview/contractDiffTypes";
 
@@ -45,6 +46,24 @@ describe("summarySentence", () => {
       changes: [change("A", "breaking"), change("B", "compatible"), change("C", "compatible")],
     });
     assert.strictEqual(summarySentence(m), "1 breaking, 2 compatible schema changes.");
+  });
+
+  it("counts a row the server could not classify on its own, never as compatible", () => {
+    const m = model({ changes: [change("A", "breaking"), change("B", "unknown"), change("C", "compatible")] });
+    assert.strictEqual(summarySentence(m), "1 breaking, 1 compatible, 1 not classified schema changes.");
+    assert.strictEqual(summarySentence(model({ changes: [change("B", "unknown")] })), "1 not classified schema change.");
+  });
+
+  it("says in plain words what an unknown row is, and nothing for the others", () => {
+    assert.match(unknownSentence(change("B", "unknown")) ?? "", /does not parse/);
+    assert.strictEqual(unknownSentence(change("A", "breaking")), null);
+    assert.strictEqual(unknownSentence(change("C", "compatible")), null);
+  });
+
+  it("counts an unknown service row as not classified", () => {
+    const svc: CdService = { environment: "default", context: "c", service: "s", status: "unknown", live: "aaaaaaaa", current: null, compat: null, loc: null };
+    assert.strictEqual(summarySentence(model({ services: [svc] })), "1 service contract changed (1 not classified).");
+    assert.ok(serviceNote([svc]).includes("does not parse"));
   });
 
   it("counts service contracts as changed when none has a verdict", () => {
@@ -117,6 +136,10 @@ describe("labels", () => {
     assert.strictEqual(serviceSentence(s), "charge: contract aaaaaaaa → bbbbbbbb");
     assert.ok(serviceSentence({ ...s, status: "added", live: null }).includes("not in the live record"));
     assert.ok(serviceSentence({ ...s, status: "removed", current: null }).includes("no longer provided"));
+    const unknown = serviceSentence({ ...s, status: "unknown", current: null });
+    assert.ok(unknown.includes("not provided by any file that parses"), unknown);
+    assert.ok(unknown.includes("not known to be removed"), unknown);
+    assert.ok(!unknown.includes("no longer provided"), "an unknown row is never worded as removed");
   });
 });
 
@@ -150,6 +173,10 @@ describe("serviceRowClass", () => {
     current: "bbbbbbbbbbbbbbbb",
     compat,
     loc: null,
+  });
+
+  it("gives an unknown service its own style, never the changed one", () => {
+    assert.strictEqual(serviceRowClass({ ...row(null), status: "unknown", current: null }), "cd-row cd-unknown");
   });
 
   it("never styles a service verdict as the schema table's passing compatible", () => {

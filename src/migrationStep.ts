@@ -24,6 +24,7 @@ import {
   pickRefusalMessage,
   pickStepAction,
   readLockedShape,
+  shownState,
   StepTracker,
   stepFromOf,
   stateLabel,
@@ -151,7 +152,7 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
   const lockText = await readLock(root);
   const prefix = `${rootKey}|`;
   const out: PendingClass[] = [];
-  const evaluated: { key: string; cls: string; unit: string; name: string; state: StepState; detail: string }[] = [];
+  const evaluated: { key: string; cls: string; unit: string; name: string; state: StepState; detail: string; held?: boolean }[] = [];
 
   const read = async (unit: string, name: string, row: CdChange | undefined, stepFrom: number | undefined): Promise<StepState> => {
     const cls = `${unit}.${name}`;
@@ -172,7 +173,7 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
 
   for (const c of changes) {
     const key = `${prefix}${c.unit}.${c.name}`;
-    evaluated.push({ key, cls: `${c.unit}.${c.name}`, unit: c.unit, name: c.name, state: await read(c.unit, c.name, c, stepFromOf(tracker.last(key))), detail: c.detail });
+    evaluated.push({ key, cls: `${c.unit}.${c.name}`, unit: c.unit, name: c.name, state: await read(c.unit, c.name, c, stepFromOf(tracker.last(key))), detail: c.detail, held: c.class === "unknown" });
   }
   // A class that was waiting and has no row now: the lock may have moved past its step.
   for (const key of tracker.keys().filter((k) => k.startsWith(prefix))) {
@@ -189,8 +190,9 @@ export async function pendingClasses(host: StepHost, root: vscode.Uri, fresh = f
   for (const e of evaluated) {
     const message = announcementFor(current ? tracker.update(e.key, e.cls, e.state) : undefined, e.cls, quietFor);
     if (message) void vscode.window.showInformationMessage(`Bynk: ${message}`);
-    if (e.state.state === "needs" || e.state.state === "incomplete" || e.state.state === "accepted") {
-      out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: e.state, detail: e.detail });
+    const shown = shownState(e.state, e.held === true, tracker.last(e.key));
+    if (shown.state === "needs" || shown.state === "incomplete" || shown.state === "accepted") {
+      out.push({ root, cls: e.cls, unit: e.unit, name: e.name, state: shown, detail: e.detail });
     }
   }
   return out;

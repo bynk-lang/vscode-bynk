@@ -1,0 +1,779 @@
+{
+  "types": [
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          },
+          {
+            "id": "shop.orders.Cart",
+            "kind": "agent"
+          }
+        ],
+        "store": [
+          "shop.orders.Cart.order"
+        ],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 27,
+            "line": 2
+          },
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/catalog.bynk"
+      },
+      "fields": [
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 17,
+              "line": 2
+            },
+            "start": {
+              "character": 14,
+              "line": 2
+            }
+          },
+          "name": "sku",
+          "targets": [],
+          "type": "String"
+        }
+      ],
+      "id": "shop.catalog.Line",
+      "kind": "record",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 9,
+            "line": 2
+          },
+          "start": {
+            "character": 5,
+            "line": 2
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/catalog.bynk"
+      },
+      "name": "Line",
+      "references": [],
+      "typeParams": [],
+      "unit": "shop.catalog",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "store": [],
+        "wire": false
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 29,
+            "line": 6
+          },
+          "start": {
+            "character": 0,
+            "line": 6
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [],
+      "id": "shop.orders.Age",
+      "kind": "refined",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 8,
+            "line": 6
+          },
+          "start": {
+            "character": 5,
+            "line": 6
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Age",
+      "references": [],
+      "refines": {
+        "base": "Int",
+        "predicates": [
+          "Positive"
+        ]
+      },
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          },
+          {
+            "id": "shop.orders.Cart",
+            "kind": "agent"
+          }
+        ],
+        "store": [
+          "shop.orders.Cart.order"
+        ],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 26,
+            "line": 7
+          },
+          "start": {
+            "character": 0,
+            "line": 7
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 21,
+              "line": 7
+            },
+            "start": {
+              "character": 16,
+              "line": 7
+            }
+          },
+          "name": "value",
+          "targets": [],
+          "type": "T"
+        }
+      ],
+      "id": "shop.orders.Box",
+      "kind": "record",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 8,
+            "line": 7
+          },
+          "start": {
+            "character": 5,
+            "line": 7
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Box",
+      "references": [],
+      "typeParams": [
+        {
+          "bounds": [],
+          "name": "T"
+        }
+      ],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ],
+        "store": [],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "event": true,
+      "extent": {
+        "range": {
+          "end": {
+            "character": 36,
+            "line": 19
+          },
+          "start": {
+            "character": 0,
+            "line": 19
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 27,
+              "line": 19
+            },
+            "start": {
+              "character": 22,
+              "line": 19
+            }
+          },
+          "name": "order",
+          "targets": [
+            {
+              "id": "shop.orders.Order",
+              "multiplicity": "one"
+            }
+          ],
+          "type": "Order"
+        }
+      ],
+      "id": "shop.orders.CartChanged",
+      "kind": "record",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 17,
+            "line": 19
+          },
+          "start": {
+            "character": 6,
+            "line": 19
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "CartChanged",
+      "references": [
+        "shop.orders.Order"
+      ],
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          },
+          {
+            "id": "shop.orders.Cart",
+            "kind": "agent"
+          }
+        ],
+        "store": [
+          "shop.orders.Cart.order"
+        ],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 43,
+            "line": 16
+          },
+          "start": {
+            "character": 0,
+            "line": 16
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [],
+      "id": "shop.orders.Lines",
+      "kind": "refined",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 10,
+            "line": 16
+          },
+          "start": {
+            "character": 5,
+            "line": 16
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Lines",
+      "references": [
+        "shop.catalog.Line"
+      ],
+      "refines": {
+        "base": "List[Line]",
+        "predicates": [
+          "MaxLength(50)"
+        ],
+        "targets": [
+          {
+            "id": "shop.catalog.Line",
+            "multiplicity": "many"
+          }
+        ]
+      },
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          },
+          {
+            "id": "shop.orders.Cart",
+            "kind": "agent"
+          }
+        ],
+        "store": [
+          "shop.orders.Cart.order"
+        ],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 1,
+            "line": 15
+          },
+          "start": {
+            "character": 0,
+            "line": 10
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 4,
+              "line": 11
+            },
+            "start": {
+              "character": 2,
+              "line": 11
+            }
+          },
+          "name": "id",
+          "targets": [
+            {
+              "id": "shop.orders.OrderId",
+              "multiplicity": "one"
+            }
+          ],
+          "type": "OrderId"
+        },
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 7,
+              "line": 12
+            },
+            "start": {
+              "character": 2,
+              "line": 12
+            }
+          },
+          "name": "lines",
+          "targets": [
+            {
+              "id": "shop.orders.Lines",
+              "multiplicity": "one"
+            }
+          ],
+          "type": "Lines"
+        },
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 6,
+              "line": 13
+            },
+            "start": {
+              "character": 2,
+              "line": 13
+            }
+          },
+          "name": "next",
+          "targets": [
+            {
+              "id": "shop.orders.Order",
+              "multiplicity": "option"
+            }
+          ],
+          "type": "Option[Order]"
+        },
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 5,
+              "line": 14
+            },
+            "start": {
+              "character": 2,
+              "line": 14
+            }
+          },
+          "name": "box",
+          "targets": [
+            {
+              "id": "shop.orders.Box",
+              "multiplicity": "one"
+            },
+            {
+              "argOf": "shop.orders.Box",
+              "id": "shop.catalog.Line",
+              "multiplicity": "one"
+            }
+          ],
+          "type": "Box[Line]"
+        }
+      ],
+      "id": "shop.orders.Order",
+      "kind": "record",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 10,
+            "line": 10
+          },
+          "start": {
+            "character": 5,
+            "line": 10
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Order",
+      "references": [
+        "shop.catalog.Line",
+        "shop.orders.Box",
+        "shop.orders.Lines",
+        "shop.orders.Order",
+        "shop.orders.OrderId"
+      ],
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "locked": "event",
+        "lockedBy": [
+          {
+            "id": "shop.orders.CartChanged",
+            "kind": "event"
+          },
+          {
+            "id": "shop.orders.Cart",
+            "kind": "agent"
+          }
+        ],
+        "store": [
+          "shop.orders.Cart.order"
+        ],
+        "wire": true,
+        "wireRoots": [
+          {
+            "event": "shop.orders.CartChanged",
+            "kind": "event"
+          }
+        ]
+      },
+      "doc": "An order's identifier.",
+      "extent": {
+        "range": {
+          "end": {
+            "character": 21,
+            "line": 5
+          },
+          "start": {
+            "character": 0,
+            "line": 5
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [],
+      "id": "shop.orders.OrderId",
+      "kind": "alias",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 12,
+            "line": 5
+          },
+          "start": {
+            "character": 5,
+            "line": 5
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "OrderId",
+      "references": [],
+      "refines": {
+        "base": "String",
+        "predicates": []
+      },
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "store": [],
+        "wire": false
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 45,
+            "line": 8
+          },
+          "start": {
+            "character": 0,
+            "line": 8
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [],
+      "id": "shop.orders.State",
+      "kind": "sum",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 10,
+            "line": 8
+          },
+          "start": {
+            "character": 5,
+            "line": 8
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "State",
+      "references": [
+        "shop.catalog.Line"
+      ],
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": [
+        {
+          "fields": [
+            {
+              "default": false,
+              "loc": {
+                "end": {
+                  "character": 26,
+                  "line": 8
+                },
+                "start": {
+                  "character": 22,
+                  "line": 8
+                }
+              },
+              "name": "line",
+              "targets": [
+                {
+                  "id": "shop.catalog.Line",
+                  "multiplicity": "one"
+                }
+              ],
+              "type": "Line"
+            }
+          ],
+          "loc": {
+            "end": {
+              "character": 21,
+              "line": 8
+            },
+            "start": {
+              "character": 15,
+              "line": 8
+            }
+          },
+          "name": "Placed"
+        },
+        {
+          "fields": [],
+          "loc": {
+            "end": {
+              "character": 45,
+              "line": 8
+            },
+            "start": {
+              "character": 36,
+              "line": 8
+            }
+          },
+          "name": "Cancelled"
+        }
+      ]
+    },
+    {
+      "boundary": {
+        "store": [],
+        "wire": false
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 26,
+            "line": 9
+          },
+          "start": {
+            "character": 0,
+            "line": 9
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [],
+      "id": "shop.orders.Token",
+      "kind": "opaque",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 10,
+            "line": 9
+          },
+          "start": {
+            "character": 5,
+            "line": 9
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Token",
+      "references": [],
+      "refines": {
+        "base": "String",
+        "predicates": []
+      },
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    },
+    {
+      "boundary": {
+        "store": [],
+        "wire": false
+      },
+      "extent": {
+        "range": {
+          "end": {
+            "character": 24,
+            "line": 17
+          },
+          "start": {
+            "character": 0,
+            "line": 17
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "fields": [
+        {
+          "default": false,
+          "loc": {
+            "end": {
+              "character": 17,
+              "line": 17
+            },
+            "start": {
+              "character": 16,
+              "line": 17
+            }
+          },
+          "name": "n",
+          "targets": [],
+          "type": "Int"
+        }
+      ],
+      "id": "shop.orders.Unused",
+      "kind": "record",
+      "loc": {
+        "range": {
+          "end": {
+            "character": 11,
+            "line": 17
+          },
+          "start": {
+            "character": 5,
+            "line": 17
+          }
+        },
+        "uri": "file:///PROJECT/src/shop/orders.bynk"
+      },
+      "name": "Unused",
+      "references": [],
+      "typeParams": [],
+      "unit": "shop.orders",
+      "variants": []
+    }
+  ],
+  "unitKinds": {
+    "shop.catalog": "commons",
+    "shop.orders": "context"
+  },
+  "units": [
+    "shop.catalog",
+    "shop.orders"
+  ]
+}
