@@ -52,6 +52,20 @@ await esbuild.build({
   logOverride: { "empty-import-meta": "silent" },
 });
 
+// #272: desktop VS Code runs the same worker in a Node worker thread, through this shim.
+// It is the thread's entry and requires the server by path, so it is built apart from it.
+await esbuild.build({
+  absWorkingDir: root,
+  bundle: true,
+  platform: "node",
+  target: "node18",
+  minify,
+  sourcemap: !minify,
+  entryPoints: ["src/web/nodeWorker.ts"],
+  outfile: "out/web/node-worker.js",
+  format: "cjs",
+});
+
 mkdirSync(`${root}out/web`, { recursive: true });
 copyFileSync(module, `${root}out/web/bynk_wasm_bg.wasm`);
-console.log("built out/web/ (extension.js, server.js, bynk_wasm_bg.wasm)");
+console.log("built out/web/ (extension.js, server.js, node-worker.js, bynk_wasm_bg.wasm)");

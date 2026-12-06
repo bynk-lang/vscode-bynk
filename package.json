@@ -22,7 +22,7 @@
     },
     "virtualWorkspaces": {
       "supported": "limited",
-      "description": "On vscode.dev and github.dev, syntax highlighting, diagnostics, hover, completion and the playground work. In desktop VS Code on a virtual folder (such as GitHub Repositories), only syntax highlighting, snippets and the playground work. Features that run the `bynk` command-line tool or a local language server (tests, debugging, the dev server, deploy, dependencies and the project views) need a local folder."
+      "description": "On vscode.dev and github.dev, and in desktop VS Code on a virtual folder (such as GitHub Repositories), syntax highlighting, snippets, diagnostics, hover, completion and the playground work: the language features come from the WebAssembly compiler, which reads the folder through VS Code. In a workspace that mixes a local folder with a virtual one, the local folder uses the local language server and the virtual folder uses the WebAssembly one. Features that run the `bynk` command-line tool or the local language server (tests, debugging, the dev server, deploy, dependencies, navigation, rename and the project views) need a local folder."
     }
   },
   "categories": [
@@ -1171,7 +1171,7 @@
         },
         {
           "command": "bynk.showServerOutput",
-          "when": "(editorLangId == bynk || bynk.hasProject) && (isWeb || !virtualWorkspace)"
+          "when": "editorLangId == bynk || bynk.hasProject"
         },
         {
           "command": "bynk.showSequenceDiagram",
@@ -2305,6 +2305,7 @@
     "build:web": "node scripts/build-web.mjs",
     "check": "tsc -p . --noEmit",
     "check:contract": "node scripts/check-contract.mjs",
+    "test:worker": "node --test scripts/node-worker.test.mjs",
     "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/virtual-workspaces.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "npm run build && npx @vscode/vsce package",
