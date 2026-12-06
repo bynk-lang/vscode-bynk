@@ -47,6 +47,9 @@ jobs:
         run: npm run fetch:wasm
       - run: npm run build:web
       - run: node scripts/check-bundle.mjs --web
+      # #272: the worker server in a Node worker thread, as desktop VS Code runs it on a virtual folder.
+      - name: Node worker host for virtual folders
+        run: npm run test:worker
       # Not verified in the old repo's composite action form: this installs
       # Chromium directly.
       - run: npx playwright install --with-deps chromium
