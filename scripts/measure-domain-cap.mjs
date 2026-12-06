@@ -17,7 +17,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+import { root } from "./release-assets.mjs";
+
 const out = (p) => import(pathToFileURL(path.join(root, "out/src", p)).href);
 const { parseTypeModel } = await out("domainModelCore.js");
 const { toDomainDiagram } = await out("diagram/structure/domain.js");
@@ -52,7 +53,7 @@ export function generate(dir, n) {
   return first;
 }
 
-const uri = (p) => `file://${p}`;
+const uri = (p) => pathToFileURL(p).href;
 
 async function request(server, dir, file, timeoutMs = 120_000) {
   const child = spawn(server, [], { stdio: ["pipe", "pipe", "ignore"] });
@@ -83,14 +84,13 @@ async function request(server, dir, file, timeoutMs = 120_000) {
     send({ jsonrpc: "2.0", method: "initialized", params: {} });
     send({ jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri: uri(file), languageId: "bynk", version: 1, text: fs.readFileSync(file, "utf8") } } });
     const start = performance.now();
-    let first = 0; // the first answer's time, null until analysis lands: includes analysis
     let last = 0;
     for (;;) {
       const t0 = performance.now();
       const res = await ask("bynk/typeModel", { textDocument: { uri: uri(file) } });
       last = performance.now() - t0;
       if (res.result) {
-        first = performance.now() - start;
+        const first = performance.now() - start; // includes the analysis
         // Ask once more: the answer of a committed round, without the analysis wait.
         const t1 = performance.now();
         const again = await ask("bynk/typeModel", { textDocument: { uri: uri(file) } });
@@ -104,7 +104,7 @@ async function request(server, dir, file, timeoutMs = 120_000) {
   }
 }
 
-const server = path.join(root, ".bynk-test-bin", "bynk-lsp");
+const server = path.join(root, ".bynk-test-bin", process.platform === "win32" ? "bynk-lsp.exe" : "bynk-lsp");
 const sizes = process.argv.slice(2).map(Number).filter(Boolean);
 const rows = [];
 for (const n of sizes.length ? sizes : [100, 150, 300, 600]) {

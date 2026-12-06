@@ -10,7 +10,7 @@ import path from "node:path";
 import { root } from "./release-assets.mjs";
 
 const wasm = path.join(root, "wasm");
-const exported = [...fs.readFileSync(path.join(wasm, "bynk_wasm.d.ts"), "utf8").matchAll(/^export function (\w+)/gm)].map((m) => m[1]);
+const exported = [...fs.readFileSync(path.join(wasm, "bynk_wasm.js"), "utf8").matchAll(/^export function (\w+)/gm)].map((m) => m[1]);
 const binary = fs.readFileSync(path.join(wasm, "bynk_wasm_bg.wasm")).toString("latin1");
 const mentions = /type_?model|typeModel/i.test(binary);
 console.log(`exports: ${exported.join(", ")}`);
