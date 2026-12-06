@@ -10,6 +10,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { isAllVirtual, registerLocalCommand } from "./virtualWorkspace";
 import { activateVirtual } from "./virtualActivation";
+import { startVirtualServer, watchServerPlan } from "./virtualServer";
 import {
   LanguageClient,
   LanguageClientOptions,
@@ -82,10 +83,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // #270: every workspace folder is virtual (GitHub Repositories, ...). `bynk` and
   // `bynk-lsp` need a local folder, so nothing that runs them is registered.
+  watchServerPlan(context);
   if (isAllVirtual()) {
     activateVirtual(context, output);
     return;
   }
+  // #272: a virtual folder next to the local ones gets the wasm server beside `bynk-lsp`
+  // (the local server's selector stays `file:` only). A no-op for a local-only workspace.
+  void startVirtualServer(context, output);
 
   projectNameItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,

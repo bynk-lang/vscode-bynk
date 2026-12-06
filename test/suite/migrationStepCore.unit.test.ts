@@ -24,9 +24,11 @@ import {
   pickRefusalMessage,
   pickStepAction,
   readLockedShape,
+  shownState,
   stateLabel,
   writtenMessage,
   CARRIED_BY_STEP,
+  FILE_DOES_NOT_PARSE,
   NO_LONGER_DECLARED,
   type ActionInfo,
   type StateInput,
@@ -65,6 +67,27 @@ describe("migrationStepCore: classifyStep", () => {
       { parseError: true, declaresClass: true, hasStep: true, lockVersion: 1, stepFrom: 1 },
       { state: "unknown" },
     ],
+    // The newer compiler's row for a file that does not parse (bynk main, #238).
+    [
+      "an `unknown` row (the file does not parse) with a step written: incomplete, the file does not parse, whatever the diagnostics say yet",
+      { row: { class: "unknown", lockedVersion: 1, detail: FILE_DOES_NOT_PARSE, hasLoc: true }, parseError: false, declaresClass: true, hasStep: true, lockVersion: 1 },
+      { state: "incomplete", from: 1, parseError: true },
+    ],
+    [
+      "an `unknown` row with no step is unknown, never 'needs a step' and never a removal",
+      { row: { class: "unknown", lockedVersion: 1, detail: FILE_DOES_NOT_PARSE, hasLoc: true }, parseError: true, declaresClass: true, hasStep: false, lockVersion: 1 },
+      { state: "unknown" },
+    ],
+    [
+      "an `unknown` row that no longer declares the class is not a removal either",
+      { row: { class: "unknown", lockedVersion: 1, detail: FILE_DOES_NOT_PARSE, hasLoc: true }, parseError: true, declaresClass: false, hasStep: false, lockVersion: 1 },
+      { state: "unknown" },
+    ],
+    [
+      "a stale `unknown` row (the lock has moved since) is unknown",
+      { row: { class: "unknown", lockedVersion: 1, detail: FILE_DOES_NOT_PARSE, hasLoc: true }, parseError: true, declaresClass: true, hasStep: true, lockVersion: 2 },
+      { state: "unknown" },
+    ],
     ["a parse error on a file that no longer declares the class is a removal", { row: { class: "breaking", lockedVersion: 1, detail: NO_LONGER_DECLARED, hasLoc: false }, parseError: true, declaresClass: false, hasStep: false, lockVersion: 1 }, { state: "removed" }],
     ["no row, lock moved past the step: recorded", { parseError: false, declaresClass: true, hasStep: true, lockVersion: 2, stepFrom: 1 }, { state: "recorded", version: 2 }],
     ["no row, nothing pending", { parseError: false, declaresClass: true, hasStep: false, lockVersion: 1 }, { state: "none" }],
@@ -79,6 +102,29 @@ describe("migrationStepCore: classifyStep", () => {
     const a = classifyStep({ row: retyped, parseError: false, declaresClass: true, hasStep: false, lockVersion: 1 });
     const b = classifyStep({ row: { ...retyped, lockedVersion: 3 }, parseError: false, declaresClass: true, hasStep: true, lockVersion: 3 });
     assert.deepStrictEqual([a.state, b.state], ["needs", "incomplete"]);
+  });
+
+  describe("shownState: a class whose file stops parsing keeps its row", () => {
+    const needs: StepState = { state: "needs", from: 1 };
+    const unknown: StepState = { state: "unknown" };
+    it("a held unknown shows the last tracked state", () => {
+      assert.deepStrictEqual(shownState(unknown, true, needs), needs);
+      assert.deepStrictEqual(shownState(unknown, true, { state: "incomplete", from: 1, parseError: true }), { state: "incomplete", from: 1, parseError: true });
+    });
+    it("a held unknown with nothing tracked shows nothing new", () => {
+      assert.deepStrictEqual(shownState(unknown, true, undefined), unknown);
+    });
+    it("an unknown that is not held (a stale row) is not replaced", () => {
+      assert.deepStrictEqual(shownState(unknown, false, needs), unknown);
+    });
+    it("a known state is never replaced by an older one", () => {
+      const accepted: StepState = { state: "accepted", from: 1 };
+      assert.deepStrictEqual(shownState(accepted, true, needs), accepted);
+    });
+  });
+
+  it("an `unknown` row is not pending: it says nothing is known, so it is not a step to write", () => {
+    assert.deepStrictEqual(pendingAgentRows([{ kind: "agent", class: "unknown" }]), []);
   });
 
   it("pendingAgentRows keeps breaking agent rows only", () => {

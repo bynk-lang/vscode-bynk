@@ -10,11 +10,14 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 import { lazyFeatures } from "./lazy-features.mjs";
+import { onDemandBundles } from "./server-bundles.mjs";
 import { webviewEntries } from "./webview-entries.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const watch = process.argv.includes("--watch");
 
+// Everything built to `out/features/`: the lazy features and the on-demand bundles (#272).
+const featureBundles = [...lazyFeatures, ...onDemandBundles];
 const views = webviewEntries();
 if (views.length === 0) throw new Error("no `// @webview-entry` files in src/webview/");
 
@@ -62,9 +65,9 @@ async function sharedWithCore() {
   const probe = (options) => esbuild.build({ ...options, sourcemap: false, write: false, metafile: true, logLevel: "silent" });
   const core = inputsOf(await probe({ ...nodeOptions, entryPoints: ["src/extension.ts"], outfile: "out/extension.js" }));
   const shared = new Set();
-  for (const { name, entry } of lazyFeatures) {
+  for (const { name, entry, conditions } of featureBundles) {
     if (core.has(entry)) throw new Error(`${entry} is in the core bundle: src/extension.ts reaches it other than as a type, so \`out/features/${name}.js\` would not be lazy`);
-    const feature = inputsOf(await probe({ ...nodeOptions, entryPoints: [entry], outfile: `out/features/${name}.js` }));
+    const feature = inputsOf(await probe({ ...nodeOptions, ...(conditions && { conditions }), entryPoints: [entry], outfile: `out/features/${name}.js` }));
     // Only our own modules are shared: a package is duplicated, since the core would export it
     // wrapped for ESM (`__toESM`), which breaks a package whose `module.exports` is a function.
     for (const file of feature) if (core.has(file) && file.startsWith("src/")) shared.add(file);
@@ -122,8 +125,9 @@ const builds = [
     outfile: "out/extension.js",
     plugins: [coreEntry(shared)],
   },
-  ...lazyFeatures.map(({ name, entry }) => ({
+  ...featureBundles.map(({ name, entry, conditions }) => ({
     ...nodeOptions,
+    ...(conditions && { conditions }),
     entryPoints: [entry],
     outfile: `out/features/${name}.js`,
     external: ["vscode", "../extension.js"],
@@ -142,8 +146,8 @@ const builds = [
 
 if (watch) {
   for (const options of builds) await (await esbuild.context(options)).watch();
-  console.log(`watching out/extension.js, ${lazyFeatures.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`watching out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 } else {
   await Promise.all(builds.map((options) => esbuild.build(options)));
-  console.log(`built out/extension.js, ${lazyFeatures.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`built out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 }

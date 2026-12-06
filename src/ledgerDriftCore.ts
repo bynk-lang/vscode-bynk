@@ -142,15 +142,17 @@ export function parseDeployLock(text: string): LedgerEnvironment[] {
 // Drift
 
 /** How a context's live contracts stand against the working tree. */
-export type DriftState = "in-sync" | "compatible" | "breaking" | "changed" | "added" | "removed";
+export type DriftState = "in-sync" | "compatible" | "breaking" | "changed" | "added" | "removed" | "unknown";
 
 const SEVERITY: Record<DriftState, number> = {
   "in-sync": 0,
   added: 1,
   compatible: 2,
   removed: 3,
-  changed: 4,
-  breaking: 5,
+  // Not known to be in sync, and not known to be gone: worse than a removal, short of a change.
+  unknown: 4,
+  changed: 5,
+  breaking: 6,
 };
 
 /** One service row's drift: the compatibility verdict when the ledger and the
@@ -158,6 +160,7 @@ const SEVERITY: Record<DriftState, number> = {
 export function serviceDrift(s: CdService): DriftState {
   if (s.status === "added") return "added";
   if (s.status === "removed") return "removed";
+  if (s.status === "unknown") return "unknown";
   return s.compat?.verdict ?? "changed";
 }
 
@@ -173,6 +176,7 @@ const DRIFT_LABEL: Record<DriftState, string> = {
   changed: "contract changed",
   added: "new service",
   removed: "service removed",
+  unknown: "not classified (a file does not parse)",
 };
 
 export function driftLabel(s: DriftState): string {

@@ -93,6 +93,13 @@ describe("drift", () => {
     assert.strictEqual(serviceDrift(row({ compat: { verdict: "compatible", reasons: [] } })), "compatible");
     assert.strictEqual(serviceDrift(row({ status: "added" })), "added");
     assert.strictEqual(serviceDrift(row({ status: "removed" })), "removed");
+    assert.strictEqual(serviceDrift(row({ status: "unknown" })), "unknown");
+  });
+
+  it("ranks an unknown service above a removal and below a change", () => {
+    assert.strictEqual(worstDrift(["removed", "unknown"]), "unknown");
+    assert.strictEqual(worstDrift(["unknown", "changed"]), "changed");
+    assert.strictEqual(worstDrift(["in-sync", "unknown"]), "unknown");
   });
 
   it("takes the worst state", () => {

@@ -178,6 +178,12 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(visibleTypeCount(REAL_MODEL, new Set(["shop.orders", "shop.catalog", "gone"])), 10);
   });
 
+  it("keeps the soft cap at the measured 300 types (#327)", () => {
+    assert.strictEqual(TYPE_CAP, 300);
+    assert.strictEqual(needsConfirmation(300, 0), false);
+    assert.strictEqual(needsConfirmation(301, 0), true);
+  });
+
   it("asks once past the cap, and again only when a later opening goes well past what was accepted", () => {
     assert.strictEqual(needsConfirmation(TYPE_CAP, 0), false);
     assert.strictEqual(needsConfirmation(TYPE_CAP + 1, 0), true);
@@ -393,7 +399,8 @@ describe("the domain model page (jsdom, #220)", function () {
 
   it("asks again when a later opening goes well past what the reader accepted, and again after folding back", async () => {
     const unit = (name: string, n: number) => Array.from({ length: n }, (_, i) => entry(`${name}.T${String(i).padStart(4, "0")}`));
-    await start({ kind: "answer", answer: answer(...unit("a", 100), ...unit("b", 100), ...unit("c", 400)) });
+    const part = (2 * TYPE_CAP) / 3; // two of them pass the cap, one does not
+    await start({ kind: "answer", answer: answer(...unit("a", part), ...unit("b", part), ...unit("c", 2 * TYPE_CAP)) });
     const toggle = (u: string) => click(q(`[data-bynk-fold-toggle="u:${u}"]`) as Element);
     const asks = (): boolean => !![...dom.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Draw "));
     const accept = async (): Promise<void> => {
@@ -402,23 +409,23 @@ describe("the domain model page (jsdom, #220)", function () {
     };
     toggle("a");
     await until(() => q('[data-bynk-foldable="u:a"][aria-expanded="true"]'));
-    assert.ok(!asks(), "100 types need no asking");
+    assert.ok(!asks(), "one part needs no asking");
     toggle("b");
     await until(asks);
-    assert.ok(asks(), "200 types do");
+    assert.ok(asks(), "two parts pass the cap, so it asks");
     await accept();
     await until(() => q('[data-bynk-foldable="u:b"][aria-expanded="true"]'));
     toggle("c");
     await until(asks);
-    assert.ok(asks(), "600 types go well past the 200 accepted, so it asks again");
+    assert.ok(asks(), "far past what was accepted, so it asks again");
     click([...dom.root.querySelectorAll("button")].find((b) => b.textContent === "Cancel") as Element);
     await until(() => !asks());
-    // Fold back to 100 types: what was accepted is forgotten, so 200 asks again.
+    // Fold back to one part: what was accepted is forgotten, so two parts ask again.
     toggle("b");
     await until(() => q('[data-bynk-foldable="u:b"][aria-expanded="false"]'));
     toggle("b");
     await until(asks);
-    assert.ok(asks(), "after folding back within the cap, 200 types ask again");
+    assert.ok(asks(), "after folding back within the cap, two parts ask again");
   });
 
   const orders = "file:///PROJECT/src/shop/orders.bynk";

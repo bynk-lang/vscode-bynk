@@ -46,6 +46,8 @@ function modelOf(raw: unknown): DomainModel {
   return r.model;
 }
 const REAL_MODEL = modelOf(REAL);
+/** The answer of bynk main: `boundary.lockedBy` / `boundary.wireRoots` (bynk-lang/bynk#5041) and more. */
+const REAL_NEWER: unknown = JSON.parse(fs.readFileSync(path.join(FIX, "type-model.boundary-why.json"), "utf8"));
 
 const loc = (line = 0) => ({ uri: "file:///p/a.bynk", range: { start: { line, character: 0 }, end: { line, character: 4 } } });
 /** A hand-built answer entry: only what a test cares about is set. */
@@ -275,6 +277,35 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
   it("an unknown boundary lock is kept and still a mark", () => {
     const t = modelOf(answer(entry("a.B", { boundary: { wire: false, locked: "newkind", store: [] } }))).types.get("a.B")!;
     assert.deepStrictEqual(marksOf(t).map((m) => m.text), ["locked: newkind"]);
+  });
+});
+
+describe("the newer answer, with why a type is at the boundary (#238)", () => {
+  const newer = modelOf(REAL_NEWER);
+
+  it("reads the same types and boundary marks as the older answer: the new fields are ignored for now", () => {
+    assert.deepStrictEqual([...newer.types.keys()], [...REAL_MODEL.types.keys()]);
+    for (const [id, t] of newer.types) {
+      assert.deepStrictEqual(t.boundary, REAL_MODEL.types.get(id)?.boundary, id);
+    }
+  });
+
+  it("reads the references the newer server also resolves for a refined type, on top of the older ones", () => {
+    // `Lines = List[Line] where MaxLength(50)` references Line only in the newer answer.
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Lines")?.references, []);
+    assert.deepStrictEqual(newer.types.get("shop.orders.Lines")?.references, ["shop.catalog.Line"]);
+    for (const e of REAL_MODEL.edges) assert.ok(newer.edges.some((n) => n.from === e.from && n.to === e.to), `${e.from} -> ${e.to}`);
+  });
+
+  it("leaves nothing out", () => {
+    const r = parseTypeModel(REAL_NEWER);
+    assert.ok(r.ok);
+    assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0, droppedReferences: 0 });
+  });
+
+  it("does not let the new fields change the marks, and malformed ones are ignored too", () => {
+    const t = modelOf(answer(entry("a.B", { boundary: { wire: true, locked: "event", store: [], lockedBy: "nonsense", wireRoots: [null, 3] } }))).types.get("a.B")!;
+    assert.deepStrictEqual(t.boundary, { wire: true, locked: "event", store: [] });
   });
 });
 

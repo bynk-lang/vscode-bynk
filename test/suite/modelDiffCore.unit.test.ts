@@ -199,6 +199,18 @@ describe("contract diff (#147)", () => {
     assert.strictEqual(diffContracts({ ...empty, changes: [change("breaking")] }, empty)[0].loc, null);
   });
 
+  it("gives a row the server could not classify no verdict, and reports a change to or from one", () => {
+    const change = (cls: "compatible" | "breaking" | "unknown") => ({
+      kind: "agent" as const, unit: "shop", name: "Cart", class: cls, lockedVersion: 1, detail: cls === "unknown" ? "the file declaring it does not parse" : "field retyped", loc: { uri: "u", range: rng },
+    });
+    const added = diffContracts(empty, { ...empty, changes: [change("unknown")] });
+    assert.deepStrictEqual(added.map((e) => [e.change, e.verdict, e.name, e.detail]), [["added", undefined, "shop.Cart", "the file declaring it does not parse"]]);
+    const toBreaking = diffContracts({ ...empty, changes: [change("unknown")] }, { ...empty, changes: [change("breaking")] });
+    assert.deepStrictEqual(toBreaking.map((e) => [e.change, e.verdict]), [["changed", "breaking"]]);
+    const fromBreaking = diffContracts({ ...empty, changes: [change("breaking")] }, { ...empty, changes: [change("unknown")] });
+    assert.deepStrictEqual(fromBreaking.map((e) => [e.change, e.verdict]), [["changed", undefined]]);
+  });
+
   it("compares service contract hashes across the revisions", () => {
     const svc = (current: string, verdict?: "breaking") => ({
       environment: "prod", context: "shop", service: "api", status: "changed" as const, live: "l", current,

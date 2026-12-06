@@ -12,14 +12,20 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- **Show Domain Model asks first above 300 types** (was 150), from a measurement of the request and the layout on generated projects of 100 to 1000 types (#327).
+
 ### Fixed
 
 - **One prompt for a contract-affecting rename (#298).** The extension now tells the server it writes `replaces` itself (`bynk.contractAwareRename` in `initializationOptions`), so a newer `bynk-lsp` (bynk-lang/bynk#5003) does not add its own "stored value is lost" warning on top of **Rename with `replaces`**. A server without the option ignores it, and the extension's prompt is the only one, as before. The web editor has no rename and is unchanged.
+- **A schema change the compiler could not classify** (its agent's file does not parse; a newer `bynk` reports it as `unknown`) is now said so. The Contract Diff view counts it as "not classified", gives it its own colour and a sentence saying why, Deploy Readiness warns instead of passing, and State Migrations shows a written step as incomplete because the file does not parse, rather than waiting on the older "no longer declared" row. A live service that a file which does not parse may provide is likewise "not classified" (Contract Diff, Environments, Deploy Readiness), not shown as removed (#238, #228).
 - **Write Migration Step… on an accepted class** no longer shows "the migration step is accepted" twice when the command is the first to see the class accepted. Another class's announcement is unaffected.
 - **Compare Model with the diff panel focused.** Running **Bynk: Compare Model** while the diff panel (or another webview) has the focus now compares the project it last compared, if its `bynk.toml` still exists, instead of silently doing nothing; with no such project it uses the workspace's project, and says so when it cannot tell which one.
 
 ### Added
 
+- **Language features on a virtual folder in desktop VS Code** (#272). A workspace folder on GitHub Repositories or another virtual file system now gets diagnostics, hover and completion, as on vscode.dev: the web build's WebAssembly language server runs in a worker thread of the extension host and reads the folder through VS Code. Local folders keep `bynk-lsp` exactly as before. In a workspace that mixes both, each kind uses its own server, and adding or removing a folder that changes this offers to reload the window. The code is its own bundle, loaded only when a folder is virtual, so `out/extension.js` does not grow. An install without the web bundles stays **Bynk: limited** and says what is missing.
 - **A `bynk` that lists pending state changes** (`bynk migrate status` reports them instead of refusing) now shows them: the State Migrations view marks a class with a pending change and lists what was removed or retyped and the rename hint, the project's other errors follow the classes, and Deploy Readiness warns about both. A `bynk` that refuses as before shows what it did before.
 - **Request timing reads `start_ms`** (slice 5 of the production observability design). A step the runtime gives a start time (`start_ms`, the offset from its request's start; reported since bynk v0.799.0, bynk-lang/bynk#3787, so the pinned server's traces have it) is drawn where it began in the request timing diagram, so overlap and gaps between steps show, for local and for production requests. A step without one is still drawn after the step before it. The legend and every export say whether a diagram's steps are all timed, some are, or none are (the old "durations only" wording is kept for the last), and the longest chain's note no longer claims that every step runs in turn.
 
