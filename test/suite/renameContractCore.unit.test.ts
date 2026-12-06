@@ -5,11 +5,13 @@
 
 import * as assert from "assert";
 import { fieldReplacesInsertion } from "../../src/fieldReplacesInsertCore";
+import { modalSpec } from "../../src/renameContractPromptCore";
 import {
   classifyRename,
   editSetAvoidsLocks,
   fieldOffer,
   fieldReplacesAvailable,
+  recordFieldRecorded,
   readLockedSymbol,
   isCandidate,
   needsTypeModel,
@@ -475,11 +477,11 @@ describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
       assert.ok(!event.ok && /needs a newer bynk/.test(event.reason), "an event field needs the flag too");
     });
 
-    it("a record field held in agent state is not a store declaration: refused with the #4981 reason, even with flag and answer", () => {
+    it("a record field held in agent state is offered the clause on the server's word, like any record field (#4981)", () => {
       const held = field({ owner: "Address", name: "street", where: ["store"] });
-      const offer = fieldOffer(held, true, ok);
-      assert.ok(!offer.ok && /record field held in agent state/.test(offer.reason) && /#4981/.test(offer.reason));
-      assert.ok(!/bynk\/lockedSymbol/.test(offer.reason), "not the store declaration's reasons");
+      assert.deepStrictEqual(fieldOffer(held, true, ok), { ok: true }, "field() records it by default");
+      const unrecorded = fieldOffer(field({ owner: "Address", name: "street", where: ["store"], lockRecordsField: false }), true, ok);
+      assert.ok(!unrecorded.ok && /does not record/.test(unrecorded.reason));
     });
 
     it("is refused when the lock does not record it, or a clause exists, or the insertion is refused", () => {
@@ -516,5 +518,304 @@ describe("renameContractCore: fieldOffer (#227, slice 2)", () => {
     for (const ctx of [{ kind: "plain" }, { kind: "unknown" }] as RenameContext[]) {
       assert.ok(!fieldOffer(ctx, true, ok).ok);
     }
+  });
+});
+
+// --- Record fields: `kind: "recordField"` and `carriers` (bynk-lang/bynk#4981) ---------------------
+
+/** Answers of `bynk/lockedSymbol` for the field `sku` of the record `Item`, asked by position, as the
+ *  real `bynk-lsp` from bynk main (72229c64) sent them: `Item` is carried by the event `Ordered`
+ *  (`primary`, `extras`) and the agent `Cart` (`lines`, `pending`). The source and the lock are the
+ *  server's own `CARRIER_SRC` and `CARRIER_LOCK` (`bynk-lsp/src/lib.rs`). */
+const RECORD_LS = {
+  "recorded": {
+    "carriers": [
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "lines#1.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "pending?.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "extras?.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "primary.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      }
+    ],
+    "kind": "recordField",
+    "lock": "read",
+    "name": "sku",
+    "recorded": true,
+    "renamedFrom": []
+  },
+  "partial": {
+    "carriers": [
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "lines#1.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "changed"
+      },
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "pending?.sku",
+        "recorded": false,
+        "replaceable": true,
+        "standing": "changed"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "extras?.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "primary.sku",
+        "recorded": true,
+        "replaceable": true,
+        "standing": "unchanged"
+      }
+    ],
+    "kind": "recordField",
+    "lock": "read",
+    "recorded": false,
+    "renamedFrom": []
+  },
+  "predates": {
+    "carriers": [
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "lines#1.sku",
+        "recorded": false,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "pending?.sku",
+        "recorded": false,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "extras?.sku",
+        "recorded": false,
+        "replaceable": true,
+        "standing": "unchanged"
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "primary.sku",
+        "recorded": false,
+        "replaceable": true,
+        "standing": "unchanged"
+      }
+    ],
+    "kind": "recordField",
+    "lock": "read",
+    "reason": "lockPredatesPaths",
+    "recorded": false,
+    "renamedFrom": []
+  },
+  "noLock": {
+    "carriers": [
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "lines#1.sku",
+        "recorded": false,
+        "replaceable": true
+      },
+      {
+        "entry": "shop.cart.Cart",
+        "kind": "agent",
+        "path": "pending?.sku",
+        "recorded": false,
+        "replaceable": true
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "extras?.sku",
+        "recorded": false,
+        "replaceable": true
+      },
+      {
+        "entry": "shop.cart.Ordered",
+        "kind": "event",
+        "path": "primary.sku",
+        "recorded": false,
+        "replaceable": true
+      }
+    ],
+    "kind": "recordField",
+    "lock": "absent",
+    "recorded": false,
+    "renamedFrom": []
+  }
+} as const;
+
+describe("renameContractCore: a record field through its carriers (#227, bynk-lang/bynk#4981)", () => {
+  const SRC3 = "context shop.cart\n\ntype Item = {\n  sku: String,\n  qty: Int,\n}\n\ntype Loose = {\n  note: String,\n}\n";
+  const sku = scanDeclaration(SRC3, SRC3.indexOf("sku:"));
+  const note = scanDeclaration(SRC3, SRC3.indexOf("note:"));
+  const wireTm: TypeModelAnswer = { status: "ok", boundary: { wire: false, locked: "event", store: ["shop.cart.Cart.lines"] } };
+  const classify = (syntax: DeclSyntax, raw: unknown, tm: TypeModelAnswer = wireTm) =>
+    classifyRename({ syntax, typeModel: tm, wire: noWire, lockedSymbol: readLockedSymbol(raw) });
+  const asField = (c: RenameContext) => {
+    assert.strictEqual(c.kind, "field");
+    return c as Extract<RenameContext, { kind: "field" }>;
+  };
+  const ins = fieldReplacesInsertion(SRC3, SRC3.indexOf("sku:"), "sku");
+
+  it("reads each real answer exactly, carriers and reason included", () => {
+    for (const [name, raw] of Object.entries(RECORD_LS)) {
+      const r = readLockedSymbol(raw);
+      assert.ok(r.status === "answered" && r.answer, name);
+      assert.deepStrictEqual(r.answer, raw, name);
+    }
+  });
+
+  for (const [label, carriers] of [
+    ["carriers not a list", "x"],
+    ["a carrier that is not an object", [1]],
+    ["a carrier with no path", [{ entry: "a.B", kind: "agent", recorded: true, replaceable: true }]],
+    ["a carrier of an unknown kind", [{ entry: "a.B", kind: "service", path: "x", recorded: true, replaceable: true }]],
+    ["a carrier whose recorded is not a boolean", [{ entry: "a.B", kind: "agent", path: "x", recorded: "yes", replaceable: true }]],
+    ["a carrier with no replaceable", [{ entry: "a.B", kind: "agent", path: "x", recorded: true }]],
+  ] as const) {
+    it(`a reply with ${label} is failed (unknown)`, () => {
+      assert.deepStrictEqual(readLockedSymbol({ lock: "read", recorded: true, kind: "recordField", name: "sku", renamedFrom: [], carriers }), { status: "failed" });
+    });
+  }
+
+  it("a reply whose reason is not a string is failed", () => {
+    assert.deepStrictEqual(readLockedSymbol({ lock: "read", recorded: false, kind: "recordField", renamedFrom: [], reason: 3 }), { status: "failed" });
+  });
+
+  it("every carrier recorded: the field is recorded, and the clause is offered with the server's flag", () => {
+    const f = asField(classify(sku, RECORD_LS.recorded));
+    assert.strictEqual(f.lockRecordsField, true);
+    assert.strictEqual(f.recordDecl, true);
+    assert.deepStrictEqual(f.where.slice().sort(), ["locked", "store"]);
+    assert.strictEqual(f.carriers?.length, 4);
+    assert.deepStrictEqual(fieldOffer(f, true, ins), { ok: true });
+    const noFlag = fieldOffer(f, false, ins);
+    assert.ok(!noFlag.ok && /needs a newer bynk/.test(noFlag.reason), "the flag is still needed to write a clause");
+  });
+
+  it("the modal names the carriers, and what the clause does", () => {
+    const f = asField(classify(sku, RECORD_LS.recorded));
+    const spec = modalSpec(f, fieldOffer(f, true, ins), "stock")!;
+    assert.match(spec.detail, /Carried by:\n- agent shop\.cart\.Cart, at lines#1\.sku\n- agent shop\.cart\.Cart, at pending\?\.sku\n- event shop\.cart\.Ordered, at extras\?\.sku\n- event shop\.cart\.Ordered, at primary\.sku/);
+    assert.deepStrictEqual(spec.items.map((i) => i.title), ["Rename with replaces", "Rename anyway"]);
+  });
+
+  it("one carrier not recorded: warn-only, naming the entry and path (negative control)", () => {
+    const f = asField(classify(sku, RECORD_LS.partial));
+    assert.strictEqual(f.lockRecordsField, false);
+    const offer = fieldOffer(f, true, ins);
+    assert.ok(!offer.ok && /shop\.cart\.Cart \(pending\?\.sku\)/.test(offer.reason) && /every locked entry/.test(offer.reason), JSON.stringify(offer));
+    const spec = modalSpec(f, offer, "stock")!;
+    assert.deepStrictEqual(spec.items.map((i) => i.title), ["Cancel", "Rename anyway"]);
+    assert.match(spec.detail, /pending\?\.sku \(not recorded in the lock\)/);
+  });
+
+  it("a lock written before per-path shapes cannot say: warn-only, and says to build", () => {
+    const f = asField(classify(sku, RECORD_LS.predates));
+    const offer = fieldOffer(f, true, ins);
+    assert.ok(!offer.ok && /before it recorded per-field paths/.test(offer.reason) && /Build the project/.test(offer.reason), JSON.stringify(offer));
+  });
+
+  it("no lock at all: nothing is locked, so the carriers are not evidence of a contract", () => {
+    assert.strictEqual(classify(sku, RECORD_LS.noLock, { status: "failed" }).kind, "unknown");
+    const f = asField(classify(sku, RECORD_LS.noLock, { status: "ok", boundary: { wire: true, store: [] } }));
+    assert.deepStrictEqual(f.where, ["wire"]);
+    assert.strictEqual(f.lockRecordsField, false);
+    assert.ok(!fieldOffer(f, true, ins).ok);
+  });
+
+  it("a carrier beneath a map key can never be recorded: warn-only, saying so", () => {
+    const raw = {
+      lock: "read",
+      recorded: false,
+      kind: "recordField",
+      renamedFrom: [],
+      carriers: [{ entry: "shop.cart.Cart", kind: "agent", path: "byKey#0.sku", recorded: false, replaceable: false }],
+    };
+    const offer = fieldOffer(asField(classify(sku, raw)), true, ins);
+    assert.ok(!offer.ok && /beneath a map key/.test(offer.reason) && /byKey#0\.sku/.test(offer.reason), JSON.stringify(offer));
+  });
+
+  it("fails closed on an answer that contradicts itself", () => {
+    const carrier = (over: object) => ({ entry: "shop.cart.Cart", kind: "agent", path: "lines#1.sku", recorded: true, replaceable: true, ...over });
+    const base = { lock: "read", kind: "recordField", name: "sku", renamedFrom: [] };
+    // Top-level recorded, but a carrier says not.
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: true, carriers: [carrier({}), carrier({ recorded: false })] })), false);
+    // Top-level recorded, but a carrier cannot be replaced.
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: true, carriers: [carrier({ replaceable: false })] })), false);
+    // Top-level recorded with no carriers at all.
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: true })), false);
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: true, carriers: [] })), false);
+    // Carriers recorded, but the server's own flag says not.
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: false, carriers: [carrier({})] })), false);
+    // Another kind, or an unreadable lock.
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, kind: "eventField", recorded: true, carriers: [carrier({})] })), false);
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, lock: "unreadable", recorded: true, carriers: [carrier({})] })), false);
+    assert.strictEqual(recordFieldRecorded(null), false);
+    assert.strictEqual(recordFieldRecorded(answer({ ...base, recorded: true, carriers: [carrier({})] })), true);
+    function answer(raw: unknown) {
+      const r = readLockedSymbol(raw);
+      assert.ok(r.status === "answered" && r.answer);
+      return r.answer;
+    }
+  });
+
+  it("the carriers stand when typeModel cannot say", () => {
+    const f = asField(classify(sku, RECORD_LS.recorded, { status: "failed" }));
+    assert.deepStrictEqual(f.where, ["locked"]);
+    assert.deepStrictEqual(fieldOffer(f, true, ins), { ok: true });
+  });
+
+  it("a record no locked entry reaches (null) or a server that does not answer by position: warn-only, never a clause", () => {
+    assert.strictEqual(classify(note, null, { status: "ok", boundary: { wire: false, store: [] } }).kind, "plain");
+    const wire = asField(classify(sku, null, { status: "ok", boundary: { wire: true, store: [] } }));
+    assert.strictEqual(wire.lockRecordsField, false);
+    const offer = fieldOffer(wire, true, ins);
+    assert.ok(!offer.ok && /no locked event or agent carries this type, or the server needs a newer bynk/.test(offer.reason) && /#4981/.test(offer.reason), JSON.stringify(offer));
+    assert.deepStrictEqual(modalSpec(wire, offer, "stock")!.items.map((i) => i.title), ["Cancel", "Rename anyway"]);
   });
 });

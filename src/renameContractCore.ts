@@ -168,9 +168,31 @@ export type WireAnswer = { status: "missing" } | { status: "failed" } | { status
 export interface LockedSymbolAnswer {
   lock: "read" | "absent" | "unreadable";
   recorded: boolean;
-  kind?: "agent" | "event" | "storeField" | "eventField" | "nestedField";
+  kind?: "agent" | "event" | "storeField" | "eventField" | "nestedField" | "recordField";
   name?: string;
   renamedFrom: string[];
+  /** #4981: for `kind: "recordField"`, every locked event or agent class (and
+   *  position) the record sits at. Absent from the wire for any other answer. */
+  carriers?: LockedCarrier[];
+  /** #4981: why a record field is not recorded when the lock cannot say
+   *  (`lockPredatesPaths`: a lock written before per-path shapes). */
+  reason?: string;
+}
+
+/** One locked entry that carries a record, at one position (`bynk/lockedSymbol`'s
+ *  `carriers[]`, `locked_symbol_request.rs` `WireCarrier`). */
+export interface LockedCarrier {
+  /** The entry as the lock keys it (`shop.cart.Cart`). */
+  entry: string;
+  kind: "agent" | "event";
+  /** The lock path to the field at this position (`items[].name`). */
+  path: string;
+  /** Whether the lock records the field at exactly this path. */
+  recorded: boolean;
+  /** `false` when no `replaces` could ever be recorded here (a record beneath a
+   *  map's key). */
+  replaceable: boolean;
+  standing?: string;
 }
 
 /** What asking came to. `missing`: the server does not advertise the request
@@ -185,7 +207,17 @@ export type LockedSymbolResult =
   | { status: "answered"; answer: LockedSymbolAnswer | null };
 
 const LOCK_WIRE = new Set(["read", "absent", "unreadable"]);
-const KIND_WIRE = new Set(["agent", "event", "storeField", "eventField", "nestedField"]);
+const KIND_WIRE = new Set(["agent", "event", "storeField", "eventField", "nestedField", "recordField"]);
+
+function readCarrier(raw: unknown): LockedCarrier | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.entry !== "string" || typeof c.path !== "string") return undefined;
+  if (c.kind !== "agent" && c.kind !== "event") return undefined;
+  if (typeof c.recorded !== "boolean" || typeof c.replaceable !== "boolean") return undefined;
+  if (c.standing !== undefined && typeof c.standing !== "string") return undefined;
+  return { entry: c.entry, kind: c.kind, path: c.path, recorded: c.recorded, replaceable: c.replaceable, ...(c.standing !== undefined ? { standing: c.standing } : {}) };
+}
 
 /** Read a `bynk/lockedSymbol` reply strictly: `null` stays `answered` with no
  *  answer, anything not of the documented shape is `failed` (unknown, so the
@@ -199,6 +231,15 @@ export function readLockedSymbol(raw: unknown): LockedSymbolResult {
   if (r.name !== undefined && typeof r.name !== "string") return { status: "failed" };
   const from = r.renamedFrom;
   if (!Array.isArray(from) || !from.every((x) => typeof x === "string")) return { status: "failed" };
+  // `carriers` is omitted from the wire when empty; present, each must read.
+  let carriers: LockedCarrier[] | undefined;
+  if (r.carriers !== undefined) {
+    if (!Array.isArray(r.carriers)) return { status: "failed" };
+    const read = r.carriers.map(readCarrier);
+    if (read.some((c) => c === undefined)) return { status: "failed" };
+    carriers = read as LockedCarrier[];
+  }
+  if (r.reason !== undefined && typeof r.reason !== "string") return { status: "failed" };
   return {
     status: "answered",
     answer: {
@@ -207,6 +248,8 @@ export function readLockedSymbol(raw: unknown): LockedSymbolResult {
       ...(r.kind !== undefined ? { kind: r.kind as NonNullable<LockedSymbolAnswer["kind"]> } : {}),
       ...(r.name !== undefined ? { name: r.name } : {}),
       renamedFrom: from as string[],
+      ...(carriers !== undefined ? { carriers } : {}),
+      ...(r.reason !== undefined ? { reason: r.reason } : {}),
     },
   };
 }
@@ -234,6 +277,14 @@ export type RenameContext =
        *  whose type an agent stores (that also has `"store"` in `where`). Only
        *  the declaration is offered `replaces` as a store field is. */
       storeDecl?: true;
+      /** The declaration is a field of an ordinary record type (`type T = { … }`),
+       *  judged through the locked entries that carry the record (#4981). */
+      recordDecl?: true;
+      /** Every locked entry that carries the record, when `bynk/lockedSymbol`
+       *  said (a record field only). */
+      carriers?: LockedCarrier[];
+      /** Why the lock cannot say (`lockPredatesPaths`), when it said. */
+      lockReason?: string;
       declRange: OffsetRange;
     }
   | { kind: "unknown" };
@@ -255,36 +306,50 @@ export function classifyRename(input: ClassifyInput): RenameContext {
   return classifyByLockedSymbol(input, input.lockedSymbol ?? { status: "missing" });
 }
 
+/** Whether `bynk/lockedSymbol` says the lock records a record field: it answered
+ *  `kind: "recordField"` with at least one carrier, and every carrier records the
+ *  field at its path and can be replaced (#4981). The top-level `recorded` is the
+ *  server's own reading of the same thing; both must agree, so a reply that
+ *  contradicts itself is not recorded. */
+export function recordFieldRecorded(a: LockedSymbolAnswer | null): boolean {
+  if (!a || a.lock !== "read" || !a.recorded || a.kind !== "recordField") return false;
+  const carriers = a.carriers ?? [];
+  return carriers.length > 0 && carriers.every((c) => c.recorded && c.replaceable);
+}
+
 /** A record field's positions from `typeModel` (or, with it missing, from
  *  `wireContract`). `recorded` says whether `bynk/lockedSymbol` confirmed the
- *  lock records this field; without it a record field is warn-only, never offered
- *  `replaces` (a field of the same name elsewhere in the lock says nothing about
- *  this record). A newer server asked by position still answers nothing for a
- *  plain record field (bynk-lang/bynk#4981), so this path stays warn-only until
- *  it resolves one; no interim tie is built. */
+ *  lock records this field at every carrier; without it a record field is
+ *  warn-only, never offered `replaces` (a field of the same name elsewhere in the
+ *  lock says nothing about this record). The carriers the server lists are
+ *  evidence of a contract position of their own, so they also stand when
+ *  `typeModel` cannot say. A server that answers nothing by position for a record
+ *  field (before bynk-lang/bynk#4981) leaves the field warn-only. */
 function classifyRecordField(
   syntax: Extract<DeclSyntax, { kind: "recordField" }>,
   input: ClassifyInput,
   recorded: boolean,
+  answer: LockedSymbolAnswer | null,
 ): RenameContext {
   const where: FieldPosition[] = [];
+  // With no readable lock the carriers are only where the record is used: nothing is locked.
+  const carried = answer?.lock === "read" && (answer.carriers?.length ?? 0) > 0;
   const t = input.typeModel;
   if (t.status === "ok") {
     if (t.boundary.wire) where.push("wire");
     if (t.boundary.locked) where.push("locked");
     if (t.boundary.store.length > 0) where.push("store");
-  } else if (t.status === "failed") {
+  } else if (t.status === "failed" && !carried) {
     return { kind: "unknown" };
-  } else if (input.wire.status === "ok") {
+  } else if (t.status !== "failed" && input.wire.status === "ok") {
     // `typeModel` missing, `wireContract` present: wire if it says so.
-    if (!input.wire.wire) return { kind: "unknown" };
-    where.push("wire");
-  } else if (recorded) {
-    // No boundary evidence, but the lock records the field: a contract position.
-    where.push("locked");
-  } else {
+    if (!input.wire.wire && !carried) return { kind: "unknown" };
+    if (input.wire.wire) where.push("wire");
+  } else if (!recorded && !carried) {
     return { kind: "unknown" };
   }
+  // No boundary evidence, or none that says locked: the lock's own entries carry it.
+  if ((recorded || carried) && !where.includes("locked")) where.push("locked");
   if (where.length === 0) return { kind: "plain" };
   return {
     kind: "field",
@@ -293,6 +358,9 @@ function classifyRecordField(
     where,
     hasReplaces: syntax.hasReplaces,
     lockRecordsField: recorded,
+    recordDecl: true,
+    ...(carried ? { carriers: answer!.carriers } : {}),
+    ...(answer?.reason !== undefined ? { lockReason: answer.reason } : {}),
     declRange: syntax.range,
   };
 }
@@ -309,8 +377,9 @@ function classifyByLockedSymbol(input: ClassifyInput, ls: LockedSymbolResult): R
   if (syntax.kind === "other") return { kind: "plain" };
   if (syntax.kind === "recordField") {
     const a = ls.status === "answered" ? ls.answer : null;
-    const recorded = !!a && a.lock === "read" && a.recorded && a.kind !== undefined && FIELD_KINDS.has(a.kind);
-    return classifyRecordField(syntax, input, recorded);
+    const recorded =
+      recordFieldRecorded(a) || (!!a && a.lock === "read" && a.recorded && a.kind !== undefined && FIELD_KINDS.has(a.kind));
+    return classifyRecordField(syntax, input, recorded, a);
   }
   if (ls.status !== "answered") return { kind: "unknown" };
   const a = ls.answer;
@@ -384,8 +453,29 @@ export function replacesOffer(ctx: RenameContext, fieldReplacesFlag?: boolean): 
     return { ok: false, reason: "Field replaces needs a newer bynk: this server does not say it parses a replaces clause (experimental.fieldReplaces)." };
   }
   if (ctx.hasReplaces) return { ok: false, reason: "The field already has a replaces clause, and a clause names one old name, so a second rename would drop the first." };
-  if (!ctx.lockRecordsField) return { ok: false, reason: "bynk.schema.lock does not record this field." };
+  if (!ctx.lockRecordsField) return { ok: false, reason: unrecordedReason(ctx) };
   return { ok: true };
+}
+
+/** Why a field the lock does not record gets no clause. For a record field the
+ *  server's carriers say which entry is the problem; with no carriers the server
+ *  either found no locked entry that carries the record, or it is older than
+ *  bynk-lang/bynk#4981 and does not answer by position for a record field. */
+export function unrecordedReason(ctx: Extract<RenameContext, { kind: "field" }>): string {
+  if (!ctx.recordDecl) return "bynk.schema.lock does not record this field.";
+  const carriers = ctx.carriers ?? [];
+  if (carriers.length === 0) {
+    return "the language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server needs a newer bynk to say (bynk-lang/bynk#4981).";
+  }
+  const blocked = carriers.filter((c) => !c.replaceable);
+  if (blocked.length > 0) {
+    return `${blocked.map((c) => `${c.entry} (${c.path})`).join(", ")} holds this record beneath a map key, which the lock does not record, so no replaces clause can apply there.`;
+  }
+  if (ctx.lockReason === "lockPredatesPaths") {
+    return "bynk.schema.lock was written before it recorded per-field paths, so it cannot say. Build the project to rewrite it, then rename again.";
+  }
+  const missing = carriers.filter((c) => !c.recorded);
+  return `bynk.schema.lock does not record this field at ${missing.map((c) => `${c.entry} (${c.path})`).join(", ")}; a replaces clause must hold at every locked entry that carries the record.`;
 }
 
 /** Whether **Rename with replaces** can be offered for a class or a field, with
@@ -405,11 +495,6 @@ export function fieldOffer(
 ): ReplacesOffer {
   if (ctx.kind === "agentClass") return replacesOffer(ctx);
   if (ctx.kind !== "field") return { ok: false, reason: "not a contract rename." };
-  if (ctx.where.includes("store") && !ctx.storeDecl) {
-    // A record field whose type an agent stores: the server answers nothing by
-    // position for it yet (bynk-lang/bynk#4981), so no clause is offered.
-    return { ok: false, reason: "a replaces clause on a record field held in agent state is not offered yet (bynk-lang/bynk#4981)." };
-  }
   if (ctx.storeDecl) {
     if (fieldReplacesFlag !== true) return { ok: false, reason: "this server does not say it parses replaces on a stored field (experimental.fieldReplaces)." };
   }
