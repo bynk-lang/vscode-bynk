@@ -47,7 +47,14 @@ function describe(ctx: Exclude<RenameContext, { kind: "plain" } | { kind: "unkno
   if (w.includes("locked") && !w.includes("event") && !w.includes("store")) {
     parts.push(`in a locked contract (type ${ctx.owner})`);
   }
-  return `${ctx.name} is ${parts.join(" and ") || `in a contract (${ctx.owner})`}.`;
+  const head = `${ctx.name} is ${parts.join(" and ") || `in a contract (${ctx.owner})`}.`;
+  // A record field: name the locked entries that carry the record (#4981), so the
+  // user sees what the rename reaches. At most five; the rest are counted.
+  const carriers = ctx.carriers ?? [];
+  if (carriers.length === 0) return head;
+  const shown = carriers.slice(0, 5).map((c) => `- ${c.kind} ${c.entry}, at ${c.path}${c.recorded ? "" : " (not recorded in the lock)"}`);
+  const more = carriers.length > 5 ? [`- and ${carriers.length - 5} more`] : [];
+  return [head, "Carried by:", ...shown, ...more].join("\n");
 }
 
 function breaks(ctx: Exclude<RenameContext, { kind: "plain" } | { kind: "unknown" }>): string[] {
