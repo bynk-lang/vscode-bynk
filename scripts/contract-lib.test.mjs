@@ -11,6 +11,7 @@ import {
   legendMismatches,
   parseSums,
   releaseTarget,
+  toolSchemaMismatches,
   missingKeywords,
   snippetSkeletons,
   stripSnippetPlaceholders,
@@ -143,4 +144,62 @@ test("golden fixtures: each shape is compared exactly with its own fixture", () 
   assert.ok(out[0].includes(GOLDEN_SHAPES.migrateStatus.newerFixture));
   // The older golden is not excused by a close-enough newer fixture.
   assert.equal(goldenMismatches({ goldens: { doctor, migrateStatus: olderStatus } }, { doctor, migrateStatus: newerStatus }).length, 1);
+});
+
+// -- language-model tool inputs (#299) ---------------------------------------
+
+const bookContract = {
+  languageModelTools: {
+    bynk_search_book: {
+      oneOf: [["query"], ["section"]],
+      properties: {
+        detail: { enum: ["full", "titles"], type: "string" },
+        query: { type: "string" },
+        releases: { type: "boolean" },
+        section: { type: "string" },
+      },
+      required: [],
+    },
+  },
+};
+const bookPkg = (inputSchema) => ({ contributes: { languageModelTools: [{ name: "bynk_search_book", inputSchema }] } });
+const bookSchema = () => ({
+  type: "object",
+  properties: {
+    query: { type: "string", description: "x" },
+    section: { type: "string" },
+    detail: { type: "string", enum: ["full", "titles"] },
+    releases: { type: "boolean" },
+  },
+});
+
+test("the tool check passes when package.json mirrors the toolchain's inputs", () => {
+  assert.deepEqual(toolSchemaMismatches(bookContract, bookPkg(bookSchema())), []);
+});
+
+test("the tool check checks nothing for a contract that predates the tool schemas", () => {
+  assert.equal(toolSchemaMismatches({}, bookPkg({ type: "object", properties: { query: { type: "string" } }, required: ["query"] })), null);
+});
+
+test("the tool check reports a missing field, a stale one, a changed enum and a required field", () => {
+  const schema = bookSchema();
+  delete schema.properties.section;
+  schema.properties.stale = { type: "string" };
+  schema.properties.detail.enum = ["full"];
+  schema.required = ["query"];
+  const out = toolSchemaMismatches(bookContract, bookPkg(schema)).join("\n");
+  assert.match(out, /takes `section` but package\.json's inputSchema does not declare it/);
+  assert.match(out, /declares `stale` but the toolchain does not take it/);
+  assert.match(out, /bynk_search_book\.detail: `enum`/);
+  assert.match(out, /required is \["query"\] in package\.json, \[\] in the toolchain/);
+});
+
+test("the tool check reports a tool package.json does not declare", () => {
+  const out = toolSchemaMismatches(bookContract, { contributes: { languageModelTools: [] } });
+  assert.match(out.join("\n"), /`bynk_search_book` is not declared in package\.json/);
+});
+
+test("the shipped package.json matches the tool's schema as the compiler pins it", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.deepEqual(toolSchemaMismatches(bookContract, pkg), []);
 });

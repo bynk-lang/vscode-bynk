@@ -22,6 +22,7 @@ import {
   legendMismatches,
   missingKeywords,
   snippetSkeletons,
+  toolSchemaMismatches,
 } from "./contract-lib.mjs";
 import { asset, pin, root, target } from "./release-assets.mjs";
 
@@ -57,6 +58,10 @@ if (missing.length)
   );
 
 failures.push(...legendMismatches(contract, pkg).map((m) => `package.json ${m}`));
+
+const toolSchemas = toolSchemaMismatches(contract, pkg);
+if (toolSchemas === null) console.warn("warning: this contract predates `languageModelTools`; the tool schemas were not checked");
+else failures.push(...toolSchemas.map((m) => `package.json ${m}`));
 
 const fixtures = Object.fromEntries(
   Object.entries(goldenFixtureFiles(contract)).map(([key, file]) => [key, JSON.parse(read(file))]),

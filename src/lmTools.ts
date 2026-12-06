@@ -27,6 +27,7 @@ import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
+import { type BookSearchInput, bookArgs, bookRunOutcome, bookSearchRequest } from "./bookSearchCore";
 import { BynkNotFoundError, runBynk } from "./cli";
 import { diagnosticPath, parseShortDiagnostic } from "./cliCore";
 import {
@@ -38,6 +39,7 @@ import {
   parseBook,
   renderArchitecture,
   renderBookSearch,
+  renderBookSection,
   renderDiagnostics,
   renderDocumentation,
   renderExplanation,
@@ -277,29 +279,33 @@ async function loadHostedBook(
   }
 }
 
-class SearchBookTool implements vscode.LanguageModelTool<{ query: string }> {
+class SearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
   /** The hosted Book, kept briefly: a search per chat turn would otherwise
    *  re-download about 2 MB each time. */
   private hosted: { at: number; loaded: { book: ParsedBook; source: BookSource } } | undefined;
 
-  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<{ query: string }>) {
-    return { invocationMessage: `Searching the Bynk Book for \`${options.input.query}\`` };
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BookSearchInput>) {
+    const { query, section } = options.input;
+    return {
+      invocationMessage: section?.trim()
+        ? `Reading the Bynk Book section \`${section.trim()}\``
+        : `Searching the Bynk Book for \`${query ?? ""}\``,
+    };
   }
 
   async invoke(
-    options: vscode.LanguageModelToolInvocationOptions<{ query: string }>,
+    options: vscode.LanguageModelToolInvocationOptions<BookSearchInput>,
     token: vscode.CancellationToken,
   ) {
-    const query = options.input.query?.trim();
-    if (!query) throw new Error("Give a `query`: the words to look for in the Bynk Book.");
+    // #299: `query` is optional now; exactly one of `query` and `section`.
+    const req = bookSearchRequest(options.input);
     // A virtual folder is no place to run `bynk` (#270): the book needs no project.
     const cwd = vscode.workspace.workspaceFolders?.find((f) => f.uri.scheme === "file")?.uri.fsPath ?? os.tmpdir();
     // The installed toolchain ranks its own embedded Book (`bynk book --search`).
     try {
-      const run = await runBynk(["book", `--search=${query}`], cwd, token);
-      if (run.code === 0 && run.stdout.startsWith("# Bynk Book:")) {
-        return textResult(capText(run.stdout, maxChars(options)));
-      }
+      const outcome = bookRunOutcome(req, await runBynk(bookArgs(req), cwd, token));
+      if (outcome.kind === "answer") return textResult(capText(outcome.text, maxChars(options)));
+      if (outcome.kind === "refused") throw new Error(outcome.message);
     } catch (e) {
       // No `bynk` to ask is worth saying later; a `bynk` without the
       // subcommand or the bundle just falls back.
@@ -310,7 +316,13 @@ class SearchBookTool implements vscode.LanguageModelTool<{ query: string }> {
       this.hosted = { at: Date.now(), loaded: await loadHostedBook(cwd, token) };
     }
     const { book, source } = this.hosted.loaded;
-    return textResult(capText(renderBookSearch(book, query, source), maxChars(options)));
+    // The hosted copy follows the same rules (ranking tiers, ids, release notes
+    // left out), so a titles search then a section fetch round-trips there too.
+    const text =
+      req.kind === "section"
+        ? renderBookSection(book, req.section, source)
+        : renderBookSearch(book, req.query, source, undefined, { detail: req.detail, releases: req.releases });
+    return textResult(capText(text, maxChars(options)));
   }
 }
 
