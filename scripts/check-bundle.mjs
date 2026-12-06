@@ -113,7 +113,11 @@ const DESKTOP_BUDGETS = {
   // Problems entries, lens and tree stay eager over an idle hub): 1026 KiB to 998 KiB (991.0 KiB
   // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
   // refactors are in #333.
-  "extension.js": 998 * 1024,
+  // 1000 KiB (was 998): the hosted Book fallback follows S1 (#299): the section parser, the ids, the
+  // ranking tiers and the titles and section renderers add ~5 KiB of host logic (998.5 KiB
+  // measured); main was 993.6 KiB. The fallback only runs when the installed `bynk` has no Book
+  // bundle, so it is a candidate for a lazy feature chunk later.
+  "extension.js": 1000 * 1024,
   "features/productionWatch.js": 30 * 1024, // 26.8 KiB measured
   "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
   "features/openapi.js": 4 * 1024, // 2.9 KiB
