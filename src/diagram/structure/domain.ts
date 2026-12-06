@@ -33,9 +33,12 @@ export const ids = {
 };
 
 /** The most type boxes drawn without asking. A project past it opens folded and an expansion that
- *  would pass it asks first (design 4.6); the number is a starting point, to be tuned from a
- *  measurement of layout time on a large project. */
-export const TYPE_CAP = 150;
+ *  would pass it asks first (design 4.6). 300 from the measurement in #327 (`scripts/measure-domain-cap.mjs`,
+ *  design 4.6): layout of 300 generated types took about half a second there (about 4 s in slice 2's
+ *  run, the worst case accepted; the two disagree for a reason nobody has confirmed); the request
+ *  stays under 20 ms. The layout runs on the page's thread, so this is the number to revisit if
+ *  real projects feel slow. */
+export const TYPE_CAP = 300;
 /** The most compartment lines of one box; the rest are summed as "… and N more". */
 export const MAX_LINES = 15;
 /** A compartment line is clipped to this many characters. */
@@ -43,7 +46,7 @@ export const LINE_WIDTH = 72;
 
 /** Whether drawing `count` types needs the reader's say-so: past the cap, and, when they have already
  *  accepted a size (`accepted`, 0 for none), well past what they accepted (the cap again beyond it),
- *  so one yes to 151 types is no yes to 1000 (design 4.6). */
+ *  so one yes to a few over the cap is no yes to 1000 (design 4.6). */
 export function needsConfirmation(count: number, accepted: number): boolean {
   return count > TYPE_CAP && (accepted === 0 || count > accepted + TYPE_CAP);
 }

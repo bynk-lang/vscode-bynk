@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- **Show Domain Model asks first above 300 types** (was 150), from a measurement of the request and the layout on generated projects of 100 to 1000 types (#327).
+
 ### Fixed
 
 - **Write Migration Step… on an accepted class** no longer shows "the migration step is accepted" twice when the command is the first to see the class accepted. Another class's announcement is unaffected.
