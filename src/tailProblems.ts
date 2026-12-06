@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as vscode from "vscode";
 
 import { enclosingHandler } from "./refreshScheduler";
+import { ErrorGroups } from "./tailGroupsCore";
 import type { TailHubCore } from "./tailHubCore";
 import {
   buildErrorTree,
@@ -23,6 +24,17 @@ import {
   StaleFiles,
   type TreeModel,
 } from "./tailProblemsCore";
+
+/** What these surfaces read from the production watch's hub. The hub is loaded on first use
+ *  (#326), so until `attach` hands it over they show what an idle watch shows: nothing. */
+export type ProductionHub = Pick<TailHubCore, "active" | "groups" | "rootOf" | "startedAt">;
+
+const IDLE_HUB: ProductionHub = {
+  active: false,
+  groups: new ErrorGroups(),
+  rootOf: () => undefined,
+  startedAt: () => undefined,
+};
 
 const REFRESH_MS = 150;
 /** Ages move on their own: re-render now and then while watching. */
@@ -109,7 +121,7 @@ class ErrorLenses implements vscode.CodeLensProvider, vscode.Disposable {
   readonly onDidChangeCodeLenses = this.emitter.event;
   /** What is placed on files now, set by each render. */
   placed: readonly PlacedGroup[] = [];
-  constructor(private readonly hub: TailHubCore) {}
+  constructor(private readonly hub: () => ProductionHub) {}
 
   fire(): void {
     this.emitter.fire();
@@ -134,7 +146,7 @@ class ErrorLenses implements vscode.CodeLensProvider, vscode.Disposable {
       const handler = enclosingHandler(symbols, { line: line - 1, character: 0 });
       return handler ? handler.symbol.range.start.line + 1 : line;
     };
-    return buildLensInputs(this.hub.groups, here, Date.now(), anchor).map((l) => {
+    return buildLensInputs(this.hub().groups, here, Date.now(), anchor).map((l) => {
       const line = Math.max(0, l.line - 1);
       return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
         title: lensTitle(l),
@@ -149,11 +161,16 @@ class ErrorLenses implements vscode.CodeLensProvider, vscode.Disposable {
 export interface ProductionErrorsUi extends vscode.Disposable {
   /** The hub's data changed: re-render soon. */
   refresh(): void;
+  /** The hub the production watch loaded; the surfaces read it from now on. */
+  attach(hub: ProductionHub): void;
 }
 
-export function registerProductionProblems(context: vscode.ExtensionContext, hub: TailHubCore): ProductionErrorsUi {
+/** The Problems entries, the lens and the tree stay registered from activation (a contributed view
+ *  and a provider VS Code asks for); the hub behind them loads with the watch. */
+export function registerProductionProblems(context: vscode.ExtensionContext): ProductionErrorsUi {
+  let hub: ProductionHub = IDLE_HUB;
   const collection = vscode.languages.createDiagnosticCollection("bynk-production");
-  const lenses = new ErrorLenses(hub);
+  const lenses = new ErrorLenses(() => hub);
   const tree = new ErrorsTree();
   const view = vscode.window.createTreeView("bynk.productionErrors", { treeDataProvider: tree, showCollapseAll: true });
   /** Files edited since the watch started: their entries say so (4.4). */
@@ -201,6 +218,10 @@ export function registerProductionProblems(context: vscode.ExtensionContext, hub
   }
 
   const ui: ProductionErrorsUi = {
+    attach: (attached) => {
+      hub = attached;
+      ui.refresh();
+    },
     refresh: () => {
       if (!timer) timer = setTimeout(render, REFRESH_MS);
     },

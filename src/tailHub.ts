@@ -15,7 +15,7 @@ import { readTraceSample, type Sampling, tracesPrecheck } from "./tailSamplingCo
 import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
-import { registerProductionProblems, type ProductionErrorsUi } from "./tailProblems";
+import type { ProductionErrorsUi } from "./tailProblems";
 import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, TailHubCore, type WatchRequest } from "./tailHubCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 import { workerScopes } from "./workerGroups";
@@ -29,13 +29,13 @@ interface Preset {
 
 const settings = () => readSettings((key) => vscode.workspace.getConfiguration("bynk.production").get(key));
 
-export function registerProductionWatch(context: vscode.ExtensionContext): void {
+/** `problems` is the Problems entries, lens and tree, registered at activation (`lazyFeatures.ts`);
+ *  this registers the hub and the commands, and hands the hub to them. */
+export function registerProductionWatch(context: vscode.ExtensionContext, problems: ProductionErrorsUi): void {
   let item: vscode.StatusBarItem | undefined;
   let lastWatching = false;
-  void vscode.commands.executeCommand("setContext", "bynk.production.watching", false);
   const roots = new Set<string>();
 
-  let problems: ProductionErrorsUi | undefined;
   /** What `bynk.toml` said about each watched environment's `trace_sample` when its watch started. */
   const sampling = new Map<string, Sampling>();
   const hub: TailHubCore = new TailHubCore({
@@ -44,7 +44,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
     notify: (n) => announce(n),
     onChange: () => {
       refreshStatus();
-      problems?.refresh();
+      problems.refresh();
     },
     // #224: a sampled request goes to the production trace store, tagged with its environment and Worker
     // (the source is set here, never read from the event). In memory only.
@@ -73,7 +73,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext): void 
       : { environments: environments.map((name) => ({ name, sampling: sampling.get(name) ?? { kind: "absent" as const }, seen: hub.requestsSeen(name) })) };
   });
   // The Problems entries, the lens and the tree (slice 2): all empty and hidden unless a watch holds data.
-  problems = registerProductionProblems(context, hub);
+  problems.attach(hub);
 
   /** The status bar item exists exactly while a session does (4.3): its presence answers "is this
    *  streaming?". */

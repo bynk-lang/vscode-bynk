@@ -8,6 +8,7 @@ export const lazyFeatures = [
   { name: "modelDiff", entry: "src/modelDiff.ts" },
   { name: "notebook", entry: "src/notebook.ts" },
   { name: "openapi", entry: "src/openapi.ts" },
+  { name: "productionWatch", entry: "src/tailHub.ts" },
   { name: "revert", entry: "src/revert.ts" },
   { name: "scenario", entry: "src/scenario.ts" },
 ];
