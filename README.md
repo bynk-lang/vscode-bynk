@@ -676,14 +676,23 @@ GitHub Repositories or a repository opened in vscode.dev. The extension declares
 
 - **vscode.dev and github.dev:** the web build described above works, with
   diagnostics, hover, completion and the playground.
-- **Desktop VS Code on a virtual folder** (for example GitHub Repositories): only
-  syntax highlighting, snippets, inline doc rendering, notebook files and the
-  playground commands work. The language server is not started, the status bar reads
-  **Bynk: limited**, and every command that runs `bynk` (tests, debugging, the dev
-  server, deploy, dependencies, the project views and the rest) is hidden. If one is
-  still invoked, from a keybinding or a task, it says that it is unavailable in a
-  virtual workspace and runs nothing. In a workspace that mixes a virtual folder with a
-  local one, those commands work on the local folder and refuse the virtual one.
+- **Desktop VS Code on a virtual folder** (for example GitHub Repositories): the same
+  language features as the web build. The WebAssembly compiler runs in the extension
+  host and reads the folder through VS Code, so you get diagnostics, hover and
+  completion, plus syntax highlighting, snippets, inline doc rendering, notebook files
+  and the playground commands. The status bar reads **Bynk (virtual)** for a file it
+  serves. Every command that runs `bynk` (tests, debugging, the dev server, deploy,
+  dependencies, the project views and the rest) is hidden, and navigation and rename
+  need the local server. If one is still invoked, from a keybinding or a task, it says
+  that it is unavailable in a virtual workspace and runs nothing. If the extension
+  install lacks the web bundles, the status bar reads **Bynk: limited** (highlighting,
+  snippets and the playground only) and the error says what is missing.
+- **A workspace that mixes local and virtual folders:** each kind keeps its own server.
+  The local folders use `bynk-lsp` exactly as before, and the virtual folders use the
+  WebAssembly server, which reads only the virtual folders. Neither answers for the
+  other's files. The `bynk` commands work on the local folder and refuse the virtual
+  one. Adding or removing a folder that changes which servers apply offers to reload the
+  window.
 
 Open the folder locally (clone it first) for the full extension.
 

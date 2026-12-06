@@ -86,9 +86,10 @@ export async function loadProject(folder: vscode.Uri): Promise<ProjectSnapshot |
   return { root: folder.toString().replace(/\/+$/, ""), files };
 }
 
-/** Every workspace folder that is a Bynk project. */
-export async function loadProjects(): Promise<ProjectSnapshot[]> {
-  const folders = vscode.workspace.workspaceFolders ?? [];
+/** Every one of `folders` (default: all workspace folders) that is a Bynk project. */
+export async function loadProjects(
+  folders: readonly vscode.WorkspaceFolder[] = vscode.workspace.workspaceFolders ?? [],
+): Promise<ProjectSnapshot[]> {
   const loaded = await Promise.all(folders.map((f) => loadProject(f.uri)));
   return loaded.filter((p): p is ProjectSnapshot => p !== undefined);
 }

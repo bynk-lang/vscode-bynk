@@ -18,6 +18,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 
 import { lazyFeatures } from "./lazy-features.mjs";
+import { onDemandBundles } from "./server-bundles.mjs";
+
+const featureBundles = [...lazyFeatures, ...onDemandBundles];
 
 const out = (file) => new URL(`../out/${file}`, import.meta.url);
 const requiresOf = (file) => [
@@ -30,7 +33,7 @@ function checkNode() {
   const isBuiltin = (name) => builtinModules.includes(name.replace(/^node:/, ""));
   // #326: a lazy feature's bundle also requires `../extension.js`, the core's exports of the
   // modules it shares with it.
-  const unresolved = ["extension.js", ...lazyFeatures.map((f) => `features/${f.name}.js`)].flatMap((file) => {
+  const unresolved = ["extension.js", ...featureBundles.map((f) => `features/${f.name}.js`)].flatMap((file) => {
     if (!existsSync(out(file))) {
       console.error(`out/${file} is missing. Run \`npm run build\`.`);
       process.exit(1);
@@ -119,7 +122,13 @@ const DESKTOP_BUDGETS = {
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB
-  total: 3584 * 1024,
+  // #272: the wasm language server's client for virtual folders on desktop. Loaded only when a
+  // workspace folder is virtual, so `extension.js` does not grow for it (the browser language
+  // client, the project reader and the worker host live here).
+  "features/virtualServer.js": 448 * 1024, // 409 KiB measured: the browser language client duplicates the core's Node one
+  // 3840 KiB (was 3584): `features/virtualServer.js` (#272) adds ~409 KiB to the package; the
+  // sessions that load it are the ones with a virtual folder, and `extension.js` is unchanged.
+  total: 3840 * 1024,
 };
 
 function checkDesktopBudgets() {
@@ -135,7 +144,7 @@ function checkDesktopBudgets() {
     ...readdirSync(out("")).filter((f) => f.endsWith(".js")),
     ...(existsSync(out("features")) ? readdirSync(out("features")).filter((f) => f.endsWith(".js")).map((f) => `features/${f}`) : []),
   ];
-  for (const { name } of lazyFeatures) {
+  for (const { name } of featureBundles) {
     if (!files.includes(`features/${name}.js`)) fail(`out/features/${name}.js is missing: it is a lazy feature (scripts/lazy-features.mjs).`);
   }
   let total = 0;
@@ -160,6 +169,7 @@ function checkDesktopBudgets() {
 const WEB_BUDGETS = {
   "web/extension.js": 600 * 1024,
   "web/server.js": 400 * 1024,
+  "web/node-worker.js": 8 * 1024, // #272: the desktop worker thread's shim
   "web/bynk_wasm_bg.wasm": 25 * 1024 * 1024, // v0.884.8 is ~22.5 MiB (v0.562.0 was ~16 MiB)
 };
 
@@ -178,6 +188,10 @@ function checkWeb() {
   if (workerRequires.length > 0) {
     fail(`out/web/server.js must not require anything: ${JSON.stringify(workerRequires)}`);
   }
+
+  // #272: the shim runs in a worker thread: Node builtins only, and no `vscode` (a thread has no host API).
+  const shimBad = requiresOf("web/node-worker.js").filter((n) => !builtinModules.includes(n.replace(/^node:/, "")));
+  if (shimBad.length > 0) fail(`out/web/node-worker.js requires more than Node builtins: ${JSON.stringify(shimBad)}`);
 
   for (const [file, budget] of Object.entries(WEB_BUDGETS)) {
     const size = statSync(out(file)).size;
@@ -218,7 +232,7 @@ function checkPackage() {
   }
   // #326: a lazy feature is `require`d from beside `extension.js` on first use; one missing
   // from the VSIX would fail then, not at activation.
-  const missing = lazyFeatures.map((f) => `out/features/${f.name}.js`).filter((f) => !files.includes(f));
+  const missing = featureBundles.map((f) => `out/features/${f.name}.js`).filter((f) => !files.includes(f));
   if (missing.length > 0) {
     console.error(`The VSIX would not ship the lazy feature bundle(s): ${missing.join(", ")}. Check .vscodeignore and \`npm run build\`.`);
     process.exit(1);

@@ -29,7 +29,7 @@ function whenClauses() {
 
 /** Commands deliberately left without the guard, each with the reason. Keep short. */
 const UNGUARDED = {
-  "bynk.showServerOutput": "shown on web (the wasm server's log); hidden on desktop by `isWeb || !virtualWorkspace`",
+  "bynk.showServerOutput": "shows the language server's log: the wasm server's on the web and on a virtual folder (#272), `bynk-lsp`'s otherwise",
   "bynk.copyPlaygroundLink": "builds a playground URL; needs no process",
   "bynk.openInPlayground": "opens a playground URL; needs no process",
 };
@@ -44,6 +44,7 @@ test("the description is honest about both hosts and names what needs a local fo
   assert.equal(typeof d, "string");
   assert.match(d, /vscode\.dev/);
   assert.match(d, /desktop/i);
+  assert.doesNotMatch(d, /only syntax highlighting/, "a virtual folder on desktop has language features since #272");
   assert.match(d, /local folder/);
 });
 
@@ -75,7 +76,13 @@ test("views, view titles and keybindings are guarded too", () => {
   for (const k of contributes.keybindings) assert.match(k.when, /!virtualWorkspace/, k.command);
 });
 
-test("the one deliberate exception keeps the web build and hides desktop virtual folders", () => {
+test("Show Server Output stays available on a virtual folder, where the wasm server logs (#272)", () => {
   const entry = contributes.menus.commandPalette.find((m) => m.command === "bynk.showServerOutput");
-  assert.match(entry.when, /isWeb \|\| !virtualWorkspace/);
+  assert.doesNotMatch(entry.when, /virtualWorkspace/);
+});
+
+test("the description says the virtual folder gets language features, and how a mixed workspace splits", () => {
+  const d = pkg.capabilities.virtualWorkspaces.description;
+  assert.match(d, /GitHub Repositories/);
+  assert.match(d, /mixes a local folder with a virtual one/);
 });

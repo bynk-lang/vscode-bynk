@@ -72,12 +72,13 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
         `${command} is gated on a Bynk context, off the web`,
       );
     }
-    // The web entry registers this one too, so it carries no `!isWeb`.
+    // The web entry registers this one too, so it carries no `!isWeb`; and since #272 the wasm
+    // server logs there on a desktop virtual folder, so it carries no `!virtualWorkspace` either.
     const output = palette.find((m) => m.command === "bynk.showServerOutput");
     assert.strictEqual(
       output?.when,
-      `(${gate}) && (isWeb || !virtualWorkspace)`,
-      "bynk.showServerOutput is gated on a Bynk context, and hidden only in a desktop virtual workspace",
+      gate,
+      "bynk.showServerOutput is gated on a Bynk context only: every host has a server log (#272)",
     );
 
     // The bootstrap command must stay available in a non-Bynk workspace, so it
