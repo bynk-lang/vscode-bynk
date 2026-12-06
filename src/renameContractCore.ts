@@ -285,6 +285,8 @@ export type RenameContext =
       carriers?: LockedCarrier[];
       /** Why the lock cannot say (`lockPredatesPaths`), when it said. */
       lockReason?: string;
+      /** The lock was not read for this answer: no `bynk.schema.lock`, or one that does not parse. */
+      lockUnread?: "absent" | "unreadable";
       declRange: OffsetRange;
     }
   | { kind: "unknown" };
@@ -361,11 +363,11 @@ function classifyRecordField(
     recordDecl: true,
     ...(carried ? { carriers: answer!.carriers } : {}),
     ...(answer?.reason !== undefined ? { lockReason: answer.reason } : {}),
+    ...(answer && answer.lock !== "read" ? { lockUnread: answer.lock } : {}),
     declRange: syntax.range,
   };
 }
 
-const FIELD_KINDS = new Set(["storeField", "eventField", "nestedField"]);
 
 /** The decision table when the server answers `bynk/lockedSymbol`: its answer is
  *  the authority on whether the lock records the symbol, for a class too. A
@@ -377,8 +379,8 @@ function classifyByLockedSymbol(input: ClassifyInput, ls: LockedSymbolResult): R
   if (syntax.kind === "other") return { kind: "plain" };
   if (syntax.kind === "recordField") {
     const a = ls.status === "answered" ? ls.answer : null;
-    const recorded =
-      recordFieldRecorded(a) || (!!a && a.lock === "read" && a.recorded && a.kind !== undefined && FIELD_KINDS.has(a.kind));
+    // Only `recordFieldRecorded` says yes: every carrier recorded and replaceable.
+    const recorded = recordFieldRecorded(a);
     return classifyRecordField(syntax, input, recorded, a);
   }
   if (ls.status !== "answered") return { kind: "unknown" };
@@ -463,9 +465,11 @@ export function replacesOffer(ctx: RenameContext, fieldReplacesFlag?: boolean): 
  *  bynk-lang/bynk#4981 and does not answer by position for a record field. */
 export function unrecordedReason(ctx: Extract<RenameContext, { kind: "field" }>): string {
   if (!ctx.recordDecl) return "bynk.schema.lock does not record this field.";
+  if (ctx.lockUnread === "absent") return "There is no bynk.schema.lock to check this field against.";
+  if (ctx.lockUnread === "unreadable") return "bynk.schema.lock does not parse, so it cannot say whether it records this field.";
   const carriers = ctx.carriers ?? [];
   if (carriers.length === 0) {
-    return "the language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server needs a newer bynk to say (bynk-lang/bynk#4981).";
+    return "The language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server needs a newer bynk to say (bynk-lang/bynk#4981).";
   }
   const blocked = carriers.filter((c) => !c.replaceable);
   if (blocked.length > 0) {
@@ -475,6 +479,9 @@ export function unrecordedReason(ctx: Extract<RenameContext, { kind: "field" }>)
     return "bynk.schema.lock was written before it recorded per-field paths, so it cannot say. Build the project to rewrite it, then rename again.";
   }
   const missing = carriers.filter((c) => !c.recorded);
+  if (missing.length === 0) {
+    return "The language server did not confirm that bynk.schema.lock records this field at every locked entry that carries the record.";
+  }
   return `bynk.schema.lock does not record this field at ${missing.map((c) => `${c.entry} (${c.path})`).join(", ")}; a replaces clause must hold at every locked entry that carries the record.`;
 }
 

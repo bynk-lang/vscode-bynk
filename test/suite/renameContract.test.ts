@@ -902,7 +902,10 @@ type = "String"
       const model = { types: [{ unit: "shop", name: "Address", boundary: { wire: true, store: [] } }] };
       const send = (answer: unknown) => async (method: string) => (method === "bynk/typeModel" ? model : answer);
       for (const [answer, offered] of [
-        [{ lock: "read", recorded: true, kind: "nestedField", name: "street", renamedFrom: [] }, true],
+        [{ lock: "read", recorded: true, kind: "recordField", name: "street", renamedFrom: [], carriers: [{ entry: "shop.ShipmentSent", kind: "event", path: "to.street", recorded: true, replaceable: true }] }, true],
+        // An older kind, or no carriers, is not a record field's answer: never the clause.
+        [{ lock: "read", recorded: true, kind: "nestedField", name: "street", renamedFrom: [] }, false],
+        [{ lock: "read", recorded: true, kind: "recordField", name: "street", renamedFrom: [] }, false],
         [null, false],
         [{ lock: "read", recorded: false, kind: "nestedField", renamedFrom: [] }, false],
       ] as const) {

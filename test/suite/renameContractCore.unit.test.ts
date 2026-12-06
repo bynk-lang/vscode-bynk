@@ -324,6 +324,7 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
   const event = scanDeclaration(SRC2, SRC2.indexOf("orderId:"));
   const record = scanDeclaration(SRC2, SRC2.indexOf("street:"));
   const answered = (raw: unknown) => readLockedSymbol(raw);
+  const recordedRecord = { lock: "read", recorded: true, kind: "recordField", name: "street", renamedFrom: [], carriers: [{ entry: "shop.Sent", kind: "event", path: "to.street", recorded: true, replaceable: true }] };
   const wireTm: TypeModelAnswer = { status: "ok", boundary: { wire: true, store: [] } };
   const classify = (syntax: DeclSyntax, ls: ReturnType<typeof readLockedSymbol>, tm: TypeModelAnswer = noTm) =>
     classifyRename({ syntax, typeModel: tm, wire: noWire, lockedSymbol: ls });
@@ -403,10 +404,10 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
   });
 
   it("a record field is offered replaces only when the server says the lock records it", () => {
-    const yes = classify(record, answered(LS.nestedPayerEmail), wireTm);
+    const yes = classify(record, answered(recordedRecord), wireTm);
     assert.ok(yes.kind === "field" && yes.lockRecordsField);
     assert.deepStrictEqual(replacesOffer(yes, true), { ok: true });
-    for (const ls of [answered(null), answered(LS.absent), answered(LS.eventFieldNew), { status: "failed" } as const, { status: "missing" } as const]) {
+    for (const ls of [answered(null), answered(LS.absent), answered(LS.eventFieldNew), answered(LS.nestedPayerEmail), { status: "failed" } as const, { status: "missing" } as const]) {
       const c = classify(record, ls, wireTm);
       assert.ok(c.kind === "field" && !c.lockRecordsField, JSON.stringify(ls));
       assert.ok(!replacesOffer(c, true).ok);
@@ -417,7 +418,7 @@ describe("renameContractCore: bynk/lockedSymbol is the authority when advertised
   });
 
   it("without typeModel, a record field the server says is recorded is still a contract field", () => {
-    const c = classify(record, answered(LS.nestedPayerEmail));
+    const c = classify(record, answered(recordedRecord));
     assert.ok(c.kind === "field" && c.where.join() === "locked" && c.lockRecordsField);
     assert.strictEqual(classify(record, answered(null)).kind, "unknown");
   });
@@ -765,7 +766,25 @@ describe("renameContractCore: a record field through its carriers (#227, bynk-la
     const f = asField(classify(sku, RECORD_LS.noLock, { status: "ok", boundary: { wire: true, store: [] } }));
     assert.deepStrictEqual(f.where, ["wire"]);
     assert.strictEqual(f.lockRecordsField, false);
-    assert.ok(!fieldOffer(f, true, ins).ok);
+    const offer = fieldOffer(f, true, ins);
+    assert.ok(!offer.ok && /There is no bynk\.schema\.lock/.test(offer.reason) && !/newer bynk/.test(offer.reason), JSON.stringify(offer));
+    const unreadable = asField(classify(sku, { ...RECORD_LS.noLock, lock: "unreadable" }, { status: "ok", boundary: { wire: true, store: [] } }));
+    const un = fieldOffer(unreadable, true, ins);
+    assert.ok(!un.ok && /does not parse/.test(un.reason), JSON.stringify(un));
+  });
+
+  it("an older kind (store, event or nested field) with no carriers is never the clause for a record field", () => {
+    for (const kind of ["storeField", "eventField", "nestedField"]) {
+      const f = asField(classify(sku, { lock: "read", recorded: true, kind, name: "sku", renamedFrom: [] }, { status: "ok", boundary: { wire: true, store: [] } }));
+      assert.strictEqual(f.lockRecordsField, false, kind);
+      assert.ok(!fieldOffer(f, true, ins).ok, kind);
+    }
+  });
+
+  it("a self-contradicting reply still gets a usable reason", () => {
+    const raw = { lock: "read", recorded: false, kind: "recordField", renamedFrom: [], carriers: [{ entry: "a.B", kind: "agent", path: "x.sku", recorded: true, replaceable: true }] };
+    const offer = fieldOffer(asField(classify(sku, raw)), true, ins);
+    assert.ok(!offer.ok && /^The language server did not confirm/.test(offer.reason) && !/ at ;/.test(offer.reason), JSON.stringify(offer));
   });
 
   it("a carrier beneath a map key can never be recorded: warn-only, saying so", () => {
