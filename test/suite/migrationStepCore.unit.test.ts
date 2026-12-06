@@ -24,6 +24,7 @@ import {
   pickRefusalMessage,
   pickStepAction,
   readLockedShape,
+  shownState,
   stateLabel,
   writtenMessage,
   CARRIED_BY_STEP,
@@ -101,6 +102,25 @@ describe("migrationStepCore: classifyStep", () => {
     const a = classifyStep({ row: retyped, parseError: false, declaresClass: true, hasStep: false, lockVersion: 1 });
     const b = classifyStep({ row: { ...retyped, lockedVersion: 3 }, parseError: false, declaresClass: true, hasStep: true, lockVersion: 3 });
     assert.deepStrictEqual([a.state, b.state], ["needs", "incomplete"]);
+  });
+
+  describe("shownState: a class whose file stops parsing keeps its row", () => {
+    const needs: StepState = { state: "needs", from: 1 };
+    const unknown: StepState = { state: "unknown" };
+    it("a held unknown shows the last tracked state", () => {
+      assert.deepStrictEqual(shownState(unknown, true, needs), needs);
+      assert.deepStrictEqual(shownState(unknown, true, { state: "incomplete", from: 1, parseError: true }), { state: "incomplete", from: 1, parseError: true });
+    });
+    it("a held unknown with nothing tracked shows nothing new", () => {
+      assert.deepStrictEqual(shownState(unknown, true, undefined), unknown);
+    });
+    it("an unknown that is not held (a stale row) is not replaced", () => {
+      assert.deepStrictEqual(shownState(unknown, false, needs), unknown);
+    });
+    it("a known state is never replaced by an older one", () => {
+      const accepted: StepState = { state: "accepted", from: 1 };
+      assert.deepStrictEqual(shownState(accepted, true, needs), accepted);
+    });
   });
 
   it("an `unknown` row is not pending: it says nothing is known, so it is not a step to write", () => {

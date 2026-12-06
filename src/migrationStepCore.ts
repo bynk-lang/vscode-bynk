@@ -158,6 +158,14 @@ export function recordedMessage(cls: string, version: number): string {
   return `${cls}: the migration step is recorded; the class is now at version ${version}.`;
 }
 
+/** The state a class's tree row is drawn from. A row the server could not classify because the
+ *  file does not parse (`held`) keeps the class's last tracked state, so a typo elsewhere in the
+ *  file does not make a pending class vanish from the view and come back when it is fixed; any
+ *  other `unknown` (a stale row) draws nothing, as before. */
+export function shownState(current: StepState, held: boolean, last: StepState | undefined): StepState {
+  return current.state === "unknown" && held && last ? last : current;
+}
+
 /** What each class was last seen as, so the two events a user waits on are announced
  *  once, not on every round. `unknown` keeps the previous state. */
 export class StepTracker {

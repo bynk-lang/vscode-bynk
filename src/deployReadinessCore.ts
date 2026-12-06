@@ -210,7 +210,7 @@ function contractChecks(input: ReadinessInput): ReadinessCheck[] {
         : unknown.length > 0
           ? `${plural(unknown.length, "service contract")} changed, with no compatibility verdict`
           : unclassified.length > 0
-            ? `${plural(unclassified.length, "live service")} could not be classified: a file that does not parse may provide it`
+            ? `${plural(unclassified.length, "live service")} could not be classified: a file that does not parse may provide ${unclassified.length === 1 ? "it" : "them"}`
             : rows.some((s) => s.status === "changed")
               ? "every changed service contract is compatible with what is live"
               : "service contracts match what is live";
@@ -250,7 +250,7 @@ function contractChecks(input: ReadinessInput): ReadinessCheck[] {
         breaking.length > 0
           ? `${plural(breaking.length, "breaking change")} against bynk.schema.lock: bynk refuses to build it`
           : unclassified.length > 0
-            ? `${plural(unclassified.length, "change")} against bynk.schema.lock could not be classified: the file that declares it does not parse`
+            ? `${plural(unclassified.length, "change")} against bynk.schema.lock could not be classified: ${unclassified.length === 1 ? "the file that declares it does not parse" : "the files that declare them do not parse"}`
             : compatible.length > 0
             ? `${plural(compatible.length, "compatible change")} against bynk.schema.lock`
             : "no change against bynk.schema.lock",
