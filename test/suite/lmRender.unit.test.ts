@@ -9,6 +9,15 @@ import * as path from "path";
 import {
   capText,
   checkFailure,
+  fmtLoc,
+  renderArchitecture,
+  renderDiagnostics,
+  renderDocumentation,
+  renderExplanation,
+  renderSymbol,
+  renderWireContract,
+} from "../../src/lmRender";
+import {
   bookSourceNote,
   bookSection,
   bookTier,
@@ -16,17 +25,10 @@ import {
   firstSentence,
   pageUrl,
   renderBookSection,
-  fmtLoc,
   parseBook,
-  renderArchitecture,
   renderBookSearch,
-  renderDiagnostics,
-  renderDocumentation,
-  renderExplanation,
-  renderSymbol,
-  renderWireContract,
   searchBook,
-} from "../../src/lmRender";
+} from "../../src/lmBook";
 import type { ArchModel } from "../../src/webview/architectureTypes";
 import type { DocModel } from "../../src/webview/docTypes";
 import type { WcModel } from "../../src/webview/wireContractTypes";

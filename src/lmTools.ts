@@ -27,19 +27,17 @@ import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
+import type * as LmBook from "./lmBook";
+import type { BookSource, ParsedBook } from "./lmBook";
+import { requireFeature } from "./lazyFeature";
 import { type BookSearchInput, bookArgs, bookRunOutcome, bookSearchRequest } from "./bookSearchCore";
 import { BynkNotFoundError, runBynk } from "./cli";
 import { diagnosticPath, parseShortDiagnostic } from "./cliCore";
 import {
   capText,
   checkFailure,
-  type BookSource,
   type DiagnosticLine,
-  type ParsedBook,
-  parseBook,
   renderArchitecture,
-  renderBookSearch,
-  renderBookSection,
   renderDiagnostics,
   renderDocumentation,
   renderExplanation,
@@ -265,7 +263,8 @@ async function loadHostedBook(
   try {
     const res = await fetch(HOSTED_BOOK, { signal: abort.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const book = parseBook(await res.text());
+    // The Book's search lives in its own bundle, loaded the first time the hosted fallback runs.
+    const book = requireFeature<typeof LmBook>("lmBook").parseBook(await res.text());
     return { book, source: { kind: "hosted", bookVersion: book.version, installedVersion: installed } };
   } catch (e) {
     throw new Error(
@@ -318,10 +317,11 @@ class SearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
     const { book, source } = this.hosted.loaded;
     // The hosted copy follows the same rules (ranking tiers, ids, release notes
     // left out), so a titles search then a section fetch round-trips there too.
+    const lm = requireFeature<typeof LmBook>("lmBook");
     const text =
       req.kind === "section"
-        ? renderBookSection(book, req.section, source)
-        : renderBookSearch(book, req.query, source, undefined, { detail: req.detail, releases: req.releases });
+        ? lm.renderBookSection(book, req.section, source)
+        : lm.renderBookSearch(book, req.query, source, undefined, { detail: req.detail, releases: req.releases });
     return textResult(capText(text, maxChars(options)));
   }
 }

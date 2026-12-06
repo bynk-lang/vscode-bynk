@@ -7,4 +7,9 @@
 //                  required by `src/virtualServer.ts` only when a workspace folder is virtual.
 //                  Its client is the browser language client (the worker speaks over `postMessage`),
 //                  whose package entry is under the `browser` condition.
-export const onDemandBundles = [{ name: "virtualServer", entry: "src/virtualServerHost.ts", conditions: ["browser"] }];
+//   lmBook         `bynk_search_book`'s search of the hosted Book (#299), required by
+//                  `src/lmTools.ts` only when the installed `bynk` has no Book bundle.
+export const onDemandBundles = [
+  { name: "virtualServer", entry: "src/virtualServerHost.ts", conditions: ["browser"] },
+  { name: "lmBook", entry: "src/lmBook.ts" },
+];

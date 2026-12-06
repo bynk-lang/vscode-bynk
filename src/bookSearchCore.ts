@@ -6,7 +6,7 @@
 // book` arguments, and reads what the run said: an older `bynk` rejects the new
 // flags, and that is answered with "needs a newer bynk", never with a guess.
 
-import type { BookDetail } from "./lmRender";
+import type { BookDetail } from "./lmBook";
 
 /** What a model may pass to `bynk_search_book`. */
 export interface BookSearchInput {
