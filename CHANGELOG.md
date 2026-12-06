@@ -18,6 +18,7 @@ version).
 
 ### Fixed
 
+- **A schema change the compiler could not classify** (its agent's file does not parse; a newer `bynk` reports it as `unknown`) is now said so. The Contract Diff view counts it as "not classified", gives it its own colour and a sentence saying why, Deploy Readiness warns instead of passing, and State Migrations shows a written step as incomplete because the file does not parse, rather than waiting on the older "no longer declared" row (#238, #228).
 - **Write Migration Step… on an accepted class** no longer shows "the migration step is accepted" twice when the command is the first to see the class accepted. Another class's announcement is unaffected.
 - **Compare Model with the diff panel focused.** Running **Bynk: Compare Model** while the diff panel (or another webview) has the focus now compares the project it last compared, if its `bynk.toml` still exists, instead of silently doing nothing; with no such project it uses the workspace's project, and says so when it cannot tell which one.
 

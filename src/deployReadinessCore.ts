@@ -234,18 +234,23 @@ function contractChecks(input: ReadinessInput): ReadinessCheck[] {
   } else {
     const breaking = model.changes.filter((c) => c.class === "breaking");
     const compatible = model.changes.filter((c) => c.class === "compatible");
+    // A row the server could not classify (its file does not parse) is neither compatible nor
+    // fine: it is not "no change", so it never reads as a pass.
+    const unclassified = model.changes.filter((c) => c.class === "unknown");
     out.push({
       id: "schema",
       title: schemaTitle,
-      status: breaking.length > 0 ? "fail" : "pass",
+      status: breaking.length > 0 ? "fail" : unclassified.length > 0 ? "warn" : "pass",
       summary:
         breaking.length > 0
           ? `${plural(breaking.length, "breaking change")} against bynk.schema.lock: bynk refuses to build it`
-          : compatible.length > 0
+          : unclassified.length > 0
+            ? `${plural(unclassified.length, "change")} against bynk.schema.lock could not be classified: the file that declares it does not parse`
+            : compatible.length > 0
             ? `${plural(compatible.length, "compatible change")} against bynk.schema.lock`
             : "no change against bynk.schema.lock",
-      details: breaking.map((c) => `${c.unit}.${c.name} (${c.kind}): ${c.detail}`),
-      ...(breaking.length > 0 ? { fix: { target: "contractDiff", label: "Show Contract Diff" } } : {}),
+      details: [...breaking, ...unclassified].map((c) => `${c.unit}.${c.name} (${c.kind}): ${c.detail}`),
+      ...(breaking.length > 0 || unclassified.length > 0 ? { fix: { target: "contractDiff", label: "Show Contract Diff" } } : {}),
     });
   }
   return out;

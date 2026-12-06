@@ -11,6 +11,14 @@ export function changeLabel(c: CdChange): string {
   return `${c.kind} ${c.unit}.${c.name}`;
 }
 
+/** What the server could not say about a change row, in plain words; `null` for a row it
+ *  classified. Shown with the row, so "unknown" is never left to be guessed at. */
+export function unknownSentence(c: CdChange): string | null {
+  return c.class === "unknown"
+    ? "Not classified: the file that declares it does not parse, so the server cannot say whether this change is compatible or breaking. Fix the syntax errors first."
+    : null;
+}
+
 /** One line for the header: how many of each, in the view's own words. The
  *  schema-change counts and the service-contract counts are separate groups,
  *  because "breaking" means a different thing in each (`bynk check` refuses a
@@ -18,7 +26,8 @@ export function changeLabel(c: CdChange): string {
  *  verdict). */
 export function summarySentence(model: CdModel): string {
   const breaking = model.changes.filter((c) => c.class === "breaking").length;
-  const compatible = model.changes.length - breaking;
+  const unknown = model.changes.filter((c) => c.class === "unknown").length;
+  const compatible = model.changes.filter((c) => c.class === "compatible").length;
   const moved = model.services.length;
   if (model.changes.length === 0 && moved === 0) return "No boundary changes since the lock.";
   const groups: string[] = [];
@@ -26,6 +35,7 @@ export function summarySentence(model: CdModel): string {
     const kinds: string[] = [];
     if (breaking > 0) kinds.push(`${breaking} breaking`);
     if (compatible > 0) kinds.push(`${compatible} compatible`);
+    if (unknown > 0) kinds.push(`${unknown} not classified`);
     groups.push(`${kinds.join(", ")} schema change${model.changes.length === 1 ? "" : "s"}`);
   }
   if (moved > 0) groups.push(`${moved} service contract${moved === 1 ? "" : "s"} changed${serviceVerdicts(model.services)}`);
@@ -206,7 +216,7 @@ export function renderContractDiff(root: HTMLElement, payload: CdPayload, reveal
       row.append(
         el("td", "cd-class", c.class),
         el("td", "cd-name", changeLabel(c)),
-        el("td", "cd-detail", `${c.detail} (locked at v${c.lockedVersion})`),
+        el("td", "cd-detail", [`${c.detail} (locked at v${c.lockedVersion})`, unknownSentence(c)].filter((t) => t !== null).join(" ")),
       );
       clickable(row, c.loc, reveal);
       table.append(row);

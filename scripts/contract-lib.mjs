@@ -96,6 +96,34 @@ export function legendMismatches(contract, pkg) {
   return out;
 }
 
+// -- wire values ---------------------------------------------------------------
+// The contract lists the values the server puts on the wire for the closed sets the
+// extension types by hand (`lspWire`). A value the extension's type lacks is a new
+// state it would handle by accident, so the next new class fails this check.
+
+/** The string literals of `export type <name> = "a" | "b";` in TypeScript `source`, or `null`. */
+export function unionLiterals(source, name) {
+  const m = new RegExp(`export type ${name}\\s*=\\s*((?:\\s*\\|?\\s*"[^"]+")+)\\s*;`).exec(source);
+  return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : null;
+}
+
+/**
+ * Differences between `lspWire.contractDiff.changeClass` and the values `declared` (the
+ * extension's `CdClass`). `null` when the contract predates `lspWire` (nothing to check).
+ * A contract that has the section but no such list, or a type that cannot be read, is a
+ * failure, not a skip.
+ */
+export function wireMismatches(contract, declared) {
+  if (!contract.lspWire) return null;
+  const want = contract.lspWire.contractDiff?.changeClass;
+  if (!Array.isArray(want)) return ["the contract has no `lspWire.contractDiff.changeClass`"];
+  if (declared === null) return ["could not read `CdClass` in src/webview/contractDiffTypes.ts"];
+  const out = [];
+  for (const v of want) if (!declared.includes(v)) out.push(`lspWire.contractDiff.changeClass: the server sends \`${v}\` but \`CdClass\` lacks it`);
+  for (const v of declared) if (!want.includes(v)) out.push(`lspWire.contractDiff.changeClass: \`CdClass\` has \`${v}\` but the server does not send it`);
+  return out;
+}
+
 // -- goldens ------------------------------------------------------------------
 // The contract carries the compiler's golden `bynk doctor --json` and
 // `bynk status --json` outputs, which this repository keeps fixture copies of.

@@ -18,8 +18,14 @@ export interface CdLoc {
   range: Range;
 }
 
-/** `compatible`: a build accepts it. `breaking`: `bynk check` refuses it. */
-export type CdClass = "compatible" | "breaking";
+/** `compatible`: a build accepts it. `breaking`: `bynk check` refuses it. `unknown`: the
+ *  server could not classify it (the file that declares it does not parse). The values are
+ *  checked against the editor contract's `lspWire.contractDiff.changeClass` by
+ *  `npm run check:contract`, which reads this line. */
+export type CdClass = "compatible" | "breaking" | "unknown";
+
+/** A service contract's verdict for callers: the classifier always decides. */
+export type CdVerdict = "compatible" | "breaking";
 
 export interface CdChange {
   kind: "event" | "agent";
@@ -39,7 +45,7 @@ export type CdServiceStatus = "changed" | "added" | "removed";
 /** bynk#2485: whether callers of the live contract still work against the
  *  contract this source provides, from `bynk-check`'s classifier. */
 export interface CdCompat {
-  verdict: CdClass;
+  verdict: CdVerdict;
   /** One line per difference, breaking ones first:
    *  `breaking response.at: the caller requires …`. */
   reasons: string[];

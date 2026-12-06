@@ -14,6 +14,7 @@ import {
   serviceRowClass,
   serviceSentence,
   summarySentence,
+  unknownSentence,
 } from "../../src/webview/contract-diff-render";
 import type { CdChange, CdCompat, CdModel, CdService } from "../../src/webview/contractDiffTypes";
 
@@ -45,6 +46,18 @@ describe("summarySentence", () => {
       changes: [change("A", "breaking"), change("B", "compatible"), change("C", "compatible")],
     });
     assert.strictEqual(summarySentence(m), "1 breaking, 2 compatible schema changes.");
+  });
+
+  it("counts a row the server could not classify on its own, never as compatible", () => {
+    const m = model({ changes: [change("A", "breaking"), change("B", "unknown"), change("C", "compatible")] });
+    assert.strictEqual(summarySentence(m), "1 breaking, 1 compatible, 1 not classified schema changes.");
+    assert.strictEqual(summarySentence(model({ changes: [change("B", "unknown")] })), "1 not classified schema change.");
+  });
+
+  it("says in plain words what an unknown row is, and nothing for the others", () => {
+    assert.match(unknownSentence(change("B", "unknown")) ?? "", /does not parse/);
+    assert.strictEqual(unknownSentence(change("A", "breaking")), null);
+    assert.strictEqual(unknownSentence(change("C", "compatible")), null);
   });
 
   it("counts service contracts as changed when none has a verdict", () => {

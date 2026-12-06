@@ -14,6 +14,8 @@ import {
   missingKeywords,
   snippetSkeletons,
   stripSnippetPlaceholders,
+  unionLiterals,
+  wireMismatches,
   wholeWordPresent,
   wrapForParse,
 } from "./contract-lib.mjs";
@@ -143,4 +145,25 @@ test("golden fixtures: each shape is compared exactly with its own fixture", () 
   assert.ok(out[0].includes(GOLDEN_SHAPES.migrateStatus.newerFixture));
   // The older golden is not excused by a close-enough newer fixture.
   assert.equal(goldenMismatches({ goldens: { doctor, migrateStatus: olderStatus } }, { doctor, migrateStatus: newerStatus }).length, 1);
+});
+
+test("the literals of a union type are read from source", () => {
+  assert.deepEqual(unionLiterals('export type CdClass = "a" | "b" | "c";', "CdClass"), ["a", "b", "c"]);
+  assert.deepEqual(unionLiterals('/** doc */\nexport type CdClass =\n  | "a"\n  | "b";', "CdClass"), ["a", "b"]);
+  assert.equal(unionLiterals("export type Other = string;", "CdClass"), null);
+  assert.equal(unionLiterals(fs.readFileSync("src/webview/contractDiffTypes.ts", "utf8"), "CdClass").includes("unknown"), true);
+});
+
+test("a change class the extension does not type, or types without the server sending it, is reported", () => {
+  const contract = (classes) => ({ lspWire: { contractDiff: { changeClass: classes } } });
+  assert.deepEqual(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking", "unknown"]), []);
+  assert.equal(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking"]).length, 1);
+  assert.match(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking"])[0], /sends `unknown`/);
+  assert.match(wireMismatches(contract(["compatible"]), ["compatible", "breaking"])[0], /has `breaking`/);
+});
+
+test("a contract without lspWire is skipped; one with it but no list, or an unreadable type, fails closed", () => {
+  assert.equal(wireMismatches({}, ["a"]), null);
+  assert.equal(wireMismatches({ lspWire: {} }, ["a"]).length, 1);
+  assert.equal(wireMismatches({ lspWire: { contractDiff: { changeClass: ["a"] } } }, null).length, 1);
 });
