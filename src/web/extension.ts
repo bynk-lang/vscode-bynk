@@ -46,7 +46,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerCoreLmTools(context);
 
   const serverMain = vscode.Uri.joinPath(context.extensionUri, "out/web/server.js");
-  server = await startWasmServer(context, output, {
+  server = await startWasmServer(context.subscriptions, output, {
     clientName: "Bynk (web)",
     statusName: "Bynk (web)",
     status: {
@@ -67,6 +67,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Any scheme: vscode.dev serves files as `vscode-vfs:`, github.dev and the
     // test host as others. The worker reads only the synced text.
     selector: [{ language: "bynk" }],
+    servesDocument: () => true,
     folders: () => vscode.workspace.workspaceFolders ?? [],
     initializationOptions: {
       // DECISION C: the worker fetches this lazily, on its first request.

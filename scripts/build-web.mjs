@@ -61,7 +61,7 @@ await esbuild.build({
   target: "node18",
   minify,
   sourcemap: !minify,
-  entryPoints: ["src/web/nodeWorker.ts"],
+  entryPoints: ["src/virtualServerWorker.ts"],
   outfile: "out/web/node-worker.js",
   format: "cjs",
 });

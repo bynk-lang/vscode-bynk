@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 
-import { mayFetch } from "../virtualServerCore";
+import { mayFetch } from "./virtualServerCore";
 
 interface Data {
   /** The path of `out/web/server.js`. */

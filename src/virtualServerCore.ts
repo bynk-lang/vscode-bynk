@@ -3,7 +3,7 @@
 // the web build (src/web/server.ts) for virtual folders (GitHub Repositories, ...), so
 // a virtual folder gets the same diagnostics, hover and completion as on vscode.dev.
 // These are the pure decisions; the `vscode` plumbing is in `virtualServer.ts` and the
-// worker's host in `src/web/nodeHost.ts`.
+// worker's host in `src/virtualServerHost.ts`.
 //
 // Mixed workspace (file and virtual folders together): the two servers run side by side,
 // each for its own folders and documents. `bynk-lsp` keeps its `scheme: "file"` selector

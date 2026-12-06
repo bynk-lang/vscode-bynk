@@ -1,5 +1,5 @@
 // The language-server client shared by the web build (src/web/extension.ts) and the
-// desktop build on a virtual folder (src/web/nodeHost.ts, #272): a `bynk-wasm` worker
+// desktop build on a virtual folder (src/virtualServerHost.ts, #272): a `bynk-wasm` worker
 // server (src/web/server.ts) that reads each Bynk project through
 // `vscode.workspace.fs` and is kept current as files change. What differs between
 // the two is the worker (a web worker, a Node worker thread), the documents and
@@ -56,6 +56,9 @@ export interface WasmServerHost {
   status: { project: StatusText; single: StatusText };
   /** The documents the server answers for. */
   selector: DocumentSelector;
+  /** Whether a document is one the server answers for, so the status item is shown for it.
+   *  The web build serves every document (including one outside any folder). */
+  servesDocument: (uri: vscode.Uri) => boolean;
   /** The workspace folders it reads projects from (a getter: they change). */
   folders: () => readonly vscode.WorkspaceFolder[];
   initializationOptions: InitializationOptions;
@@ -69,14 +72,10 @@ export interface WasmServer {
   stop(): Promise<void>;
 }
 
-/** Whether `uri` lies in one of the folders the server reads. */
-function serves(folders: () => readonly vscode.WorkspaceFolder[], uri: vscode.Uri): boolean {
-  return folders().some((f) => f.uri.scheme === uri.scheme && f.uri.authority === uri.authority);
-}
-
-/** Start the client and load the projects. */
+/** Start the client and load the projects. What it registers goes into `subscriptions`, for the
+ *  caller to dispose, which it must also do when this rejects. */
 export async function startWasmServer(
-  context: vscode.ExtensionContext,
+  subscriptions: vscode.Disposable[],
   output: vscode.LogOutputChannel,
   host: WasmServerHost,
 ): Promise<WasmServer> {
@@ -92,7 +91,7 @@ export async function startWasmServer(
   mode.command = "bynk.showServerOutput";
   const updateMode = (): void => {
     const doc = vscode.window.activeTextEditor?.document;
-    if (!doc || doc.languageId !== "bynk" || !serves(host.folders, doc.uri)) {
+    if (!doc || doc.languageId !== "bynk" || !host.servesDocument(doc.uri)) {
       mode.hide();
       return;
     }
@@ -101,7 +100,7 @@ export async function startWasmServer(
     mode.tooltip = shown.tooltip;
     mode.show();
   };
-  context.subscriptions.push(mode, vscode.window.onDidChangeActiveTextEditor(updateMode));
+  subscriptions.push(mode, vscode.window.onDidChangeActiveTextEditor(updateMode));
 
   const clientOptions: LanguageClientOptions = {
     documentSelector: host.selector,
@@ -152,7 +151,7 @@ export async function startWasmServer(
     output.warn("bynk-wasm trapped; restarting the worker");
     void restart();
   };
-  context.subscriptions.push(
+  subscriptions.push(
     // Handlers registered with `onNotification` survive a stop/start.
     lc.onNotification(WASM_TRAPPED, () => {
       if (deferred) return;
@@ -282,7 +281,7 @@ export async function startWasmServer(
   const bynkWatcher = vscode.workspace.createFileSystemWatcher("**/*.bynk");
   const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/bynk.toml");
   const bindingWatcher = vscode.workspace.createFileSystemWatcher("**/*.{ts,mts,js,mjs}");
-  context.subscriptions.push(
+  subscriptions.push(
     bynkWatcher,
     manifestWatcher,
     bindingWatcher,

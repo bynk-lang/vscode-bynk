@@ -7,4 +7,4 @@
 //                  required by `src/virtualServer.ts` only when a workspace folder is virtual.
 //                  Its client is the browser language client (the worker speaks over `postMessage`),
 //                  whose package entry is under the `browser` condition.
-export const onDemandBundles = [{ name: "virtualServer", entry: "src/web/nodeHost.ts", conditions: ["browser"] }];
+export const onDemandBundles = [{ name: "virtualServer", entry: "src/virtualServerHost.ts", conditions: ["browser"] }];

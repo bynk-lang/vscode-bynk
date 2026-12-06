@@ -11,8 +11,8 @@ import { Worker } from "node:worker_threads";
 import * as vscode from "vscode";
 import { BrowserMessageReader, BrowserMessageWriter, type MessageTransports } from "vscode-languageclient/browser";
 
-import { desktopStatus, missingAssetsMessage, type ServerPlan, virtualDocumentSelector } from "../virtualServerCore";
-import { startWasmServer, type WasmServer } from "./wasmClient";
+import { desktopStatus, missingAssetsMessage, type ServerPlan, virtualDocumentSelector } from "./virtualServerCore";
+import { startWasmServer, type WasmServer } from "./web/wasmClient";
 
 /** A worker thread as the client's reader and writer expect a port. */
 function portOf(worker: Worker): ConstructorParameters<typeof BrowserMessageReader>[0] {
@@ -47,11 +47,23 @@ export async function startNodeServer(
   const wasmUrl = pathToFileURL(files.wasm).toString();
   const schemes = new Set(plan.virtualSchemes);
   let worker: Worker | undefined;
-  const server = await startWasmServer(context, output, {
+  let stopping = false;
+  // What the client registers (status item, watchers), kept apart so a failed start can drop it.
+  const scope: vscode.Disposable[] = [];
+  const dropScope = (): void => scope.splice(0).forEach((d) => d.dispose());
+  // A worker that exits before the client is running (the server threw while loading, out of
+  // memory) would leave `start()` pending for ever: this rejects the start instead.
+  let starting = true;
+  let failStart: (error: Error) => void = () => {};
+  const died = new Promise<never>((_, reject) => (failStart = reject));
+  died.catch(() => {});
+
+  const start = startWasmServer(scope, output, {
     clientName: "Bynk (virtual)",
     statusName: "Bynk (virtual)",
     status: desktopStatus(plan.mode),
     selector: virtualDocumentSelector(plan),
+    servesDocument: (uri) => schemes.has(uri.scheme),
     // Only the virtual folders: a local folder in a mixed workspace is `bynk-lsp`'s.
     folders: () => (vscode.workspace.workspaceFolders ?? []).filter((f) => schemes.has(f.uri.scheme)),
     initializationOptions: { wasmUrl },
@@ -59,16 +71,40 @@ export async function startNodeServer(
       void worker?.terminate();
       const w = new Worker(files.shim, { workerData: { serverMain: files.server, wasmUrl } });
       w.on("error", (e) => output.error(`[virtual] worker: ${e instanceof Error ? e.message : String(e)}`));
+      w.on("exit", (code) => {
+        // A replaced or stopped worker exits on purpose.
+        if (w !== worker || stopping) return;
+        if (starting) failStart(new Error(`Bynk's language server for virtual folders stopped (exit code ${code}) before it started. See the Bynk LSP output.`));
+        else output.warn(`[virtual] worker exited (code ${code})`);
+      });
       worker = w;
       const port = portOf(w);
       return Promise.resolve({ reader: new BrowserMessageReader(port), writer: new BrowserMessageWriter(port) });
     },
   });
+  start.catch(() => {}); // when the worker's death wins the race below, this one is not awaited
+  let server: WasmServer;
+  try {
+    server = await Promise.race([start, died]);
+  } catch (error) {
+    stopping = true;
+    dropScope();
+    await worker?.terminate();
+    worker = undefined;
+    throw error;
+  } finally {
+    starting = false;
+  }
   return {
     stop: async () => {
-      await server.stop();
-      await worker?.terminate();
-      worker = undefined;
+      stopping = true;
+      try {
+        await server.stop();
+      } finally {
+        dropScope();
+        await worker?.terminate();
+        worker = undefined;
+      }
     },
   };
 }

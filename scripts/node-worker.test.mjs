@@ -1,7 +1,7 @@
 // node --test scripts/node-worker.test.mjs   (after `npm run fetch:wasm && npm run build:web`)
 //
 // #272: the desktop host of the wasm language server. Starts `out/web/node-worker.js` as a
-// worker thread, as `src/web/nodeHost.ts` does, and speaks LSP to it over the thread's port:
+// worker thread, as `src/virtualServerHost.ts` does, and speaks LSP to it over the thread's port:
 // the shim must give the web-worker server its `self`, its messages and the compiler, and
 // refuse to read anything else. A VS Code host cannot open a virtual workspace folder (a
 // test host cannot swap its own folders), so this is the end-to-end check of that path.

@@ -6,7 +6,7 @@
 import * as vscode from "vscode";
 
 import { requireFeature } from "./lazyFeature";
-import type * as NodeHost from "./web/nodeHost";
+import type * as NodeHost from "./virtualServerHost";
 import { planChangeNeedsReload, RELOAD_MESSAGE, serverPlan, startsVirtualServer } from "./virtualServerCore";
 
 const currentPlan = () => serverPlan((vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.scheme));
@@ -20,7 +20,7 @@ export async function startVirtualServer(context: vscode.ExtensionContext, outpu
   try {
     const host = requireFeature<typeof NodeHost>("virtualServer");
     const server = await host.startNodeServer(context, output, plan);
-    context.subscriptions.push({ dispose: () => void server.stop() });
+    context.subscriptions.push({ dispose: () => void server.stop().catch((e) => output.warn(`[virtual] stopping the language server: ${e instanceof Error ? e.message : String(e)}`)) });
     output.appendLine(`[virtual] language server for ${plan.virtualSchemes.join(", ")} folders started (${plan.mode} workspace)`);
     return true;
   } catch (error) {
