@@ -539,6 +539,20 @@ describe("contract-aware rename (#227)", () => {
       assert.ok(edit && edit.size > 0 && !asksConfirmation(edit), "the answered rename carries no second confirmation");
     });
 
+    it("an edit holding a file operation goes on untouched after the modal, so nothing is dropped", async function () {
+      this.timeout(120_000);
+      const { uri, doc: d } = await project({});
+      const at0 = at(d, "owner:");
+      const e = new vscode.WorkspaceEdit();
+      e.replace(uri, new vscode.Range(at0, at0.translate(0, 5)), "ownerName", { label: "Lost stored value", needsConfirmation: true });
+      e.createFile(vscode.Uri.file(path.join(path.dirname(uri.fsPath), "extra.txt")), { ignoreIfExists: true });
+      stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+      const live = new vscode.CancellationTokenSource();
+      const deps = client({ lockedSymbol: true, fieldReplaces: true }, stored);
+      const out = await provideContractAwareRename(deps, d, at0, "ownerName", live.token, () => e);
+      assert.strictEqual(out, e, "the server's edit, file operation included, is returned as it is");
+    });
+
     it("the server's annotation stays on every path that raises no modal (classification failed or too slow, not advertised, no answer)", async function () {
       this.timeout(180_000);
       const failing = { client: () => ({ initializeResult: { capabilities: { experimental: { lockedSymbol: true } } }, sendRequest: async () => { throw new Error("boom"); } }) as never, hub: () => undefined, log: () => undefined };

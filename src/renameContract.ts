@@ -219,9 +219,23 @@ function announceWhenApplied(
   const timer = setTimeout(() => sub.dispose(), 60_000);
 }
 
+/** Whether every entry of the edit is a plain text edit (the extension host's internal entry
+ *  type 2). Anything else, or an edit whose entries cannot be read, is not. */
+export function holdsOnlyTextEdits(edit: vscode.WorkspaceEdit): boolean {
+  const all = (edit as unknown as { _allEntries?: () => { _type?: number }[] })._allEntries;
+  if (typeof all !== "function") return false;
+  const entries = all.call(edit);
+  return Array.isArray(entries) && entries.every((e) => e._type === 2);
+}
+
 /** The same text edits with no change annotation: the server's `needsConfirmation` label would
  *  hold the apply for a Refactor Preview after the user has already answered the modal. */
 export function withoutServerAnnotations(edit: vscode.WorkspaceEdit): vscode.WorkspaceEdit {
+  // Rebuilding keeps text edits only. `bynk-lsp`'s rename sends `documentChanges` of text edits
+  // alone (`DocumentChanges::Edits`), but if a file operation or any other kind of entry ever
+  // arrives, the server's edit goes on untouched, annotation and all: nothing is dropped
+  // silently, and the worst case is a second question.
+  if (!holdsOnlyTextEdits(edit)) return edit;
   const clean = new vscode.WorkspaceEdit();
   for (const [uri, edits] of edit.entries()) {
     for (const e of edits) clean.replace(uri, e.range, e.newText);
