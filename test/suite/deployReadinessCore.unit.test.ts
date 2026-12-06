@@ -89,6 +89,17 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(c.prominent, true);
       assert.strictEqual(c.fix?.target, "contractDiff");
     });
+    it("warns, never passes, on a live service that a file which does not parse may provide", () => {
+      const c = check(evaluateReadiness(input({ contracts: model({ services: [service({ status: "unknown", current: null })] }) })), "contracts");
+      assert.strictEqual(c.status, "warn");
+      assert.match(c.summary, /could not be classified/);
+      assert.deepStrictEqual(c.details, ["shop.payment.authorise: not classified, a file that does not parse may provide it"]);
+      assert.strictEqual(c.fix?.target, "contractDiff");
+    });
+    it("agrees in number when several live services are unclassified", () => {
+      const c = check(evaluateReadiness(input({ contracts: model({ services: [service({ status: "unknown", current: null }), service({ status: "unknown", service: "refund", current: null })] }) })), "contracts");
+      assert.match(c.summary, /2 live services could not be classified: .*provide them$/);
+    });
     it("passes a compatible change, and warns on a changed hash with no verdict or a removed service", () => {
       const ok = check(evaluateReadiness(input({ contracts: model({ services: [service({})] }) })), "contracts");
       assert.strictEqual(ok.status, "pass");
@@ -129,6 +140,28 @@ describe("deploy readiness core (#221)", () => {
       assert.deepStrictEqual(c.details, ["shop.orders.Cart (agent): field `total` changed type"]);
       assert.strictEqual(r.verdict, "blocked");
       assert.strictEqual(gateFor(r).kind, "block");
+    });
+    it("warns, never passes, on a change the server could not classify (its file does not parse)", () => {
+      const changes: CdModel["changes"] = [
+        { kind: "agent", unit: "shop.orders", name: "Cart", class: "unknown", lockedVersion: 1, detail: "the file declaring it does not parse", loc: null },
+        { kind: "event", unit: "shop.orders", name: "Placed", class: "compatible", lockedVersion: 1, detail: "added a field", loc: null },
+      ];
+      const c = check(evaluateReadiness(input({ contracts: model({ changes }) })), "schema");
+      assert.strictEqual(c.status, "warn");
+      assert.match(c.summary, /1 change .*could not be classified/);
+      assert.deepStrictEqual(c.details, ["shop.orders.Cart (agent): the file declaring it does not parse"]);
+    });
+    it("agrees in number when several changes are unclassified", () => {
+      const row = (name: string): CdModel["changes"][number] => ({ kind: "agent", unit: "u", name, class: "unknown", lockedVersion: 1, detail: "x", loc: null });
+      const c = check(evaluateReadiness(input({ contracts: model({ changes: [row("A"), row("B")] }) })), "schema");
+      assert.match(c.summary, /2 changes .*the files that declare them do not parse/);
+    });
+    it("still fails a breaking change when another row is unclassified", () => {
+      const changes: CdModel["changes"] = [
+        { kind: "agent", unit: "u", name: "A", class: "breaking", lockedVersion: 1, detail: "x", loc: null },
+        { kind: "agent", unit: "u", name: "B", class: "unknown", lockedVersion: 1, detail: "y", loc: null },
+      ];
+      assert.strictEqual(check(evaluateReadiness(input({ contracts: model({ changes }) })), "schema").status, "fail");
     });
     it("passes compatible changes and says how many", () => {
       const changes: CdModel["changes"] = [{ kind: "event", unit: "u", name: "E", class: "compatible", lockedVersion: 1, detail: "", loc: null }];

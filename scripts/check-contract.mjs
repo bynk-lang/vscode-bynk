@@ -3,6 +3,8 @@
 //   - every reserved keyword is highlighted by the TextMate grammar;
 //   - the custom semantic-token types/modifiers match package.json;
 //   - every snippet still parses (`bynk fmt -` as the parse oracle);
+//   - the change classes and service statuses of `bynk/contractDiff` are the ones CdClass and
+//     CdServiceStatus type;
 //   - the fixture copies of `bynk doctor --json` and `bynk status --json` equal
 //     the compiler's goldens (a contract from before they were shipped skips this);
 //     a golden that changed shape has one fixture per shape (GOLDEN_SHAPES).
@@ -23,6 +25,9 @@ import {
   missingKeywords,
   snippetSkeletons,
   toolSchemaMismatches,
+  unionLiterals,
+  WIRE_TYPES,
+  wireMismatches,
 } from "./contract-lib.mjs";
 import { asset, pin, root, target } from "./release-assets.mjs";
 
@@ -62,6 +67,13 @@ failures.push(...legendMismatches(contract, pkg).map((m) => `package.json ${m}`)
 const toolSchemas = toolSchemaMismatches(contract, pkg);
 if (toolSchemas === null) console.warn("warning: this contract predates `languageModelTools`; the tool schemas were not checked");
 else failures.push(...toolSchemas.map((m) => `package.json ${m}`));
+let wireSkipped = false;
+for (const { key, type, file } of WIRE_TYPES) {
+  const wire = wireMismatches(contract, key, type, unionLiterals(read(file), type));
+  if (wire === null) wireSkipped = true;
+  else failures.push(...wire.map((m) => `${m}\n  Handle the new value where ${type} is read (${file}), then add it to ${type}.`));
+}
+if (wireSkipped) console.warn("warning: this contract predates `lspWire`; the contract diff's wire values were not checked");
 
 const fixtures = Object.fromEntries(
   Object.entries(goldenFixtureFiles(contract)).map(([key, file]) => [key, JSON.parse(read(file))]),
