@@ -3,12 +3,24 @@
 // what the server sends, not only against a fixture. Runs in the extension host's suite,
 // where runTest.ts has put the pinned toolchain (`npm run fetch:toolchain` →
 // .bynk-test-bin) on PATH; it fails, rather than skips, when `bynk-lsp` is not there, so CI
-// cannot pass unchecked. The answer must equal test/fixtures/type-model.json exactly, which is
-// what promotes the design's section 2.2 from "read in source" to "checked".
+// cannot pass unchecked. The answer must equal a fixture exactly, which is what promotes the
+// design's section 2.2 from "read in source" to "checked".
 //
-// To refresh the fixture after a pin bump, ask the pinned server for `bynk/typeModel` on
+// There are two fixtures, one per shape of the answer, and the live answer is compared with the
+// one of its own shape (`fixtureFor`): test/fixtures/type-model.json is the pinned server's;
+// type-model.boundary-why.json is the newer one, which says why a type is at the boundary
+// (`boundary.lockedBy` / `boundary.wireRoots`, bynk-lang/bynk#5041), and is detected by those
+// fields. A server that stops sending them would be compared with the older fixture, and the
+// failure names that file.
+//
+// To refresh the older fixture after a pin bump, ask the pinned server for `bynk/typeModel` on
 // test/fixtures/domain-model-project and write the answer with the project's path replaced
 // by `file:///PROJECT` (the capture is described in the slice 1 pull request, #220).
+//
+// The newer fixture was captured from an unreleased bynk main build (72229c64), the same way.
+// Capture it again from the release that ships #5041, so it matches what that release sends.
+// Once the pin is that release, the older fixture is never selected: delete it, `isNewerShape`
+// and the test that checks the fixtures' shapes, and compare with the one fixture again.
 
 import * as assert from "assert";
 import { spawn } from "child_process";
