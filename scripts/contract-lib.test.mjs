@@ -15,6 +15,7 @@ import {
   snippetSkeletons,
   stripSnippetPlaceholders,
   unionLiterals,
+  WIRE_TYPES,
   wireMismatches,
   wholeWordPresent,
   wrapForParse,
@@ -154,16 +155,28 @@ test("the literals of a union type are read from source", () => {
   assert.equal(unionLiterals(fs.readFileSync("src/webview/contractDiffTypes.ts", "utf8"), "CdClass").includes("unknown"), true);
 });
 
-test("a change class the extension does not type, or types without the server sending it, is reported", () => {
-  const contract = (classes) => ({ lspWire: { contractDiff: { changeClass: classes } } });
-  assert.deepEqual(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking", "unknown"]), []);
-  assert.equal(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking"]).length, 1);
-  assert.match(wireMismatches(contract(["compatible", "breaking", "unknown"]), ["compatible", "breaking"])[0], /sends `unknown`/);
-  assert.match(wireMismatches(contract(["compatible"]), ["compatible", "breaking"])[0], /has `breaking`/);
+test("a wire value the extension does not type, or types without the server sending it, is reported", () => {
+  const contract = (values) => ({ lspWire: { contractDiff: { changeClass: values } } });
+  const all = ["compatible", "breaking", "unknown"];
+  assert.deepEqual(wireMismatches(contract(all), "changeClass", "CdClass", all), []);
+  const missing = wireMismatches(contract(all), "changeClass", "CdClass", ["compatible", "breaking"]);
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /sends `unknown`/);
+  assert.match(wireMismatches(contract(["compatible"]), "changeClass", "CdClass", ["compatible", "breaking"])[0], /has `breaking`/);
 });
 
 test("a contract without lspWire is skipped; one with it but no list, or an unreadable type, fails closed", () => {
-  assert.equal(wireMismatches({}, ["a"]), null);
-  assert.equal(wireMismatches({ lspWire: {} }, ["a"]).length, 1);
-  assert.equal(wireMismatches({ lspWire: { contractDiff: { changeClass: ["a"] } } }, null).length, 1);
+  assert.equal(wireMismatches({}, "changeClass", "CdClass", ["a"]), null);
+  assert.equal(wireMismatches({ lspWire: {} }, "changeClass", "CdClass", ["a"]).length, 1);
+  assert.equal(wireMismatches({ lspWire: { contractDiff: { changeClass: ["a"] } } }, "changeClass", "CdClass", null).length, 1);
+  // The other list is checked on its own: a contract with one list and not the other fails the other.
+  assert.equal(wireMismatches({ lspWire: { contractDiff: { changeClass: ["a"] } } }, "serviceStatus", "CdServiceStatus", ["a"]).length, 1);
+});
+
+test("the extension's own types match the main contract's wire lists as recorded here", () => {
+  const src = fs.readFileSync("src/webview/contractDiffTypes.ts", "utf8");
+  for (const { type, file } of WIRE_TYPES) {
+    assert.equal(file, "src/webview/contractDiffTypes.ts");
+    assert.ok(unionLiterals(src, type)?.includes("unknown"), `${type} has unknown`);
+  }
 });

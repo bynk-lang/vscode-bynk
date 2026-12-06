@@ -89,6 +89,13 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(c.prominent, true);
       assert.strictEqual(c.fix?.target, "contractDiff");
     });
+    it("warns, never passes, on a live service that a file which does not parse may provide", () => {
+      const c = check(evaluateReadiness(input({ contracts: model({ services: [service({ status: "unknown", current: null })] }) })), "contracts");
+      assert.strictEqual(c.status, "warn");
+      assert.match(c.summary, /could not be classified/);
+      assert.deepStrictEqual(c.details, ["shop.payment.authorise: not classified, a file that does not parse may provide it"]);
+      assert.strictEqual(c.fix?.target, "contractDiff");
+    });
     it("passes a compatible change, and warns on a changed hash with no verdict or a removed service", () => {
       const ok = check(evaluateReadiness(input({ contracts: model({ services: [service({})] }) })), "contracts");
       assert.strictEqual(ok.status, "pass");

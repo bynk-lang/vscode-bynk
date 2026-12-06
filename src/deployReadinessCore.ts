@@ -192,6 +192,8 @@ function contractChecks(input: ReadinessInput): ReadinessCheck[] {
     const breaking = rows.filter((s) => s.status === "changed" && s.compat?.verdict === "breaking");
     const unknown = rows.filter((s) => s.status === "changed" && !s.compat);
     const removed = rows.filter((s) => s.status === "removed");
+    // A live service whose provider may be in a file that does not parse: not known to be removed.
+    const unclassified = rows.filter((s) => s.status === "unknown");
     const details = [
       ...breaking.flatMap((s) => [
         `${s.context}.${s.service}: BREAKING for callers of what is live`,
@@ -199,16 +201,19 @@ function contractChecks(input: ReadinessInput): ReadinessCheck[] {
       ]),
       ...removed.map((s) => `${s.context}.${s.service}: removed, callers of the live contract lose it`),
       ...unknown.map((s) => `${s.context}.${s.service}: changed, compatibility not recorded`),
+      ...unclassified.map((s) => `${s.context}.${s.service}: not classified, a file that does not parse may provide it`),
     ];
-    const status: CheckStatus = breaking.length + removed.length > 0 ? "warn" : unknown.length > 0 ? "warn" : "pass";
+    const status: CheckStatus = breaking.length + removed.length + unknown.length + unclassified.length > 0 ? "warn" : "pass";
     const summary =
       breaking.length + removed.length > 0
         ? `${plural(breaking.length + removed.length, "service contract")} would break callers still running against what is live (the callers' Workers are not redeployed with it unless they are in this deploy)`
         : unknown.length > 0
           ? `${plural(unknown.length, "service contract")} changed, with no compatibility verdict`
-          : rows.some((s) => s.status === "changed")
-            ? "every changed service contract is compatible with what is live"
-            : "service contracts match what is live";
+          : unclassified.length > 0
+            ? `${plural(unclassified.length, "live service")} could not be classified: a file that does not parse may provide it`
+            : rows.some((s) => s.status === "changed")
+              ? "every changed service contract is compatible with what is live"
+              : "service contracts match what is live";
     out.push({
       id: "contracts",
       title,

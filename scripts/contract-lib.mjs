@@ -107,20 +107,26 @@ export function unionLiterals(source, name) {
   return m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : null;
 }
 
+/** The `lspWire` lists the extension types by hand: contract key, and the TypeScript type that mirrors it. */
+export const WIRE_TYPES = [
+  { key: "changeClass", type: "CdClass", file: "src/webview/contractDiffTypes.ts" },
+  { key: "serviceStatus", type: "CdServiceStatus", file: "src/webview/contractDiffTypes.ts" },
+];
+
 /**
- * Differences between `lspWire.contractDiff.changeClass` and the values `declared` (the
- * extension's `CdClass`). `null` when the contract predates `lspWire` (nothing to check).
- * A contract that has the section but no such list, or a type that cannot be read, is a
- * failure, not a skip.
+ * Differences between `lspWire.contractDiff.<key>` and the values the extension types
+ * (`declared`, from {@link unionLiterals}; `type` names the type in messages). `null` when
+ * the contract predates `lspWire` (nothing to check). A contract that has the section but no
+ * such list, or a type that cannot be read, is a failure, not a skip.
  */
-export function wireMismatches(contract, declared) {
+export function wireMismatches(contract, key, type, declared) {
   if (!contract.lspWire) return null;
-  const want = contract.lspWire.contractDiff?.changeClass;
-  if (!Array.isArray(want)) return ["the contract has no `lspWire.contractDiff.changeClass`"];
-  if (declared === null) return ["could not read `CdClass` in src/webview/contractDiffTypes.ts"];
+  const want = contract.lspWire.contractDiff?.[key];
+  if (!Array.isArray(want)) return [`the contract has no \`lspWire.contractDiff.${key}\``];
+  if (declared === null) return [`could not read \`${type}\` in the extension's sources`];
   const out = [];
-  for (const v of want) if (!declared.includes(v)) out.push(`lspWire.contractDiff.changeClass: the server sends \`${v}\` but \`CdClass\` lacks it`);
-  for (const v of declared) if (!want.includes(v)) out.push(`lspWire.contractDiff.changeClass: \`CdClass\` has \`${v}\` but the server does not send it`);
+  for (const v of want) if (!declared.includes(v)) out.push(`lspWire.contractDiff.${key}: the server sends \`${v}\` but \`${type}\` lacks it`);
+  for (const v of declared) if (!want.includes(v)) out.push(`lspWire.contractDiff.${key}: \`${type}\` has \`${v}\` but the server does not send it`);
   return out;
 }
 

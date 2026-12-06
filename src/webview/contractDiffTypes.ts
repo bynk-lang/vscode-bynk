@@ -39,8 +39,12 @@ export interface CdChange {
 }
 
 /** Whether a service row is present, changed or gone: a hash comparison
- *  (ADR 0491). The verdict, when there is one, is `CdService.compat`. */
-export type CdServiceStatus = "changed" | "added" | "removed";
+ *  (ADR 0491). The verdict, when there is one, is `CdService.compat`. `unknown`: the live
+ *  record has the service and the source does not provide it, but a file that does not parse
+ *  could be the one that does, so it is not known to be removed. The values are checked
+ *  against the editor contract's `lspWire.contractDiff.serviceStatus` by
+ *  `npm run check:contract`, which reads this line. */
+export type CdServiceStatus = "changed" | "added" | "removed" | "unknown";
 
 /** bynk#2485: whether callers of the live contract still work against the
  *  contract this source provides, from `bynk-check`'s classifier. */
