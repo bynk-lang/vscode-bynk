@@ -112,6 +112,31 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     assert.strictEqual(after.errors, 0, "the data goes with the session");
   });
 
+  it("shows a production error on the Problems panel through the hub the lazily loaded watch attached (#326)", async () => {
+    process.env.BYNK_FAKE_TAIL_MARK = "PROBLEMS_MARK";
+    process.env.BYNK_FAKE_TAIL_FRAME = "src/quantity.bynk:1:1";
+    const file = vscode.Uri.file(path.resolve(__dirname, "../../../test/fixtures/workspace/src/quantity.bynk"));
+    try {
+      await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+      const entries = await waitFor(
+        () => vscode.languages.getDiagnostics(file).filter((d) => d.source === "bynk production"),
+        (d) => d.length > 0,
+        "the production error on the Problems panel",
+        30_000,
+      );
+      assert.strictEqual(entries[0].code, "bynk.production.exception");
+      await stop();
+      await waitFor(
+        () => vscode.languages.getDiagnostics(file).filter((d) => d.source === "bynk production"),
+        (d) => d.length === 0,
+        "the entries to go with the watch",
+        30_000,
+      );
+    } finally {
+      delete process.env.BYNK_FAKE_TAIL_FRAME;
+    }
+  });
+
   it("watch asks first: the modal says what it reads, where it is kept, whose account and the cost; cancel starts nothing", async () => {
     await config().update("confirmStart", true, vscode.ConfigurationTarget.Global);
     let shown: { message: string; options: { modal?: boolean; detail?: string } } | undefined;

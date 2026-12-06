@@ -99,7 +99,7 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.ok(lenses.some((l) => /Run step/.test(l.command?.title ?? "")));
   });
 
-  it("running a production watch command as the first use loads the watch, and its Problems entries read the loaded hub", async function () {
+  it("running a production watch command as the first use loads the watch (the Problems entries it feeds are checked in tailHub.test.ts)", async function () {
     this.timeout(60_000);
     assert.ok(!(await loaded()).includes("productionWatch"), "the production watch is not loaded yet");
     // The test seam is the first command: it loads the feature and answers from its hub.
@@ -107,7 +107,7 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.deepStrictEqual(summary.sessions, []);
     assert.strictEqual(summary.hasStatusItem, false, "the status bar item exists only while a session does");
     assert.ok((await loaded()).includes("productionWatch"));
-    // The eager tree view is still registered and answers now that the hub is attached.
+    // The eager Production Errors view is registered from activation, loaded or not.
     await vscode.commands.executeCommand("bynk.productionErrors.focus");
   });
 });
