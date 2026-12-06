@@ -65,6 +65,14 @@ describe("bookRunOutcome (#299)", () => {
     assert.match(NEEDS_NEWER_BYNK, /needs a newer bynk/);
   });
 
+  it("a bynk with no `book` subcommand at all fails closed for the new fields, and a plain query still falls back", () => {
+    const noBook = { code: 2, stdout: "", stderr: "error: unrecognized subcommand 'book'\n\nUsage: bynk [OPTIONS] <COMMAND>\n" };
+    for (const req of [titles, section, bookSearchRequest({ query: "x", releases: true })]) {
+      assert.deepStrictEqual(bookRunOutcome(req, noBook), { kind: "refused", message: NEEDS_NEWER_BYNK });
+    }
+    assert.deepStrictEqual(bookRunOutcome(search, noBook), { kind: "hosted" });
+  });
+
   it("does not read a plain query's failure as a missing field", () => {
     assert.deepStrictEqual(bookRunOutcome(search, unknownFlag("--search")), { kind: "hosted" });
   });

@@ -92,7 +92,7 @@ export function bookRunOutcome(
   if (run.code === 0 && run.stdout.startsWith("# Bynk Book:")) return { kind: "answer", text: run.stdout };
   const said = run.stderr.trim();
   if (/no Book bundled/i.test(said)) return { kind: "hosted" };
-  if (usesBookSearchV2(req) && /unexpected argument|unrecognized (?:option|argument)|unknown (?:option|argument)/i.test(said)) {
+  if (usesBookSearchV2(req) && /unexpected argument|unrecognized (?:option|argument|subcommand)|unknown (?:option|argument|subcommand)/i.test(said)) {
     return { kind: "refused", message: NEEDS_NEWER_BYNK };
   }
   // A section the Book does not have is the toolchain's error to report.

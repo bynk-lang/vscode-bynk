@@ -286,7 +286,7 @@ class SearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BookSearchInput>) {
     const { query, section } = options.input;
     return {
-      invocationMessage: section?.trim()
+      invocationMessage: typeof section === "string" && section.trim()
         ? `Reading the Bynk Book section \`${section.trim()}\``
         : `Searching the Bynk Book for \`${query ?? ""}\``,
     };
