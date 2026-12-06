@@ -119,6 +119,7 @@ const DESKTOP_BUDGETS = {
   "features/openapi.js": 4 * 1024, // 2.9 KiB
   "features/revert.js": 14 * 1024, // 12.5 KiB
   "features/deploymentDiagram.js": 32 * 1024, // 29.5 KiB measured (23.6 KiB when split; main has grown it)
+  "features/lmBook.js": 8 * 1024, // the hosted Book search (#299), loaded only when the installed bynk has no Book bundle
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB

@@ -622,7 +622,10 @@ If the stream drops it reconnects (five attempts, with a backoff) and says count
   `bynk_explain_diagnostic`, `bynk_describe_symbol`, `bynk_get_documentation`,
   `bynk_get_architecture`, `bynk_get_wire_contract`, `bynk_check` and
   `bynk_search_book` (the Book text of your installed `bynk`, labelled with its
-  version). All are read-only. Refer to one in chat with `#`, for example
+  version; with a newer `bynk` it also takes `detail: "titles"` for a cheap list
+  of matches with section ids, `section` to fetch one by id, and `releases` to
+  search release notes; an older `bynk` says it needs a newer one). All are
+  read-only. Refer to one in chat with `#`, for example
   `#bynkExplain`.
 - **`@bynk` chat participant** — `@bynk /explain`, `/learn`, `/architecture` and
   `/fix` in the Chat view, answering from those tools and citing their sources.

@@ -96,6 +96,63 @@ export function legendMismatches(contract, pkg) {
   return out;
 }
 
+// -- language-model tool inputs -------------------------------------------------
+// The contract pins the inputs of the tools `bynk mcp` and the VS Code
+// language-model tools share (`languageModelTools`, from bynk-lang/bynk#5001), so
+// the schema in package.json stays in step with the toolchain's.
+
+/**
+ * The tools whose `inputSchema` this repository holds to the contract. The
+ * contract lists every shared tool, but only these are checked so far: the
+ * others are not yet held to it, and a nightly run should not turn red over a
+ * field this change did not touch.
+ */
+export const CHECKED_TOOLS = ["bynk_search_book"];
+
+/**
+ * Differences between the contract's input for each of `CHECKED_TOOLS` and the
+ * `inputSchema` package.json declares: the property names, each one's `type`
+ * and `enum`, and which are required. A contract without `languageModelTools`
+ * (a release before bynk-lang/bynk#5001) checks nothing, and the result says
+ * `null`. The contract's `oneOf` ("exactly one of these fields") cannot be said
+ * in an `inputSchema`; the tool's own validation enforces it.
+ */
+export function toolSchemaMismatches(contract, pkg, names = CHECKED_TOOLS) {
+  const tools = contract.languageModelTools;
+  if (tools === undefined) return null;
+  const declared = pkg?.contributes?.languageModelTools ?? [];
+  const out = [];
+  for (const name of names) {
+    const want = tools[name];
+    if (!want) continue;
+    const have = declared.find((t) => t.name === name)?.inputSchema;
+    if (!have) {
+      out.push(`languageModelTools: the toolchain's \`${name}\` is not declared in package.json`);
+      continue;
+    }
+    const wantProps = want.properties ?? {};
+    const haveProps = have.properties ?? {};
+    for (const field of Object.keys(wantProps)) {
+      if (!(field in haveProps)) {
+        out.push(`${name}: the toolchain takes \`${field}\` but package.json's inputSchema does not declare it`);
+        continue;
+      }
+      for (const key of ["type", "enum"]) {
+        if (JSON.stringify(wantProps[field][key]) !== JSON.stringify(haveProps[field][key])) {
+          out.push(`${name}.${field}: \`${key}\` is ${JSON.stringify(haveProps[field][key])} in package.json, ${JSON.stringify(wantProps[field][key])} in the toolchain`);
+        }
+      }
+    }
+    for (const field of Object.keys(haveProps)) {
+      if (!(field in wantProps)) out.push(`${name}: package.json declares \`${field}\` but the toolchain does not take it`);
+    }
+    const wantReq = JSON.stringify([...(want.required ?? [])].sort());
+    const haveReq = JSON.stringify([...(have.required ?? [])].sort());
+    if (wantReq !== haveReq) out.push(`${name}: required is ${haveReq} in package.json, ${wantReq} in the toolchain`);
+  }
+  return out;
+}
+
 // -- wire values ---------------------------------------------------------------
 // The contract lists the values the server puts on the wire for the closed sets the
 // extension types by hand (`lspWire`). A value the extension's type lacks is a new
