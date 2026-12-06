@@ -114,10 +114,24 @@ async function askTypeModel(server: string, root: string, file: string): Promise
   }
 }
 
+/** Whether an answer is the newer shape, which says why a type is at the boundary
+ *  (`boundary.lockedBy` / `boundary.wireRoots`, bynk-lang/bynk#5041). Such an answer is
+ *  compared with its own fixture, exactly; the older one with the older fixture. */
+function isNewerShape(answer: unknown): boolean {
+  const types = (answer as { types?: unknown } | null)?.types;
+  return (
+    Array.isArray(types) &&
+    types.some((t) => {
+      const b = (t as { boundary?: Record<string, unknown> } | null)?.boundary;
+      return !!b && ("lockedBy" in b || "wireRoots" in b);
+    })
+  );
+}
+const fixtureFor = (answer: unknown): string => (isNewerShape(answer) ? "type-model.boundary-why.json" : "type-model.json");
+
 describe("bynk/typeModel against the real toolchain (#220)", () => {
   let dir: string;
   let live: { experimental: unknown; answer: unknown };
-  const fixture: unknown = JSON.parse(fs.readFileSync(path.join(FIX, "type-model.json"), "utf8"));
 
   before(async function () {
     this.timeout(60_000);
@@ -138,7 +152,14 @@ describe("bynk/typeModel against the real toolchain (#220)", () => {
     // ranges too. The project's path is already `file:///PROJECT` and the server sorts by id,
     // so nothing here depends on the machine; if something ever does, name it in this test
     // and compare everything else.
-    assert.deepStrictEqual(live.answer, fixture);
+    const fixture: unknown = JSON.parse(fs.readFileSync(path.join(FIX, fixtureFor(live.answer)), "utf8"));
+    assert.deepStrictEqual(live.answer, fixture, `the answer differs from test/fixtures/${fixtureFor(live.answer)}`);
+  });
+
+  it("each fixture is of the shape it is kept for", () => {
+    assert.strictEqual(isNewerShape(JSON.parse(fs.readFileSync(path.join(FIX, "type-model.json"), "utf8"))), false);
+    assert.strictEqual(isNewerShape(JSON.parse(fs.readFileSync(path.join(FIX, "type-model.boundary-why.json"), "utf8"))), true);
+    assert.strictEqual(isNewerShape(null), false);
   });
 
   it("is read by the core without leaving anything out", () => {
