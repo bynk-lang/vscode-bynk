@@ -65,6 +65,7 @@ import { registerImpactView } from "./impactView";
 import { registerQueryView } from "./queryView";
 import { activeProjectRoot, watchProjectRoots } from "./projectRoots";
 import type { LivePanel } from "./livePanel";
+import { serverInitializationOptions } from "./clientCore";
 
 let client: LanguageClient | undefined;
 /** #31: every start and restart goes through this, one at a time. */
@@ -294,13 +295,11 @@ async function startServerNow(
     },
     // #2459: read at start-up; later changes reach the server through the
     // `configurationSection` sync above (`workspace/didChangeConfiguration`).
-    initializationOptions: {
-      docLinks: {
-        reportUnresolved: vscode.workspace
-          .getConfiguration("bynk")
-          .get<string>("docLinks.reportUnresolved", "hint"),
-      },
-    },
+    // #298: also `bynk.contractAwareRename`, so the server's rename warning does
+    // not double the extension's own prompt (`src/renameContract.ts`).
+    initializationOptions: serverInitializationOptions(
+      vscode.workspace.getConfiguration("bynk").get<string>("docLinks.reportUnresolved", "hint"),
+    ),
     outputChannel: output,
     middleware: {
       // #2470: a refined type's "Try values…" hover link runs one command.

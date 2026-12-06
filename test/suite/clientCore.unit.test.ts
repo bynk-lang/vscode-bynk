@@ -2,7 +2,7 @@
 
 import * as assert from "assert";
 
-import { clientArgs, clientFailure, clientOutcome, httpServiceChoices, httpServiceNames, skippedRoutes } from "../../src/clientCore";
+import { clientArgs, clientFailure, clientOutcome, httpServiceChoices, httpServiceNames, serverInitializationOptions, skippedRoutes } from "../../src/clientCore";
 
 describe("clientCore", () => {
   it("with only a root, the arguments leave everything to [build.client]", () => {
@@ -59,5 +59,15 @@ describe("clientCore", () => {
     assert.strictEqual(clientOutcome({ code: 1, stderr: "x" }, false).kind, "failed");
     assert.strictEqual(clientOutcome({ code: null, stderr: "" }, false).kind, "failed");
     assert.deepStrictEqual(clientOutcome({ code: 0, stderr: "bynk: skipped r" }, false), { kind: "written", skipped: ["r"] });
+  });
+
+  // #298: the server's own rename warning is switched off, because the
+  // extension asks (`renameContract.ts`); a server without the option ignores it.
+  it("pins the initializationOptions sent to bynk-lsp", () => {
+    assert.deepStrictEqual(serverInitializationOptions("hint"), {
+      docLinks: { reportUnresolved: "hint" },
+      bynk: { contractAwareRename: true },
+    });
+    assert.strictEqual(serverInitializationOptions("error").docLinks.reportUnresolved, "error");
   });
 });

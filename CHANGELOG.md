@@ -14,6 +14,7 @@ version).
 
 ### Fixed
 
+- **One prompt for a contract-affecting rename (#298).** The extension now tells the server it writes `replaces` itself (`bynk.contractAwareRename` in `initializationOptions`), so a newer `bynk-lsp` (bynk-lang/bynk#5003) does not add its own "stored value is lost" warning on top of **Rename with `replaces`**. A server without the option ignores it, and the extension's prompt is the only one, as before. The web editor has no rename and is unchanged.
 - **Write Migration Step… on an accepted class** no longer shows "the migration step is accepted" twice when the command is the first to see the class accepted. Another class's announcement is unaffected.
 - **Compare Model with the diff panel focused.** Running **Bynk: Compare Model** while the diff panel (or another webview) has the focus now compares the project it last compared, if its `bynk.toml` still exists, instead of silently doing nothing; with no such project it uses the workspace's project, and says so when it cannot tell which one.
 
