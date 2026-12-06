@@ -11,6 +11,7 @@ import * as os from "os";
 import * as path from "path";
 
 import * as vscode from "vscode";
+import { FILE_DOES_NOT_PARSE } from "../../src/migrationStepCore";
 import { waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
@@ -126,6 +127,17 @@ describe("Write Migration Step (#228)", () => {
     lockedVersion: number;
     loc: unknown;
   }
+  /** The row the server gives a class whose file does not parse. It has one shape per
+   *  server, each matched exactly (nothing else counts): the older one reports the class as
+   *  removed (`breaking`, no location); the newer one (bynk main, #238) says it cannot
+   *  classify it (`unknown`, a location at the start of the file). */
+  function parseErrorShape(r: Row): "older" | "newer" | undefined {
+    if (r.class === "breaking" && r.detail.includes("no longer declared") && r.loc === null) return "older";
+    if (r.class === "unknown" && r.detail === FILE_DOES_NOT_PARSE && r.loc !== null) return "newer";
+    return undefined;
+  }
+  const inParseErrorState = (r: Row[]): boolean => r.length > 0 && parseErrorShape(r[0]) !== undefined;
+
   async function agentRows(uri: vscode.Uri): Promise<Row[]> {
     const model = await vscode.commands.executeCommand<{ changes: Row[] } | null>("bynk._contractDiffModel", uri.toString());
     return (model?.changes ?? []).filter((c) => c.kind === "agent");
@@ -223,12 +235,11 @@ describe("Write Migration Step (#228)", () => {
 
     const hole = await waitFor(
       () => agentRows(uri),
-      (r) => r.length > 0 && r[0].detail.includes("no longer declared"),
-      "the server's 'no longer declared' row while the file does not parse",
+      inParseErrorState,
+      "the server's row for a file that does not parse",
       60_000,
     );
-    assert.strictEqual(hole[0].class, "breaking");
-    assert.strictEqual(hole[0].loc, null);
+    assert.ok(parseErrorShape(hole[0]), `a row of one of the two shapes, exactly: ${JSON.stringify(hole[0])}`);
     const rows = await waitFor(() => pendingRows(root.fsPath), (r) => r.length > 0, "the pending row", 60_000);
     assert.deepStrictEqual(rows.map((r) => [r.label, r.description]), [["shop.Cart", "migration step from 1 is incomplete (the file does not parse)"]]);
   });
@@ -250,7 +261,7 @@ describe("Write Migration Step (#228)", () => {
     stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     await doc.save();
-    await waitFor(() => agentRows(uri), (r) => r.length > 0 && r[0].detail.includes("no longer declared"), "the parse-error state", 60_000);
+    await waitFor(() => agentRows(uri), inParseErrorState, "the parse-error state", 60_000);
     const after = doc.getText();
     const seen = stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), false);
@@ -396,7 +407,7 @@ agent Cart {
     // The step is written: incomplete, with the hole. Nothing is announced yet.
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep", root, "shop.Cart"), true);
     await doc.save();
-    await waitFor(() => agentRows(uri), (r) => r.length > 0 && r[0].detail.includes("no longer declared"), "the parse-error state", 60_000);
+    await waitFor(() => agentRows(uri), inParseErrorState, "the parse-error state", 60_000);
     assert.ok(!seen.infos.includes(accepted), "not accepted while a hole is open");
 
     // The hole is filled and saved: the check accepts the step (3).

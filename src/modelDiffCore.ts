@@ -544,14 +544,18 @@ export function diffContracts(before: CdModel, after: CdModel): DiffEntry[] {
     ...diffKeyed(
       byKey(before.changes, (c) => `${c.kind} ${c.unit}.${c.name}`),
       byKey(after.changes, (c) => `${c.kind} ${c.unit}.${c.name}`),
-      (change, key, b, a) => ({
-        change,
-        element: (a ?? b)!.kind,
-        name: key.slice(key.indexOf(" ") + 1),
-        detail: (a ?? b)!.detail,
-        verdict: (a ?? b)!.class,
-        loc: a?.loc ?? null,
-      }),
+      (change, key, b, a) => {
+        const row = (a ?? b)!;
+        return {
+          change,
+          element: row.kind,
+          name: key.slice(key.indexOf(" ") + 1),
+          detail: row.detail,
+          // A row the server could not classify has no verdict to show; its detail says why.
+          verdict: row.class === "unknown" ? undefined : row.class,
+          loc: a?.loc ?? null,
+        };
+      },
       (b, a) => b.class !== a.class || b.detail !== a.detail,
     ),
   );

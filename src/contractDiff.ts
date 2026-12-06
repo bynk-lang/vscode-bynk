@@ -27,6 +27,7 @@ const CONTRACT_DIFF_CSS = `
   tr.cd-clickable:hover { background: var(--vscode-list-hoverBackground); }
   td.cd-class { text-transform: uppercase; font-size: 0.8em; letter-spacing: 0.04em; white-space: nowrap; }
   tr.cd-breaking td.cd-class { color: var(--vscode-editorWarning-foreground); font-weight: bold; }
+  tr.cd-unknown td.cd-class { color: var(--vscode-editorWarning-foreground); }
   tr.cd-compatible td.cd-class { color: var(--vscode-testing-iconPassed, var(--vscode-descriptionForeground)); }
   tr.cd-service-compatible td.cd-class { color: var(--vscode-descriptionForeground); }
   details.cd-more > summary { cursor: pointer; }

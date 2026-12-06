@@ -23,13 +23,18 @@ export const CARRIED_BY_STEP = "carried by a `migrate` step";
  *  (measured at v0.884.8, 4.3): a removed class's detail, with no location. */
 export const NO_LONGER_DECLARED = "recorded in the lock but no longer declared";
 
+/** The detail of the row newer compilers report for a class whose file does not parse,
+ *  with `class: "unknown"` (and a location at the start of the file). Older ones sent
+ *  `breaking` with {@link NO_LONGER_DECLARED}. The class, not this text, is what is read. */
+export const FILE_DOES_NOT_PARSE = "the file declaring it does not parse";
+
 /** The diagnostic code of the unfilled-step case that parses but is refused. */
 export const MIGRATE_INCOMPLETE = "bynk.agent.migrate_incomplete";
 export const MIGRATE_SHAPE_MISMATCH = "bynk.agent.migrate_shape_mismatch";
 
 /** The parts of a `bynk/contractDiff` agent change the classification reads. */
 export interface AgentRow {
-  class: "compatible" | "breaking";
+  class: "compatible" | "breaking" | "unknown";
   lockedVersion: number;
   detail: string;
   /** Whether the row has a location (it has none while the unit does not parse). */
@@ -82,6 +87,13 @@ export function classifyStep(input: StateInput): StepState {
   // A row older than the lock is stale: the lock moved after it was computed.
   if (input.lockVersion !== undefined && input.lockVersion !== row.lockedVersion) return { state: "unknown" };
   const from = row.lockedVersion;
+  if (row.class === "unknown") {
+    // The server could not classify the class because its file does not parse: that is its
+    // own statement, whatever the editor's diagnostics say yet. With a step written the step
+    // is what has holes; without one nothing can be told, so the class is neither a step to
+    // write nor a removal (fail closed: announce nothing, keep the previous state).
+    return input.hasStep ? { state: "incomplete", from, parseError: true } : { state: "unknown" };
+  }
   if (row.class === "compatible") {
     return row.detail.includes(CARRIED_BY_STEP) ? { state: "accepted", from } : { state: "none" };
   }
@@ -144,6 +156,14 @@ export function acceptedMessage(cls: string, from: number): string {
 /** The message for a step the lock now records. */
 export function recordedMessage(cls: string, version: number): string {
   return `${cls}: the migration step is recorded; the class is now at version ${version}.`;
+}
+
+/** The state a class's tree row is drawn from. A row the server could not classify because the
+ *  file does not parse (`held`) keeps the class's last tracked state, so a typo elsewhere in the
+ *  file does not make a pending class vanish from the view and come back when it is fixed; any
+ *  other `unknown` (a stale row) draws nothing, as before. */
+export function shownState(current: StepState, held: boolean, last: StepState | undefined): StepState {
+  return current.state === "unknown" && held && last ? last : current;
 }
 
 /** What each class was last seen as, so the two events a user waits on are announced
