@@ -110,21 +110,3 @@ export function clientOutcome(
   if (run.code !== 0) return { kind: "failed", message: clientFailure(run.stderr) };
   return { kind: "written", skipped: skippedRoutes(run.stderr) };
 }
-
-/** `initializationOptions` the desktop client sends `bynk-lsp` (#2459, #298).
- *
- *  `contractAwareRename: true` tells the server the client writes `replaces`
- *  itself on a contract-affecting rename (`src/renameContract.ts`), so the
- *  server's own lost-stored-value warning (bynk-lang/bynk#5003: a change
- *  annotation, or a `window/showMessage`) is switched off and the user is asked
- *  once, not twice. A server without that option ignores the key, so there is
- *  nothing to gate: the extension's prompt is then the only one, as before. */
-export function serverInitializationOptions(docLinksReportUnresolved: string): {
-  docLinks: { reportUnresolved: string };
-  bynk: { contractAwareRename: true };
-} {
-  return {
-    docLinks: { reportUnresolved: docLinksReportUnresolved },
-    bynk: { contractAwareRename: true },
-  };
-}
