@@ -33,9 +33,11 @@ export const ids = {
 };
 
 /** The most type boxes drawn without asking. A project past it opens folded and an expansion that
- *  would pass it asks first (design 4.6); the number is a starting point, to be tuned from a
- *  measurement of layout time on a large project. */
-export const TYPE_CAP = 150;
+ *  would pass it asks first (design 4.6). 300 from the measurement in #327 (`scripts/measure-domain-cap.mjs`,
+ *  design 4.6): layout of 300 generated types took about half a second, 600 about a second, and the
+ *  request under 20 ms; the layout runs on the page's thread, so the figure stays well short of
+ *  where it would be felt. */
+export const TYPE_CAP = 300;
 /** The most compartment lines of one box; the rest are summed as "… and N more". */
 export const MAX_LINES = 15;
 /** A compartment line is clipped to this many characters. */
