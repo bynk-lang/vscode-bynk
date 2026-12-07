@@ -24,5 +24,17 @@ export const LAZY_COMMANDS = {
   ],
   revert: ["bynk.revert"],
   notebook: ["bynk.notebook.new", "bynk.notebook.insertHandlerCall", "bynk.notebook.chooseUnit", "bynk.notebook.promoteCell", "bynk.notebook.promoteNotebook"],
+  testing: [
+    "bynk._watchTests",
+    "bynk.runTestsAgainst",
+    "bynk.runTests",
+    "bynk.debugTests",
+    "bynk.runTestCase",
+    "bynk.debugTestCase",
+    "bynk.rerunWithSeed",
+    "bynk.pinSeed",
+    "bynk.unpinSeed",
+    "bynk.runTestsInFile",
+  ],
   scenario: ["bynk.scenario.run", "bynk.scenario.runAgainst", "bynk.scenario.promote", "bynk.scenario.showOutput", "bynk._scenarioSave"],
 } as const;

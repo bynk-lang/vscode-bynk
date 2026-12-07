@@ -186,6 +186,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
     scenario: ["src/scenario.ts"],
+    testing: ["src/testingBody.ts"],
   };
   /** The ids a module registers: a string literal, or a constant of the module's own naming one. */
   const registered = (files: string[]): string[] =>
@@ -211,7 +212,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     const manifest = JSON.parse(read("package.json")) as { contributes: { commands: { command: string }[] } };
     const contributed = new Set(manifest.contributes.commands.map((c) => c.command));
     // Registered for another feature's use (a diagram's link, the status bar item), never contributed: they were not before the split.
-    const internal = new Set(["bynk.production.openSampling", "bynk.production.menu"]);
+    const internal = new Set(["bynk.production.openSampling", "bynk.production.menu", "bynk.runTestCase", "bynk.debugTestCase"]);
     for (const id of Object.values(LAZY_COMMANDS).flat()) {
       if (id.startsWith("bynk._")) continue;
       if (internal.has(id)) assert.ok(!contributed.has(id), `${id} is contributed now: drop it from the internal list`);

@@ -36,7 +36,7 @@ import {
   type ResolvedServer,
 } from "./server";
 import { newContext, newProject } from "./scaffold";
-import { registerTesting } from "./testing";
+import { registerTesting } from "./testingShell";
 import { registerModelCoverage } from "./modelCoverage";
 import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";

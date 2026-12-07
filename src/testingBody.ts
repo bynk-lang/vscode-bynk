@@ -1,0 +1,338 @@
+// Bynk Test Explorer: the lazily loaded body (#333).
+//
+// `testingShell.ts` registers what VS Code asks for at activation: the controller, its run and debug
+// profiles and the handlers that load this module on their first call. This module is the work
+// behind them: the run, debug and coverage handlers, discovery, the continuous run, the seeds and
+// the commands. It is built as `out/features/testing.js` (`scripts/lazy-features.mjs`), so nothing
+// in the shell may import it other than as a type.
+//
+// The history of the feature, for whoever reads on: Test Explorer (v0.59); discovery (v0.67), which
+// seeds the tree from `bynk test --no-run --format json` when the Testing view opens, so `Run All`
+// has a root item to dispatch; a run reconciles onto the same items and adds pass/fail state.
+
+import * as vscode from "vscode";
+import { registerLocalCommand } from "./virtualWorkspace";
+
+import { debugBynkTests } from "./debug";
+import { devServerRunning, stopDevServer } from "./devServer";
+import { ContinuousScheduler, FailureOnce, runPass } from "./continuousRun";
+import type { ViewRefresh } from "./viewRefresh";
+import type { DriverSupport } from "./testStream";
+import { caseKey, casesInFile, debugTarget } from "./testPlan";
+import { DEV_TARGET } from "./testTargets";
+import { describePins, loadPins, savePins, suiteFingerprint, type SeedState } from "./testSeedState";
+import { pickTarget } from "./testTargetPicker";
+import { discover } from "./testDiscovery";
+import { detailedCoverage } from "./testReport";
+import type { RunEnv } from "./testEnv";
+import { runHandler } from "./testRun";
+import { caseItem, fileKey, findCase, findCaseById, forEachCase, planCases, requestRef, requestedRoots } from "./testTree";
+
+/** What the shell's handlers call once this module has loaded. */
+export interface TestingBody {
+  run(request: vscode.TestRunRequest, token: vscode.CancellationToken): unknown;
+  coverage(request: vscode.TestRunRequest, token: vscode.CancellationToken): unknown;
+  detailedCoverage: typeof detailedCoverage;
+  debug(request: vscode.TestRunRequest): void;
+  against(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void>;
+  discover(token?: vscode.CancellationToken): Promise<void>;
+  schedule(doc: vscode.TextDocument): void;
+  testCases(uri: vscode.Uri): { range: vscode.Range; name: string }[];
+}
+
+export function registerTestingBody(
+  context: vscode.ExtensionContext,
+  ctrl: vscode.TestController,
+  changed: vscode.EventEmitter<void>,
+  hub: ViewRefresh,
+  driverSupport: DriverSupport,
+  runProfile: () => vscode.TestRunProfile,
+): TestingBody {
+  const seedState: SeedState = {
+    pins: loadPins(context.workspaceState),
+    failures: new Map(),
+    generative: new Map(),
+    store: context.workspaceState,
+  };
+
+  // Compile failures surfaced by a run go to the Problems panel, exactly as the
+  // `bynkc: check` task does — but in their own collection so a later clean run
+  // clears them without disturbing the LSP's live diagnostics.
+  const problems = vscode.languages.createDiagnosticCollection("bynk-tests");
+  context.subscriptions.push(problems);
+  const env: RunEnv = { ctrl, problems, seeds: seedState, hub, driverSupport };
+
+  // Slice E: the Watch toggle. Each continuous request is a set of items to keep
+  // rerunning; they share one scheduler, so two watches never run at once, and one
+  // failure policy, so a missing `bynk` is announced once for the session (DECISION
+  // D). The session lasts while any watch is on. Turning Watch on does not itself
+  // run anything: the tests run when a model source next changes.
+  const watched = new Set<vscode.TestRunRequest>();
+  let session: { scheduler: ContinuousScheduler; changes: vscode.Disposable } | undefined;
+  const endSession = (): void => {
+    session?.changes.dispose();
+    session?.scheduler.dispose();
+    session = undefined;
+  };
+  context.subscriptions.push({ dispose: endSession });
+
+  const watchTests = (request: vscode.TestRunRequest, token: vscode.CancellationToken): void => {
+    watched.add(request);
+    if (!session) {
+      const once = new FailureOnce();
+      const scheduler = new ContinuousScheduler((slot) =>
+        runPass([...watched], slot, once, async (watch) => {
+          const cts = new vscode.CancellationTokenSource();
+          const stop = slot.onCancel(() => cts.cancel());
+          try {
+            const rerun = new vscode.TestRunRequest(watch.include, watch.exclude, watch.profile, true);
+            await runHandler(env, rerun, cts.token, false, undefined, undefined, once);
+          } finally {
+            stop();
+            cts.dispose();
+          }
+        }),
+      );
+      session = { scheduler, changes: hub.onDidChangeSource(() => scheduler.signal()) };
+    }
+    token.onCancellationRequested(() => {
+      watched.delete(request);
+      if (watched.size === 0) endSession();
+    });
+  };
+
+  // Test seam (not contributed, so never in the palette): turning Watch on in the real
+  // UI goes through a quick pick, so the integration suite switches it here instead.
+  let seamWatch: vscode.CancellationTokenSource | undefined;
+  context.subscriptions.push(
+    registerLocalCommand("bynk._watchTests", (on: boolean) => {
+      seamWatch?.cancel();
+      seamWatch?.dispose();
+      seamWatch = undefined;
+      if (!on) return;
+      seamWatch = new vscode.CancellationTokenSource();
+      watchTests(new vscode.TestRunRequest(undefined, undefined, runProfile(), true), seamWatch.token);
+    }),
+  );
+
+  // Slice B: run the `system` suites against a named target (`bynk test
+  // --against`). One profile with a quick pick rather than one per target, so the
+  // profile list does not track the manifest. Run-only: the driver refuses
+  // `--against` with `--inspect` or `--coverage`, so there is no Debug or Coverage
+  // variant of it. The extension passes only a name the manifest declares (or
+  // `dev`, or one typed by hand, which the driver validates); it never builds an
+  // endpoint, sets `BYNK_TEST_TARGETS` or reads a secret.
+  const runAgainst = async (
+    request: vscode.TestRunRequest,
+    token: vscode.CancellationToken,
+  ): Promise<void> => {
+    const roots = await requestedRoots(ctrl, request);
+    const picked = await pickTarget(context, roots);
+    if (!picked) return;
+    const { target, declaring } = picked;
+    if (target === DEV_TARGET && devServerRunning()) {
+      // Like debug (#2094 DECISION C): a running `bynk dev` holds the ports the
+      // test run's own dev server needs. Ask rather than fail on a clash.
+      const stop = "Stop and Run";
+      const choice = await vscode.window.showWarningMessage(
+        "A Bynk dev server is running. Stop the running dev server and run the tests against dev?",
+        { modal: true },
+        stop,
+      );
+      if (choice !== stop) return;
+      await stopDevServer();
+    }
+    await runHandler(env, request, token, false, { target, skipUnsupported: false, roots: declaring });
+  };
+
+  // v0.78: one discovery runner, *coalesced* (never stack the project compile —
+  // a request arriving mid-run sets a rerun flag) and signalling `changed` when it
+  // settles. The view-open/refresh handlers and the eager triggers all route here.
+  let discovering = false;
+  let rerun = false;
+  // `only` limits a pass to the projects owning these files (an eager trigger knows
+  // which project it touched); without it every project in the workspace is discovered.
+  // A request that arrives mid-run is kept: all projects, or the union of the files.
+  let queued: { all: boolean; files: Set<string> } = { all: false, files: new Set() };
+  const runDiscovery = async (token?: vscode.CancellationToken, only?: vscode.Uri[]): Promise<void> => {
+    if (discovering) {
+      rerun = true;
+      if (only) for (const f of only) queued.files.add(f.toString());
+      else queued.all = true;
+      return;
+    }
+    discovering = true;
+    try {
+      await discover(env, only, token);
+    } finally {
+      discovering = false;
+      changed.fire();
+      if (rerun) {
+        rerun = false;
+        const next = queued;
+        queued = { all: false, files: new Set() };
+        void runDiscovery(undefined, next.all ? undefined : [...next.files].map((f) => vscode.Uri.parse(f)));
+      }
+    }
+  };
+
+  // v0.78: eager discovery — so the test items (and VS Code's native gutter glyphs,
+  // and the CodeLens) exist whenever a `.bynk` file is on screen, not only when the
+  // Testing view is open. Discovery compiles the files on disk, so it follows a save,
+  // an open and a focus change — never a keystroke, whose edit it could not see.
+  // Debounced (one project compile per burst), and limited to the touched projects.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const touched = new Map<string, vscode.Uri>();
+  const schedule = (doc: vscode.TextDocument): void => {
+    if (doc.uri.scheme !== "file") return;
+    touched.set(doc.uri.toString(), doc.uri);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const files = [...touched.values()];
+      touched.clear();
+      void runDiscovery(undefined, files);
+    }, 500);
+  };
+  context.subscriptions.push({ dispose: () => timer && clearTimeout(timer) });
+
+  context.subscriptions.push(
+    // Slice B: the palette entry for the same thing, over every system test.
+    registerLocalCommand("bynk.runTestsAgainst", async () => {
+      const cts = new vscode.CancellationTokenSource();
+      try {
+        await runAgainst(new vscode.TestRunRequest(), cts.token);
+      } finally {
+        cts.dispose();
+      }
+    }),
+    registerLocalCommand("bynk.runTests", () => {
+      void vscode.commands.executeCommand("testing.runAll");
+    }),
+    // v0.78: the CodeLens "Debug Test" target — the suite runs under the inspector,
+    // the breakpoint pauses.
+    registerLocalCommand("bynk.debugTests", () => {
+      void debugBynkTests();
+    }),
+    // v0.127 (editor-currency slice 6): the per-case run/debug lens targets. Run
+    // routes a single-item request through the run handler (which threads
+    // `--case`), so the tree item lights up its own pass/fail; debug launches the
+    // inspector filtered to the one case. An unknown name falls back to the whole
+    // project, so a stale lens never runs nothing.
+    registerLocalCommand("bynk.runTestCase", async (name: string) => {
+      const item = findCase(ctrl, name);
+      if (!item) {
+        void vscode.commands.executeCommand("testing.runAll");
+        return;
+      }
+      const request = new vscode.TestRunRequest([item]);
+      const cts = new vscode.CancellationTokenSource();
+      try {
+        await runHandler(env, request, cts.token);
+      } finally {
+        cts.dispose();
+      }
+    }),
+    registerLocalCommand("bynk.debugTestCase", (name: string) => {
+      void debugBynkTests(name);
+    }),
+    // Slice C: reproduce, pin and unpin a generative test's seed. The menu hands
+    // over the test item; each needs a seed that a failed run reported.
+    registerLocalCommand("bynk.rerunWithSeed", async (arg?: unknown) => {
+      const item = caseItem(ctrl, arg);
+      const failure = item && seedState.failures.get(item.id);
+      if (!item || !failure) {
+        void vscode.window.showInformationMessage(
+          "Bynk: this test has no failed run with a seed to reproduce. Run it, and let it fail, first.",
+        );
+        return;
+      }
+      const cts = new vscode.CancellationTokenSource();
+      try {
+        await runHandler(env, new vscode.TestRunRequest([item]), cts.token, false, undefined, failure.seed);
+      } finally {
+        cts.dispose();
+      }
+    }),
+    registerLocalCommand("bynk.pinSeed", async (arg?: unknown) => {
+      const item = caseItem(ctrl, arg);
+      const failure = item && seedState.failures.get(item.id);
+      if (!item || !failure) {
+        void vscode.window.showInformationMessage(
+          "Bynk: this test has no failed run with a seed to pin. Run it, and let it fail, first.",
+        );
+        return;
+      }
+      seedState.pins.set(item.id, { seed: failure.seed, fingerprint: suiteFingerprint(seedState, item.id) });
+      await savePins(seedState);
+      describePins(ctrl, seedState);
+    }),
+    registerLocalCommand("bynk.unpinSeed", async (arg?: unknown) => {
+      const item = caseItem(ctrl, arg);
+      if (!item || !seedState.pins.delete(item.id)) return;
+      await savePins(seedState);
+      describePins(ctrl, seedState);
+    }),
+    // Slice A: run every test declared in a file. The cases come from the tree's
+    // discovered locations, so it needs no new `bynk test` flag; the run plan then
+    // decides between a process per case and one filtered whole-project run.
+    registerLocalCommand("bynk.runTestsInFile", async (arg?: unknown) => {
+      const uri =
+        arg instanceof vscode.Uri ? arg : vscode.window.activeTextEditor?.document.uri;
+      if (!uri) {
+        void vscode.window.showInformationMessage("Bynk: open a .bynk file to run its tests.");
+        return;
+      }
+      const refs = casesInFile(planCases(ctrl), fileKey(uri));
+      const items = refs
+        .map((r) => findCaseById(ctrl, r.suiteId, caseKey(r.suiteId, r.name ?? "")))
+        .filter((i): i is vscode.TestItem => i !== undefined);
+      if (items.length === 0) {
+        void vscode.window.showInformationMessage(
+          `Bynk: no tests are declared in ${uri.path.split("/").pop() ?? "this file"}.`,
+        );
+        return;
+      }
+      const cts = new vscode.CancellationTokenSource();
+      try {
+        await runHandler(env, new vscode.TestRunRequest(items), cts.token);
+      } finally {
+        cts.dispose();
+      }
+    }),
+  );
+
+  const testCases = (uri: vscode.Uri): { range: vscode.Range; name: string }[] => {
+    const cases: { range: vscode.Range; name: string }[] = [];
+    const target = uri.toString();
+    forEachCase(ctrl, (c) => {
+      if (c.uri?.toString() === target && c.range) {
+        cases.push({ range: c.range, name: c.label });
+      }
+    });
+    return cases;
+  };
+
+  const debug = (request: vscode.TestRunRequest): void => {
+    // The selection decides the target: one case debugs just that case, and a
+    // suite or several cases debug as one set (a driver that predates the set
+    // filter cannot narrow them, so the whole project runs and the user is told).
+    const target = debugTarget(planCases(ctrl), requestRef(request), { sets: driverSupport.sets });
+    if (target.nothing) {
+      void vscode.window.showInformationMessage(target.notice ?? "Bynk: nothing is selected to debug.");
+      return;
+    }
+    if (target.notice) void vscode.window.showInformationMessage(target.notice);
+    void debugBynkTests({ caseName: target.caseName, suites: target.suites, cases: target.cases });
+  };
+
+  return {
+    run: (request, token) => (request.continuous ? watchTests(request, token) : runHandler(env, request, token)),
+    coverage: (request, token) => runHandler(env, request, token, true),
+    detailedCoverage,
+    debug,
+    against: runAgainst,
+    discover: (token) => runDiscovery(token),
+    schedule,
+    testCases,
+  };
+}
