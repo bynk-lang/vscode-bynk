@@ -126,12 +126,20 @@ export function renderDocumentation(model: DocModel, rel: RelPath): string {
   return `${out.join("\n").trimEnd()}\n`;
 }
 
+/** What the on-demand expansion (`lmArchitecture.ts`) adds to the summary: a header
+ *  suffix, lines after each unit and a section after the last. */
+export interface ArchRenderExt {
+  headerSuffix?: string;
+  afterNode?(node: ArchModel["nodes"][number], at: (loc: ArchLoc) => string): string[];
+  tail?(at: (loc: ArchLoc) => string): string[];
+}
+
 /** `bynk_get_architecture`: the project's units, what each declares, and the
  *  `consumes` edges between them. */
-export function renderArchitecture(model: ArchModel, rel: RelPath): string {
+export function renderArchitecture(model: ArchModel, rel: RelPath, ext: ArchRenderExt = {}): string {
   const at = (loc: ArchLoc) => fmtLoc(rel(loc.uri), loc.range);
   const out = [
-    `# Architecture: ${model.nodes.length} unit(s), ${model.edges.length} dependency edge(s)`,
+    `# Architecture: ${model.nodes.length} unit(s), ${model.edges.length} dependency edge(s)${ext.headerSuffix ?? ""}`,
     "",
   ];
   for (const node of [...model.nodes].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -155,8 +163,10 @@ export function renderArchitecture(model: ArchModel, rel: RelPath): string {
       const what = e.capabilities.length > 0 ? ` { ${e.capabilities.join(", ")} }` : "";
       out.push(`- consumes \`${e.to}\`${what}`);
     }
+    out.push(...(ext.afterNode?.(node, at) ?? []));
     out.push("");
   }
+  out.push(...(ext.tail?.(at) ?? []));
   return `${out.join("\n").trimEnd()}\n`;
 }
 

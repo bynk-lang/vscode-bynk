@@ -107,7 +107,7 @@ export function legendMismatches(contract, pkg) {
  * others are not yet held to it, and a nightly run should not turn red over a
  * field this change did not touch.
  */
-export const CHECKED_TOOLS = ["bynk_search_book"];
+export const CHECKED_TOOLS = ["bynk_search_book", "bynk_get_architecture"];
 
 /**
  * Differences between the contract's input for each of `CHECKED_TOOLS` and the

@@ -216,3 +216,13 @@ test("the extension's own types match the main contract's wire lists as recorded
     assert.ok(unionLiterals(src, type)?.includes("unknown"), `${type} has unknown`);
   }
 });
+
+test("bynk_get_architecture is held to the contract: its inputs must match (#344)", () => {
+  const contract = { languageModelTools: { bynk_get_architecture: { properties: { context: { type: "string" }, event: { type: "string" }, file: { type: "string" } }, required: [] } } };
+  const pkg = (props) => ({ contributes: { languageModelTools: [{ name: "bynk_get_architecture", inputSchema: { type: "object", properties: props } }] } });
+  const full = { file: { type: "string" }, context: { type: "string" }, event: { type: "string" } };
+  assert.deepEqual(toolSchemaMismatches(contract, pkg(full)), []);
+  const out = toolSchemaMismatches(contract, pkg({ file: { type: "string" } }));
+  assert.match(out.join("\n"), /bynk_get_architecture: the toolchain takes `context`/);
+  assert.match(out.join("\n"), /takes `event`/);
+});

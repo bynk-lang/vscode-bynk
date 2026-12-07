@@ -9,7 +9,10 @@
 //                  whose package entry is under the `browser` condition.
 //   lmBook         `bynk_search_book`'s search of the hosted Book (#299), required by
 //                  `src/lmTools.ts` only when the installed `bynk` has no Book bundle.
+//   lmArchitecture `bynk_get_architecture`'s `context` and `event` (#344), required by
+//                  `src/lmTools.ts` only when the tool runs with one of them.
 export const onDemandBundles = [
   { name: "virtualServer", entry: "src/virtualServerHost.ts", conditions: ["browser"] },
   { name: "lmBook", entry: "src/lmBook.ts" },
+  { name: "lmArchitecture", entry: "src/lmArchitecture.ts" },
 ];
