@@ -219,6 +219,30 @@ function announceWhenApplied(
   const timer = setTimeout(() => sub.dispose(), 60_000);
 }
 
+/** Whether every entry of the edit is a plain text edit (the extension host's internal entry
+ *  type 2). Anything else, or an edit whose entries cannot be read, is not. */
+export function holdsOnlyTextEdits(edit: vscode.WorkspaceEdit): boolean {
+  const all = (edit as unknown as { _allEntries?: () => { _type?: number }[] })._allEntries;
+  if (typeof all !== "function") return false;
+  const entries = all.call(edit);
+  return Array.isArray(entries) && entries.every((e) => e._type === 2);
+}
+
+/** The same text edits with no change annotation: the server's `needsConfirmation` label would
+ *  hold the apply for a Refactor Preview after the user has already answered the modal. */
+export function withoutServerAnnotations(edit: vscode.WorkspaceEdit): vscode.WorkspaceEdit {
+  // Rebuilding keeps text edits only. `bynk-lsp`'s rename sends `documentChanges` of text edits
+  // alone (`DocumentChanges::Edits`), but if a file operation or any other kind of entry ever
+  // arrives, the server's edit goes on untouched, annotation and all: nothing is dropped
+  // silently, and the worst case is a second question.
+  if (!holdsOnlyTextEdits(edit)) return edit;
+  const clean = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of edit.entries()) {
+    for (const e of edits) clean.replace(uri, e.range, e.newText);
+  }
+  return clean;
+}
+
 /** `middleware.provideRenameEdits`: the server's edit, classified, and where it
  *  is a contract rename, put to the user. */
 export async function provideContractAwareRename(
@@ -229,24 +253,24 @@ export async function provideContractAwareRename(
   token: vscode.CancellationToken,
   next: () => vscode.ProviderResult<vscode.WorkspaceEdit>,
 ): Promise<vscode.WorkspaceEdit | null | undefined> {
-  const edit = await next();
+  const serverEdit = await next();
   // A refused or empty edit goes back as it is, with no modal.
-  if (!edit || edit.size === 0) return edit;
+  if (!serverEdit || serverEdit.size === 0) return serverEdit;
 
-  const classified = await withBudget(classify(deps, edit, document.uri), CLASSIFY_BUDGET_MS);
+  const classified = await withBudget(classify(deps, serverEdit, document.uri), CLASSIFY_BUDGET_MS);
   if (!classified.ok) {
     deps.log(`[rename] contract check ${classified.reason}; renaming without it.`);
-    return edit;
+    return serverEdit;
   }
   const { ctx, found } = classified.value;
-  if (!found || !raisesModal(ctx)) return edit;
+  if (!found || !raisesModal(ctx)) return serverEdit;
   // The user may have cancelled the rename (Esc, or another rename started)
   // while the lock was being read or `typeModel` answered: no modal, no edit.
   if (token.isCancellationRequested) return cancelled();
 
   // The edit set must never name a contract lock (design 4.5): a rename edits
   // source only. The server does not; this is the guard, and it fails closed.
-  const uris = [...edit.entries()].map(([u]) => u.toString());
+  const uris = [...serverEdit.entries()].map(([u]) => u.toString());
   if (!editSetAvoidsLocks(uris)) {
     deps.log("[rename] the rename's edit set names a contract lock; cancelled.");
     void vscode.window.showErrorMessage("Bynk: the rename would edit a lock file, so it was cancelled.");
@@ -261,11 +285,17 @@ export async function provideContractAwareRename(
       : undefined;
   const offer: ReplacesOffer = fieldOffer(ctx, advertised(deps).fieldReplaces, fieldInsertion);
   const spec = modalSpec(ctx, offer, newName);
-  if (!spec) return edit;
+  if (!spec) return serverEdit;
   const oldName = found.syntax.name;
 
   const choice = await ask(spec);
   if (choice === "cancel") return cancelled();
+  // The user has been asked, here: the server's own lost-value warning (its
+  // `needsConfirmation` annotation, bynk-lang/bynk#5003) would ask a second time, so the
+  // edit goes on without it. Every path above that returned the server's edit as it was
+  // leaves that warning in place, so a rename that is not put to the user here still is
+  // warned about by a newer server (#298).
+  const edit = withoutServerAnnotations(serverEdit);
   if (choice === "replaces" && ctx.kind === "field" && offer.ok && fieldInsertion?.ok) {
     // ` replaces old` at the end of the field's type (and refinement), before a
     // comma or an initialiser, wherever the declaration ends (it may span lines).
