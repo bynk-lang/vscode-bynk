@@ -4,7 +4,7 @@
 
 import * as vscode from "vscode";
 
-import type { BookSearchInput } from "../bookSearchCore";
+import { type BookSearchInput, bookSearchRequest } from "../bookSearchCore";
 import { BookSession, answerBook, loadHostedBook } from "../lmBookWebCore";
 import { capText } from "../lmRender";
 import { maxChars, textResult } from "../lmToolsCore";
@@ -25,11 +25,14 @@ class WebSearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
     options: vscode.LanguageModelToolInvocationOptions<BookSearchInput>,
     token: vscode.CancellationToken,
   ) {
+    // Validate before any fetch, as the desktop tool does: a bad input gets its own error,
+    // offline too, and never costs a download.
+    const req = bookSearchRequest(options.input);
     const abort = new AbortController();
     const sub = token.onCancellationRequested(() => abort.abort());
     try {
       const loaded = await this.session.get(abort.signal);
-      return textResult(capText(answerBook(options.input, loaded), maxChars(options)));
+      return textResult(capText(answerBook(req, loaded), maxChars(options)));
     } finally {
       sub.dispose();
     }

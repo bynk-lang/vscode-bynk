@@ -367,6 +367,22 @@ describe("Bynk web extension", () => {
       ok(/Could not reach the hosted Book/.test(message), `an error that says so, not an empty answer: ${message}`);
     });
 
+    it("refuses a bad input with its own error, even when the Book cannot be reached", async () => {
+      let fetched = false;
+      globalThis.fetch = (async () => {
+        fetched = true;
+        throw new TypeError("Failed to fetch");
+      }) as typeof fetch;
+      let message = "";
+      try {
+        await invoke({ query: "a", section: "b#c" });
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      ok(/not both/.test(message), `the input's own error: ${message}`);
+      ok(!fetched, "nothing was fetched");
+    });
+
     it("answers a query from the hosted Book, once for the session", async () => {
       globalThis.fetch = (async (url: unknown) => {
         requested.push(String(url));

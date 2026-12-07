@@ -4,6 +4,7 @@
 
 import * as assert from "assert";
 
+import { bookSearchRequest } from "../../src/bookSearchCore";
 import { bookSourceNote } from "../../src/lmBook";
 import {
   BookSession,
@@ -128,10 +129,13 @@ describe("web bynk_search_book: the hosted Book (#10)", () => {
   });
 
   describe("answerBook", () => {
+    // The tool validates first (`bookSearchRequest`), then answers.
+    const ask = (input: Parameters<typeof bookSearchRequest>[0], l: Awaited<ReturnType<typeof loadHostedBook>>) =>
+      answerBook(bookSearchRequest(input), l);
     const loaded = async () => loadHostedBook(stubFetch(BUNDLE));
 
     it("answers a query from the Book, labelled as the hosted Book that follows the latest bynk", async () => {
-      const text = answerBook({ query: "erase" }, await loaded());
+      const text = ask({ query: "erase" }, await loaded());
       assert.match(text, /^# Bynk Book: \d+ result\(s\) for "erase"/);
       assert.match(text, /Source: the Bynk Book v0\.909\.1 from https:\/\/bynk-lang\.org\/llms-full\.txt\./);
       assert.match(text, /follows the latest bynk, not the version you run/);
@@ -140,34 +144,44 @@ describe("web bynk_search_book: the hosted Book (#10)", () => {
     });
 
     it("searches release notes only when asked (`releases`)", async () => {
-      assert.match(answerBook({ query: "erase", releases: true }, await loaded()), /reference\/releases\/v0-900\//);
+      assert.match(ask({ query: "erase", releases: true }, await loaded()), /reference\/releases\/v0-900\//);
     });
 
     it("lists titles with ids, then fetches a section by one of them", async () => {
       const l = await loaded();
-      const titles = answerBook({ query: "erase", detail: "titles" }, l);
+      const titles = ask({ query: "erase", detail: "titles" }, l);
       assert.match(titles, /title\(s\) for "erase"/);
       const id = /`(reference\/agents#erase)`/.exec(titles)?.[1];
       assert.ok(id, titles);
-      const section = answerBook({ section: id }, l);
+      const section = ask({ section: id }, l);
       assert.match(section, /^# Bynk Book: Agents › Erasing an instance/);
       assert.match(section, /self\.erase\(\)/);
     });
 
     it("says plainly that a query matched nothing, which is not the failure message", async () => {
-      const text = answerBook({ query: "zzzznotaword" }, await loaded());
+      const text = ask({ query: "zzzznotaword" }, await loaded());
       assert.match(text, /^# Bynk Book: no match for "zzzznotaword"/);
       assert.ok(!/Could not reach/.test(text));
     });
 
     it("refuses an unknown section id and an invalid input, as the toolchain's own tool does", async () => {
       const l = await loaded();
-      assert.throws(() => answerBook({ section: "reference/agents#nope" }, l), /No section `reference\/agents#nope`/);
-      assert.throws(() => answerBook({}, l), /Give `query` \(words to search for\) or `section`/);
-      assert.throws(() => answerBook({ query: "a", section: "b#c" }, l), /not both/);
-      assert.throws(() => answerBook({ section: "reference/agents#erase", detail: "titles" }, l), /go with `query`, not `section`/);
-      assert.throws(() => answerBook({ query: "a", detail: "everything" }, l), /`detail` must be "full" or "titles"/);
+      assert.throws(() => ask({ section: "reference/agents#nope" }, l), /No section `reference\/agents#nope`/);
+      assert.throws(() => ask({}, l), /Give `query` \(words to search for\) or `section`/);
+      assert.throws(() => ask({ query: "a", section: "b#c" }, l), /not both/);
+      assert.throws(() => ask({ section: "reference/agents#erase", detail: "titles" }, l), /go with `query`, not `section`/);
+      assert.throws(() => ask({ query: "a", detail: "everything" }, l), /`detail` must be "full" or "titles"/);
     });
+  });
+
+  it("refuses a bad input without fetching, so offline it still gets the input's own error", () => {
+    const f = failing(new TypeError("Failed to fetch"));
+    const session = new BookSession(() => loadHostedBook(f));
+    // What the tool does: validate, and only then ask the session for the Book.
+    for (const input of [{}, { query: "a", section: "b#c" }, { query: "a", detail: "everything" }]) {
+      assert.throws(() => bookSearchRequest(input), /Give `query`|not both|`detail` must be/);
+    }
+    return assert.rejects(() => session.get(), BookUnreachableError);
   });
 
   it("labels a web result so it cannot be taken for the installed toolchain's Book", () => {

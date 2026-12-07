@@ -8,7 +8,7 @@
 // It fails closed: a network, CORS, HTTP or parse failure is an error that says the Book
 // could not be reached, never an empty result that reads as "nothing matched".
 
-import { type BookSearchInput, bookSearchRequest } from "./bookSearchCore";
+import { type BookSearchRequest } from "./bookSearchCore";
 import { type BookSource, type ParsedBook, parseBook, renderBookSearch, renderBookSection } from "./lmBook";
 
 /** The one URL the web tool reads. HTTPS only, and fixed: no input chooses it. */
@@ -113,10 +113,10 @@ function raceCancel<T>(p: Promise<T>, cancel: AbortSignal): Promise<T> {
   });
 }
 
-/** The tool's answer for `input` over a loaded Book. Throws on an invalid input (the
- *  messages the toolchain's own tool gives) or an unknown section id. */
-export function answerBook(input: BookSearchInput, loaded: LoadedBook): string {
-  const req = bookSearchRequest(input);
+/** The tool's answer for a validated `req` (`bookSearchRequest`, which the caller runs
+ *  before any fetch, so a bad input is refused whether or not the Book is reachable) over a
+ *  loaded Book. Throws on an unknown section id. */
+export function answerBook(req: BookSearchRequest, loaded: LoadedBook): string {
   return req.kind === "section"
     ? renderBookSection(loaded.book, req.section, loaded.source)
     : renderBookSearch(loaded.book, req.query, loaded.source, undefined, {
