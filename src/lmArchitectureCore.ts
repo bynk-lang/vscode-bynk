@@ -4,18 +4,8 @@
 // emitter and subscriber of that event. The language server sends the whole
 // model; the expansion is rendered here (`lmRender.ts`). No `vscode` import.
 
+import type { ArchExpand } from "./lmToolsCore";
 import type { ArchEvent, ArchModel } from "./webview/architectureTypes";
-
-export interface ArchExpand {
-  context?: string;
-  event?: string;
-}
-
-/** The inputs, trimmed; an empty or non-string value counts as not given. */
-export function archExpand(input: { context?: unknown; event?: unknown }): ArchExpand {
-  const pick = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
-  return { context: pick(input.context), event: pick(input.event) };
-}
 
 /** Whether `e` is the event `want` names: `Pinged` or `owner.Pinged`. */
 export function eventMatches(e: Pick<ArchEvent, "owner" | "name">, want: string): boolean {

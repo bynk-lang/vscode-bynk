@@ -3,8 +3,10 @@
 
 import * as assert from "assert";
 
-import { archExpand, architectureRefusal, ARCH_NEEDS_NEWER, eventMatches } from "../../src/lmArchitectureCore";
+import { answerArchitecture } from "../../src/lmArchitecture";
+import { architectureRefusal, ARCH_NEEDS_NEWER, eventMatches } from "../../src/lmArchitectureCore";
 import { renderArchitecture } from "../../src/lmRender";
+import { archExpand } from "../../src/lmToolsCore";
 import type { ArchLoc, ArchMember, ArchModel } from "../../src/webview/architectureTypes";
 
 const loc = (uri: string, line: number): ArchLoc => ({
@@ -65,7 +67,7 @@ function model(): ArchModel {
 
 describe("bynk_get_architecture context and event (#344)", () => {
   it("a plain call summarises uses and events without expanding either", () => {
-    const out = renderArchitecture(model(), rel);
+    const out = answerArchitecture(model(), rel, {});
     assert.ok(out.includes("1 event(s)"), out);
     assert.ok(out.includes("- uses 1: `Kv` across 1 handler(s); stubbed: `Kv`"), out);
     assert.ok(out.includes("- event `shop.Pinged`: 1 emitter(s) [`shop`], 1 subscriber(s) [`ops`]"), out);
@@ -74,7 +76,7 @@ describe("bynk_get_architecture context and event (#344)", () => {
   });
 
   it("`context` lists that unit's handlers' uses, and no other unit's", () => {
-    const out = renderArchitecture(model(), rel, { context: "shop" });
+    const out = answerArchitecture(model(), rel, { context: "shop" });
     assert.ok(out.includes("  - `api.place` (shop.bynk:5:1)"), out);
     assert.ok(out.includes("    - `Kv` from `bynk.cloudflare` (shop.bynk:7:1, from the service's default_given)"), out);
     assert.ok(out.includes("      - stubbed in `tests/a.bynk` (tests/a.bynk:3:1)"), out);
@@ -83,10 +85,16 @@ describe("bynk_get_architecture context and event (#344)", () => {
 
   it("`event` lists every emitter and subscriber, bare or qualified", () => {
     for (const event of ["Pinged", "shop.Pinged"]) {
-      const out = renderArchitecture(model(), rel, { event });
+      const out = answerArchitecture(model(), rel, { event });
       assert.ok(out.includes("  - emitted by `api.place` in `shop` (shop.bynk:8:1)"), out);
       assert.ok(out.includes("  - subscribed by `api.watch` in `ops`, delivery pattern + schema (ops.bynk:10:1)"), out);
     }
+  });
+
+  it("an expansion against an old model answers 'needs a newer bynk', not the plain summary", () => {
+    const old = model();
+    delete old.events;
+    assert.strictEqual(answerArchitecture(old, rel, { event: "Pinged" }), ARCH_NEEDS_NEWER);
   });
 
   it("accepts a known context and event", () => {
@@ -117,7 +125,7 @@ describe("bynk_get_architecture context and event (#344)", () => {
     delete old.events;
     for (const n of old.nodes) delete n.uses;
     assert.strictEqual(architectureRefusal(old, {}), undefined);
-    assert.ok(renderArchitecture(old, rel).startsWith("# Architecture: 2 unit(s), 0 dependency edge(s), 0 event(s)"));
+    assert.ok(renderArchitecture(old, rel).startsWith("# Architecture: 2 unit(s), 0 dependency edge(s)\n"));
   });
 
   it("matches events by bare or owner-qualified name only", () => {

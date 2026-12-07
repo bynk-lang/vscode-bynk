@@ -620,7 +620,7 @@ If the stream drops it reconnects (five attempts, with a backoff) and says count
   (Copilot's agent mode, or another extension) can call to ask the installed
   toolchain instead of guessing: `bynk_get_diagnostics`,
   `bynk_explain_diagnostic`, `bynk_describe_symbol`, `bynk_get_documentation`,
-  `bynk_get_architecture` (summarises events and each context's capability uses; `context` lists one context's handlers' uses, and `event` an event's emitters and subscribers), `bynk_get_wire_contract`, `bynk_check` and
+  `bynk_get_architecture` (`context` lists one context's handlers' capability uses, and `event` an event's emitters and subscribers), `bynk_get_wire_contract`, `bynk_check` and
   `bynk_search_book` (the Book text of your installed `bynk`, labelled with its
   version; with a newer `bynk` it also takes `detail: "titles"` for a cheap list
   of matches with section ids, `section` to fetch one by id, and `releases` to

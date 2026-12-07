@@ -10,8 +10,7 @@
 
 import type { Explanation } from "./webview/explainTypes";
 import type { DocModel } from "./webview/docTypes";
-import { type ArchExpand, eventMatches } from "./lmArchitectureCore";
-import type { ArchEvent, ArchLoc, ArchMember, ArchModel } from "./webview/architectureTypes";
+import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import type { WcBody, WcEnvelope, WcModel, WcRef } from "./webview/wireContractTypes";
 
 /** A result's default ceiling, in characters (about 3,000 tokens). */
@@ -127,20 +126,20 @@ export function renderDocumentation(model: DocModel, rel: RelPath): string {
   return `${out.join("\n").trimEnd()}\n`;
 }
 
-const handlerLabel = (m: ArchMember) => `${m.container}.${m.handler}`;
+/** What the on-demand expansion (`lmArchitecture.ts`) adds to the summary: a header
+ *  suffix, lines after each unit and a section after the last. */
+export interface ArchRenderExt {
+  headerSuffix?: string;
+  afterNode?(node: ArchModel["nodes"][number], at: (loc: ArchLoc) => string): string[];
+  tail?(at: (loc: ArchLoc) => string): string[];
+}
 
-const DELIVERY: Record<string, string> = { all: "all", pattern: "pattern", schema: "schema", patternSchema: "pattern + schema" };
-
-/** `bynk_get_architecture`: the project's units, what each declares, the
- *  `consumes` edges between them, each unit's capability uses and the events.
- *  Uses and events are summarised; `expand.context` lists that unit's handlers'
- *  uses and `expand.event` that event's emitters and subscribers (as the MCP
- *  tool does). */
-export function renderArchitecture(model: ArchModel, rel: RelPath, expand: ArchExpand = {}): string {
+/** `bynk_get_architecture`: the project's units, what each declares, and the
+ *  `consumes` edges between them. */
+export function renderArchitecture(model: ArchModel, rel: RelPath, ext: ArchRenderExt = {}): string {
   const at = (loc: ArchLoc) => fmtLoc(rel(loc.uri), loc.range);
-  const events = model.events ?? [];
   const out = [
-    `# Architecture: ${model.nodes.length} unit(s), ${model.edges.length} dependency edge(s), ${events.length} event(s)`,
+    `# Architecture: ${model.nodes.length} unit(s), ${model.edges.length} dependency edge(s)${ext.headerSuffix ?? ""}`,
     "",
   ];
   for (const node of [...model.nodes].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -164,61 +163,11 @@ export function renderArchitecture(model: ArchModel, rel: RelPath, expand: ArchE
       const what = e.capabilities.length > 0 ? ` { ${e.capabilities.join(", ")} }` : "";
       out.push(`- consumes \`${e.to}\`${what}`);
     }
-    out.push(...archUses(node.uses ?? [], at, expand.context === node.name));
+    out.push(...(ext.afterNode?.(node, at) ?? []));
     out.push("");
   }
-  out.push(...archEvents(events, at, expand.event));
+  out.push(...(ext.tail?.(at) ?? []));
   return `${out.join("\n").trimEnd()}\n`;
-}
-
-function archUses(handlers: NonNullable<ArchModel["nodes"][number]["uses"]>, at: (l: ArchLoc) => string, expanded: boolean): string[] {
-  const active = handlers.filter((h) => h.uses.length > 0);
-  const names = new Set<string>();
-  const stubbed = new Set<string>();
-  for (const h of active) {
-    for (const u of h.uses) {
-      names.add(u.capability);
-      if (u.stubbedIn.length > 0) stubbed.add(u.capability);
-    }
-  }
-  if (names.size === 0) return [];
-  const list = (s: Set<string>) => [...s].sort().map((n) => `\`${n}\``).join(", ");
-  const stub = stubbed.size > 0 ? `; stubbed: ${list(stubbed)}` : "";
-  const out = [`- uses ${names.size}: ${list(names)} across ${active.length} handler(s)${stub}`];
-  if (!expanded) return out;
-  for (const h of active) {
-    out.push(`  - \`${handlerLabel(h.member)}\` (${at(h.member.loc)})`);
-    for (const u of h.uses) {
-      const from = u.from ? ` from \`${u.from}\`` : "";
-      const inherited = u.inherited ? ", from the service's default_given" : "";
-      out.push(`    - \`${u.capability}\`${from} (${at(u.loc)}${inherited})`);
-      for (const s of u.stubbedIn) out.push(`      - stubbed in \`${s.suite}\` (${at(s.loc)})`);
-    }
-  }
-  return out;
-}
-
-function archEvents(events: ArchEvent[], at: (l: ArchLoc) => string, want: string | undefined): string[] {
-  if (events.length === 0) return [];
-  const out = ["## events"];
-  const units = (ms: ArchMember[]) =>
-    [...new Set(ms.map((m) => m.unit))].sort().map((u) => `\`${u}\``).join(", ");
-  const sorted = [...events].sort((a, b) => a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name));
-  for (const e of sorted) {
-    out.push(
-      `- event \`${e.owner}.${e.name}\`: ${e.emitters.length} emitter(s) [${units(e.emitters.map((x) => x.member))}], ` +
-        `${e.subscribers.length} subscriber(s) [${units(e.subscribers.map((x) => x.member))}] (${at(e.loc)})`,
-    );
-    if (want !== undefined && eventMatches(e, want)) {
-      for (const x of e.emitters) out.push(`  - emitted by \`${handlerLabel(x.member)}\` in \`${x.member.unit}\` (${at(x.loc)})`);
-      for (const x of e.subscribers) {
-        const d = DELIVERY[x.delivery] ?? x.delivery;
-        out.push(`  - subscribed by \`${handlerLabel(x.member)}\` in \`${x.member.unit}\`, delivery ${d} (${at(x.loc)})`);
-      }
-    }
-  }
-  out.push("");
-  return out;
 }
 
 function refText(r: WcRef): string {

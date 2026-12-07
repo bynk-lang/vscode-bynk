@@ -369,7 +369,7 @@
         "toolReferenceName": "bynkArchitecture",
         "displayName": "Bynk architecture",
         "userDescription": "The Bynk project's contexts, services, agents, capabilities and dependencies.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's. It also lists the events (who emits and who subscribes) and each context's capability uses as counts and names: pass `context` to list each of that context's handlers' uses, or `event` to list every emitter and subscriber of that event.",
+        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's. Pass `context` to list each of that context's handlers' capability uses, or `event` to list every emitter and subscriber of that event; either also summarises the project's events and each context's uses.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [

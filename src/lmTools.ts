@@ -27,7 +27,7 @@ import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
-import { archExpand, architectureRefusal } from "./lmArchitectureCore";
+import type * as LmArchitecture from "./lmArchitecture";
 import type * as LmBook from "./lmBook";
 import type { BookSource, ParsedBook } from "./lmBook";
 import { requireFeature } from "./lazyFeature";
@@ -44,7 +44,7 @@ import {
   renderExplanation,
   renderWireContract,
 } from "./lmRender";
-import { maxChars, positionIn, registerCoreLmTools, relPath, resolveFile, textResult } from "./lmToolsCore";
+import { archExpand, maxChars, positionIn, registerCoreLmTools, relPath, resolveFile, textResult } from "./lmToolsCore";
 import { activeProjectRoot, workspaceRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import type { DocModel } from "./webview/docTypes";
@@ -158,11 +158,12 @@ class ArchitectureTool implements vscode.LanguageModelTool<ArchitectureInput> {
           "project, or the project has not been analysed yet.\n",
       );
     }
-    const refusal = architectureRefusal(model, expand);
-    if (refusal) return textResult(refusal);
-    return textResult(
-      capText(renderArchitecture(model, relPath, expand), maxChars(options), "Pass `context` or `event` to expand just one."),
-    );
+    // A plain call is the summary; `context` or `event` loads the expansion's bundle.
+    if (expand.context === undefined && expand.event === undefined) {
+      return textResult(capText(renderArchitecture(model, relPath), maxChars(options)));
+    }
+    const text = requireFeature<typeof LmArchitecture>("lmArchitecture").answerArchitecture(model, relPath, expand);
+    return textResult(capText(text, maxChars(options), "Pass `context` or `event` to expand just one."));
   }
 }
 

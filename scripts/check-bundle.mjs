@@ -113,15 +113,14 @@ const DESKTOP_BUDGETS = {
   // Problems entries, lens and tree stay eager over an idle hub): 1026 KiB to 998 KiB (991.0 KiB
   // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
   // refactors are in #333.
-  // 1000 KiB (was 998): `bynk_get_architecture`'s `context` and `event` (#344) add ~1.5 KiB of
-  // host logic (the uses and events rendering, and the refusals); main was 998 KiB.
-  "extension.js": 1000 * 1024,
+  "extension.js": 998 * 1024,
   "features/productionWatch.js": 30 * 1024, // 26.8 KiB measured
   "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
   "features/openapi.js": 4 * 1024, // 2.9 KiB
   "features/revert.js": 14 * 1024, // 12.5 KiB
   "features/deploymentDiagram.js": 32 * 1024, // 29.5 KiB measured (23.6 KiB when split; main has grown it)
   "features/lmBook.js": 8 * 1024, // the hosted Book search (#299), loaded only when the installed bynk has no Book bundle
+  "features/lmArchitecture.js": 6 * 1024, // `bynk_get_architecture`'s context and event expansion (#344), loaded only when one is given
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB

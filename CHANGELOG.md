@@ -14,7 +14,7 @@ version).
 
 ### Added
 
-- **`bynk_get_architecture` takes `context` and `event` (#344).** The language-model tool now summarises the project's events (emitters and subscribers, as counts and unit names) and each context's capability uses, as `bynk mcp` does (bynk-lang/bynk#3605). Pass `context` (a unit name) to list each of its handlers' uses and the suites that stub them, or `event` (`Pinged` or `owner.Pinged`) to list every emitter and subscriber with its delivery. An unknown name is refused with the names the project has, and a language server whose model carries no uses or events says it needs a newer bynk. `npm run check:contract` now holds this tool's input schema to the contract too.
+- **`bynk_get_architecture` takes `context` and `event` (#344).** Pass `context` (a unit name) to list each of that context's handlers' capability uses and the suites that stub them, or `event` (`Pinged` or `owner.Pinged`) to list every emitter and subscriber with its delivery, as `bynk mcp` does (bynk-lang/bynk#3605). With either, the answer also summarises the project's events and each context's uses, as counts and names. An unknown name is refused with the names the project has, and a language server whose model carries no uses or events says it needs a newer bynk. A call with neither is unchanged. `npm run check:contract` now holds this tool's input schema to the contract too.
 
 ### Changed
 
