@@ -84,8 +84,6 @@ export interface SessionInfo {
   stderr: readonly string[];
   gaps: readonly Gap[];
   counters: Readonly<StreamCounters>;
-  /** Log events seen: counted, never kept (P5). */
-  logs: number;
   /** When anything was last read (the extension's clock), for the idle stop. */
   lastActivity: number;
 }
@@ -129,7 +127,6 @@ export class TailSession {
   private readonly dedupe = new ReconnectDedupe();
   private reason: string | undefined;
   private lastActivity: number;
-  private logs = 0;
   private readonly gaps: Gap[] = [];
   private readonly stderr: string[] = [];
   private readonly counters: StreamCounters = emptyCounters();
@@ -166,7 +163,6 @@ export class TailSession {
       stderr: [...this.stderr],
       gaps: this.gaps.map((g) => ({ ...g })),
       counters: { ...this.counters },
-      logs: this.logs,
       lastActivity: this.lastActivity,
     };
   }
@@ -295,8 +291,7 @@ export class TailSession {
         return;
       }
       case "log":
-        this.logs += 1; // counted for the status, never kept (P5)
-        return;
+        return; // never kept (P5), and not requested from bynk at all (`--events`)
       default:
         this.queue.push({ event, at });
         this.schedule();

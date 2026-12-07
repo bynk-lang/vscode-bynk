@@ -280,6 +280,19 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.strictEqual(runArgv().length, 1, "nothing was started");
   });
 
+  it("refuses a watch of another environment while a failed one of the project is still listed, so its data is never orphaned", async () => {
+    const hub = make("login");
+    assert.ok(watch(hub, "staging").ok);
+    await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+    assert.ok(hub.canStart(project).ok, "a failed session is not live");
+    const other = watch(hub, "production");
+    assert.ok(!other.ok && /failed watch of staging.*stop it first/.test(other.reason), JSON.stringify(other));
+    assert.strictEqual(hub.failure("staging")?.environment, "staging", "still listed, so Stop can reach it");
+    assert.ok(watch(hub, "staging").ok, "the same environment can be watched again");
+    await hub.stop();
+    assert.ok(watch(hub, "production").ok, "after Stop it can");
+  });
+
   it("limits the Workers one watch names to bynk.production.maxWorkers, and says what the limit is for", () => {
     settings = { ...settings, maxWorkers: 2 };
     const hub = make("events");
@@ -544,7 +557,7 @@ describe("TailHubCore against the stand-in bynk", function () {
 describe("describeStatus (4.3)", () => {
   const base = { requests: 0, groups: 0, oversized: 0, overQueue: 0, active: true, idleMinutes: 60, overloaded: [], overloadSpans: [], gaps: 0, mappingDiffers: [] };
   const session = (state: string, extra = {}) =>
-    ({ environment: "staging", contexts: ["c"], context: "c", state, attempt: undefined, worker: "w", workers: [], overloads: [], duplicates: 0, reason: undefined, stderr: [], gaps: [], counters: { oversized: 0, overQueue: 0 }, logs: 0, lastActivity: 0, ...extra }) as never;
+    ({ environment: "staging", contexts: ["c"], context: "c", state, attempt: undefined, worker: "w", workers: [], overloads: [], duplicates: 0, reason: undefined, stderr: [], gaps: [], counters: { oversized: 0, overQueue: 0 }, lastActivity: 0, ...extra }) as never;
   it("says Worker and error counts in words", () => {
     const s = describeStatus({ ...base, workers: 2, errors: 14, sessions: [session("streaming"), session("streaming")] });
     assert.strictEqual(s.text, "$(broadcast) Production: staging · 2 Workers · 14 errors");
@@ -577,6 +590,16 @@ describe("completenessLines (3.3: counts are incomplete only from evidence)", ()
     assert.deepStrictEqual(done, ["Cloudflare dropped messages for orders (t1 to t2): counts across it are incomplete."]);
     const live = completenessLines({ overloaded: ["staging/orders"], overloadSpans: [{ environment: "staging", worker: "orders", from: 1 }], gaps: 0 }, at);
     assert.deepStrictEqual(live, ["Cloudflare is dropping messages for orders (since t1): counts for it are incomplete."]);
+  });
+  it("lists the ongoing overloads, the latest two that are over and a count, so a flapping Worker does not fill the tooltip", () => {
+    const spans = [1, 2, 3, 4, 5].map((i) => ({ environment: "staging", worker: "orders", from: i * 10, to: i * 10 + 5 }));
+    const lines = completenessLines({ overloaded: ["staging/orders"], overloadSpans: [...spans, { environment: "staging", worker: "orders", from: 99 }], gaps: 0 }, at);
+    assert.deepStrictEqual(lines, [
+      "Cloudflare dropped messages for orders (t40 to t45): counts across it are incomplete.",
+      "Cloudflare dropped messages for orders (t50 to t55): counts across it are incomplete.",
+      "Cloudflare is dropping messages for orders (since t99): counts for it are incomplete.",
+      "and 3 earlier overloads",
+    ]);
   });
   it("counts a gap in the stream as evidence too, and an overload on another environment does not read as live", () => {
     const lines = completenessLines({ overloaded: ["production/orders"], overloadSpans: [{ environment: "staging", worker: "orders", from: 1 }], gaps: 2 }, at);

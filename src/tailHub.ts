@@ -234,6 +234,11 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
     }
 
     const current = settings();
+    // The limit is checked before the consent modal, so nobody agrees to a watch that is then refused.
+    if (ctxs !== undefined && ctxs.length > current.maxWorkers) {
+      void vscode.window.showInformationMessage(`Bynk: ${ctxs.length} Workers were chosen and \`bynk.production.maxWorkers\` is ${current.maxWorkers}. Each is a \`wrangler tail\` process and one of the Worker's 10 live-log slots; choose fewer, or raise the setting.`);
+      return { started: false };
+    }
     // What the manifest configures for sampling (known for the pages' note whichever command started it).
     const manifest = await readManifest(root);
     const read = readTraceSample(manifest ?? "", environment);

@@ -114,8 +114,8 @@ describe("TailSession against the stand-in bynk", function () {
     const info = session.info();
     assert.strictEqual(info.state, "streaming");
     assert.strictEqual(info.worker, "staging-shop-orders");
-    // Logs are counted, never kept (P5): the recorded run has three of them.
-    assert.strictEqual(info.logs, 3);
+    // Log lines the stand-in writes anyway are dropped by the parser, never counted or kept (P5).
+    assert.ok(!("logs" in info));
     assert.deepStrictEqual(
       events.map((e) => e.event.event),
       ["exception", "request", "request"],

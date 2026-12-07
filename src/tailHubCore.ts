@@ -238,6 +238,13 @@ export class TailHubCore {
     const key = TailHubCore.key(request);
     const room = this.canStart(request.root);
     if (!room.ok) return room;
+    // A failed watch of this project stays listed, with its data, until Stop. Replacing it with a watch of
+    // another environment would drop it from the hub without clearing what it held, so that one is refused;
+    // the same environment carries on (its data is the same environment's).
+    const failed = this.entries.get(key);
+    if (failed && failed.request.environment !== request.environment) {
+      return { ok: false, reason: `the failed watch of ${failed.request.environment} on this project is still listed; stop it first (Stop Watching Production).` };
+    }
 
     const entry: Entry = {
       key,
@@ -547,6 +554,9 @@ function workerLines(live: readonly SessionInfo[]): string[] {
   return shown;
 }
 
+/** Closed overloads listed in the tooltip before "and n earlier". */
+const MAX_CLOSED_SPANS = 2;
+
 /** Workers listed in the tooltip before "and n more". */
 const MAX_WORKER_LINES = 6;
 
@@ -557,7 +567,11 @@ const defaultTime = (ms: number): string => new Date(ms).toLocaleTimeString([], 
 export function completenessLines(s: Pick<HubSummary, "overloaded" | "overloadSpans" | "gaps">, fmt: (ms: number) => string = defaultTime): string[] {
   const lines: string[] = [];
   const now = s.overloaded;
-  for (const span of s.overloadSpans) {
+  // A flapping Worker has many spans: the ones still going, the latest two that are over, and a count.
+  const open = s.overloadSpans.filter((o) => o.to === undefined && now.includes(`${o.environment}/${o.worker}`));
+  const closed = s.overloadSpans.filter((o) => !open.includes(o));
+  const earlier = Math.max(0, closed.length - MAX_CLOSED_SPANS);
+  for (const span of [...closed.slice(earlier), ...open]) {
     const key = `${span.environment}/${span.worker}`;
     const ongoing = span.to === undefined && now.includes(key);
     lines.push(
@@ -566,6 +580,7 @@ export function completenessLines(s: Pick<HubSummary, "overloaded" | "overloadSp
         : `Cloudflare dropped messages for ${span.worker} (${fmt(span.from)}${span.to !== undefined ? ` to ${fmt(span.to)}` : ""}): counts across it are incomplete.`,
     );
   }
+  if (earlier > 0) lines.push(`and ${earlier} earlier overload${earlier === 1 ? "" : "s"}`);
   if (s.gaps > 0) lines.push(`The stream dropped ${s.gaps === 1 ? "once" : `${s.gaps} times`} and was read again: events in the gap were not seen, so counts are incomplete.`);
   if (lines.length === 0) lines.push("Cloudflare has reported no overload; counts are what the stream delivered.");
   return lines;

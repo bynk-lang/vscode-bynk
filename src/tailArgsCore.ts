@@ -97,7 +97,7 @@ export function buildTailArgs(input: TailArgsInput): TailArgs {
  *  starts, with clap's "unexpected argument" on stderr. Never answered by dropping the flags (that would
  *  let log text and every event kind through), only by saying to update. */
 export const NEEDS_NEWER_TAIL =
-  "needs a newer bynk: this `bynk tail` does not take `--events` and `--omit-text` (v0.908.14 or later; v0.909.1 is the one this extension is tested with). Update bynk, or point `bynk.bynkPath` at a newer one.";
+  "needs a newer bynk: this `bynk tail` does not take `--events` and `--omit-text`, and the production watch needs v0.909.1 or later (several Workers in one run, event time, overload). Update bynk, or point `bynk.bynkPath` at a newer one.";
 
 /** `NEEDS_NEWER_TAIL` when `stderr` says `bynk tail` rejected one of the flags the extension passes. */
 export function tailFlagRefusal(stderr: readonly string[]): string | undefined {
