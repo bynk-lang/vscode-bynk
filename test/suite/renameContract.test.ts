@@ -607,6 +607,83 @@ describe("contract-aware rename (#227)", () => {
     });
   });
 
+  // bynk-lang/bynk#4981: the server answers `bynk/lockedSymbol` for a field of a record
+  // type by position, with the locked entries that carry the record. A server that does
+  // not (the pin, v0.902.18) answers nothing, and the field is warn-only, which is the
+  // fail-closed branch asserted below. Each branch asserts; neither is skipped.
+  describe("a record field carried by a locked event (bynk-lang/bynk#4981)", () => {
+    const REC_SRC = SRC.replace("  orderId: String,\n}", "  orderId: String,\n  to: Address,\n}");
+    const REC_LOCK = LOCK.replace(
+      '[agents."shop.Cart"]',
+      `[[events."shop.ShipmentSent".fields]]
+name = "to"
+type = "Address"
+default = false
+
+[[events."shop.ShipmentSent".fields.paths]]
+path = "to"
+type = "{}"
+
+[[events."shop.ShipmentSent".fields.paths]]
+path = "to.street"
+type = "String"
+
+[agents."shop.Cart"]`,
+    );
+
+    /** Whether this server answers `bynk/lockedSymbol` for a record field by position. */
+    async function answersByPosition(doc: vscode.TextDocument, pos: vscode.Position): Promise<boolean> {
+      const client = await vscode.commands.executeCommand<{ kind?: string } | null>("bynk._lockedSymbolAt", doc.uri.toString(), pos.line, pos.character);
+      return client?.kind === "recordField";
+    }
+
+    it("with every carrier recorded, Rename with replaces writes the clause; otherwise the field is warn-only and says it needs a newer bynk", async function () {
+      this.timeout(180_000);
+      const { dir, uri, doc } = await project({ src: REC_SRC, lock: REC_LOCK });
+      const lockPath = path.join(dir, "bynk.schema.lock");
+      const before = fs.readFileSync(lockPath);
+      const pos = at(doc, "street:");
+      const answers = await answersByPosition(doc, pos);
+      console.log(`[#4981] this server answers a record field by position: ${answers}`);
+      const stub = stubModal((titles) => titles.find((t) => t === "Rename with replaces" || t === "Cancel"));
+      const edit = await rename(uri, pos, "road");
+      assert.strictEqual(stub.modals.length, 1, "a field of a type on the wire and in a locked event raises the modal");
+      if (answers) {
+        assert.deepStrictEqual(stub.modals[0].titles, ["Rename with replaces", "Rename anyway"]);
+        assert.match(stub.modals[0].options.detail ?? "", /Carried by:\n- event shop\.ShipmentSent, at to\.street/);
+        assert.ok(edit && edit.size > 0);
+        for (const [u] of edit.entries()) assert.ok(!/bynk\.(schema|deploy)\.lock$/.test(u.path), `edit names ${u.path}`);
+        assert.ok(await vscode.workspace.applyEdit(edit));
+        assert.match(doc.getText(), /^ {2}road: String replaces street,$/m, "the clause is written after the type, before the comma");
+        await doc.save();
+        await settled(uri, "road");
+        const rows: CdChangeLite[][] = [];
+        for (let i = 0; i < 3; i++) {
+          rows.push(await breaking(uri));
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+        assert.deepStrictEqual(rows.flat(), [], "no breaking change for the event");
+        const diags = vscode.languages.getDiagnostics(uri).map((d) => String(typeof d.code === "object" ? d.code.value : d.code));
+        assert.ok(!diags.some((c) => /replaces_unknown|non_additive/.test(c)), `diagnostics: ${diags.join(",")}`);
+      } else {
+        assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"], "no clause without the server's word");
+        assert.match(stub.modals[0].options.detail ?? "", /needs a newer bynk/);
+        assert.ok(edit && edit.size === 0, "Cancel applies nothing");
+      }
+      assert.ok(before.equals(fs.readFileSync(lockPath)), "bynk.schema.lock is byte-identical");
+    });
+
+    it("a lock that does not record the field at the carrier is warn-only, whatever the server (negative control)", async function () {
+      this.timeout(180_000);
+      const { uri, doc } = await project({ src: REC_SRC, lock: REC_LOCK.replace('path = "to.street"', 'path = "to.streetX"') });
+      const stub = stubModal((titles) => titles.find((t) => t === "Cancel"));
+      const edit = await rename(uri, at(doc, "street:"), "road");
+      assert.strictEqual(stub.modals.length, 1);
+      assert.deepStrictEqual(stub.modals[0].titles, ["Cancel", "Rename anyway"], "replaces is not offered");
+      assert.ok(edit && edit.size === 0);
+    });
+  });
+
   it("a record field on the wire (typeModel) raises the modal; one on no boundary renames plainly", async function () {
     this.timeout(180_000);
     const { uri, doc } = await project({});
@@ -872,7 +949,10 @@ describe("contract-aware rename (#227)", () => {
       const model = { types: [{ unit: "shop", name: "Address", boundary: { wire: true, store: [] } }] };
       const send = (answer: unknown) => async (method: string) => (method === "bynk/typeModel" ? model : answer);
       for (const [answer, offered] of [
-        [{ lock: "read", recorded: true, kind: "nestedField", name: "street", renamedFrom: [] }, true],
+        [{ lock: "read", recorded: true, kind: "recordField", name: "street", renamedFrom: [], carriers: [{ entry: "shop.ShipmentSent", kind: "event", path: "to.street", recorded: true, replaceable: true }] }, true],
+        // An older kind, or no carriers, is not a record field's answer: never the clause.
+        [{ lock: "read", recorded: true, kind: "nestedField", name: "street", renamedFrom: [] }, false],
+        [{ lock: "read", recorded: true, kind: "recordField", name: "street", renamedFrom: [] }, false],
         [null, false],
         [{ lock: "read", recorded: false, kind: "nestedField", renamedFrom: [] }, false],
       ] as const) {

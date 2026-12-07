@@ -187,6 +187,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Test seams for the integration suite (not contributed, so never in the
   // palette): read a view's state, pin it, and drive the reload path.
   context.subscriptions.push(
+    // #227: what the running server answers `bynk/lockedSymbol` for a position,
+    // so a host test can tell a server that answers a record field (bynk-lang/bynk#4981)
+    // from one that does not.
+    registerLocalCommand("bynk._lockedSymbolAt", (uri: string, line: number, character: number) =>
+      client?.sendRequest("bynk/lockedSymbol", { textDocument: { uri }, position: { line, character } }),
+    ),
     registerLocalCommand("bynk._liveViewState", (viewType: string) =>
       liveViews[viewType]?.snapshot(),
     ),
