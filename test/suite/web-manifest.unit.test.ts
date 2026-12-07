@@ -20,7 +20,13 @@ const WEB_COMMANDS = new Set([
 
 /** #2463: the language-model tools src/lmToolsCore.ts registers, which the web
  *  entry registers too. Every other tool needs `bynk-lsp` or the CLI. */
-const WEB_LM_TOOLS = new Set(["bynk_get_diagnostics", "bynk_describe_symbol"]);
+const CORE_LM_TOOLS = new Set(["bynk_get_diagnostics", "bynk_describe_symbol"]);
+
+/** #10: the one other tool the web entry registers, from the hosted Book
+ *  (src/web/lmBookWeb.ts). It needs neither `bynk-lsp` nor the CLI. */
+const WEB_BOOK_TOOL = "bynk_search_book";
+
+const WEB_LM_TOOLS = new Set([...CORE_LM_TOOLS, WEB_BOOK_TOOL]);
 
 /** The tool names a source file passes to `vscode.lm.registerTool`. */
 const registeredTools = (file: string): string[] =>
@@ -107,7 +113,8 @@ describe("Bynk manifest — web extension (#2102)", () => {
 
   it("hides the language-model tools the web entry doesn't register (#2463)", () => {
     const tools = contributes.languageModelTools as { name: string; when?: string }[];
-    assert.deepStrictEqual(new Set(registeredTools("lmToolsCore.ts")), WEB_LM_TOOLS);
+    assert.deepStrictEqual(new Set(registeredTools("lmToolsCore.ts")), CORE_LM_TOOLS);
+    assert.deepStrictEqual(registeredTools("web/lmBookWeb.ts"), [WEB_BOOK_TOOL]);
     for (const tool of tools) {
       if (WEB_LM_TOOLS.has(tool.name)) {
         assert.ok(!tool.when?.includes("!isWeb"), `${tool.name} stays available on the web`);
@@ -117,9 +124,26 @@ describe("Bynk manifest — web extension (#2102)", () => {
     }
   });
 
+  it("lifts the web gate for bynk_search_book alone, and keeps it off desktop virtual workspaces (#10)", () => {
+    const tools = contributes.languageModelTools as { name: string; when?: string }[];
+    const book = tools.find((t) => t.name === WEB_BOOK_TOOL);
+    // Visible on the web even in a virtual workspace (vscode.dev's folders are), as before elsewhere.
+    assert.strictEqual(book?.when, "isWeb || !virtualWorkspace");
+    // Every tool the web does not register is still hidden there; only the book tool changed.
+    const visibleOnWeb = tools.filter((t) => !hiddenOnWeb(t.when)).map((t) => t.name).sort();
+    assert.deepStrictEqual(visibleOnWeb, [...WEB_LM_TOOLS].sort());
+  });
+
+  it("registers the web book tool from the web entry only, and the desktop one from lmTools (#10)", () => {
+    const web = fs.readFileSync(path.resolve(__dirname, "../../../src/web/extension.ts"), "utf8");
+    assert.ok(web.includes("registerWebBookTool(context)"), "the web entry registers the book tool");
+    assert.deepStrictEqual(registeredTools("lmTools.ts").filter((n) => n === WEB_BOOK_TOOL), [WEB_BOOK_TOOL]);
+  });
+
   it("contributes exactly the language-model tools the extension registers (#2463)", () => {
     const contributed = (contributes.languageModelTools as { name: string }[]).map((t) => t.name).sort();
-    const registered = [...registeredTools("lmToolsCore.ts"), ...registeredTools("lmTools.ts")].sort();
+    // The book tool is registered twice, once by each entry (#10), so it is contributed once.
+    const registered = [...new Set([...registeredTools("lmToolsCore.ts"), ...registeredTools("lmTools.ts"), ...registeredTools("web/lmBookWeb.ts")])].sort();
     assert.deepStrictEqual(contributed, registered);
   });
 

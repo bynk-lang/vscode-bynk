@@ -274,8 +274,10 @@ export interface BookSource {
   bookVersion: string | undefined;
   /** The installed toolchain's version, if known. */
   installedVersion: string | undefined;
-  /** `installed`: from `bynk book`; `hosted`: the live site. */
-  kind: "installed" | "hosted";
+  /** `installed`: from `bynk book`; `hosted`: the live site, read because the
+   *  installed toolchain has no Book bundle; `web`: the live site, read in the
+   *  browser, where there is no toolchain to ask (#10). */
+  kind: "installed" | "hosted" | "web";
 }
 
 /** The line that labels a result with the Book's version (every answer carries
@@ -284,6 +286,13 @@ export function bookSourceNote(source: BookSource): string {
   const v = (x: string | undefined): string => (x ? `v${x}` : "an unknown version");
   if (source.kind === "installed") {
     return `Source: the Bynk Book ${v(source.bookVersion)}, from the installed toolchain.`;
+  }
+  if (source.kind === "web") {
+    return (
+      `Source: the Bynk Book ${v(source.bookVersion)} from ${BOOK_BASE}/llms-full.txt. ` +
+      "This is the hosted Book, which follows the latest bynk, not the version you run " +
+      "(the browser has no toolchain to ask), so it may describe features your bynk lacks, or omit ones it has."
+    );
   }
   const mismatch =
     source.installedVersion && source.bookVersion && !source.installedVersion.startsWith(source.bookVersion)

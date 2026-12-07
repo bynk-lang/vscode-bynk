@@ -24,6 +24,7 @@ import { registerInlineDocRendering } from "../inlineDocRendering";
 import { registerNotebookSerializer } from "../notebookSerializer";
 import { registerPlaygroundCommands } from "../playgroundCommands";
 import { registerCoreLmTools } from "../lmToolsCore";
+import { registerWebBookTool } from "./lmBookWeb";
 import { registerWebDomainModel } from "./domainModelWeb";
 import { startWasmServer, type WasmServer } from "./wasmClient";
 
@@ -45,6 +46,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // #2463 (DECISION D): the language-model tools that need only the VS Code
   // API; the rest ask `bynk-lsp` custom requests and are desktop-only.
   registerCoreLmTools(context);
+  // #10: `bynk_search_book` from the hosted Book (the site allows a cross-origin read).
+  registerWebBookTool(context);
 
   // #327 (question 9): the domain model diagram, from the wasm server's `bynk/typeModel`.
   context.subscriptions.push(registerWebDomainModel(context, () => server?.request.bind(server), (m) => output.warn(m)));

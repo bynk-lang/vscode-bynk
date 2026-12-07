@@ -456,8 +456,8 @@
         "name": "bynk_search_book",
         "toolReferenceName": "bynkBook",
         "displayName": "Search the Bynk Book",
-        "userDescription": "Search the Bynk Book, matched to the installed toolchain's version.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Searches the Bynk Book (the language guide, reference and specification) and returns the best-matching sections with their page links. The text comes from the installed toolchain, so it matches the compiler the user runs; every result names the Book version, and says so if it had to use the hosted Book instead. Use it before writing Bynk you are not sure of, and to look up a concept or keyword (such as `refined types`, `agent`, `given`). Recipes, where the Book has them, rank a little higher; release notes are left out unless `releases` is true. Give exactly one of `query` and `section`: set `detail` to `titles` for a cheap list of matches with ids, then fetch the one you want with `section`. `detail`, `section` and `releases` need a newer bynk; an older one says so.",
+        "userDescription": "Search the Bynk Book, matched to the installed toolchain's version (on vscode.dev and github.dev, the hosted Book, which follows the latest bynk).",
+        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Searches the Bynk Book (the language guide, reference and specification) and returns the best-matching sections with their page links. The text comes from the installed toolchain, so it matches the compiler the user runs; in the browser (vscode.dev, github.dev) and when the toolchain has no Book it comes from the hosted Book, which follows the latest bynk and may differ from the user's version. Every result names the Book version and says which Book it is. Use it before writing Bynk you are not sure of, and to look up a concept or keyword (such as `refined types`, `agent`, `given`). Recipes, where the Book has them, rank a little higher; release notes are left out unless `releases` is true. Give exactly one of `query` and `section`: set `detail` to `titles` for a cheap list of matches with ids, then fetch the one you want with `section`. `detail`, `section` and `releases` need a newer bynk; an older one says so.",
         "canBeReferencedInPrompt": true,
         "icon": "$(book)",
         "tags": [
@@ -488,7 +488,7 @@
             }
           }
         },
-        "when": "!isWeb && !virtualWorkspace"
+        "when": "isWeb || !virtualWorkspace"
       }
     ],
     "chatParticipants": [

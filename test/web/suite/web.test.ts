@@ -326,4 +326,89 @@ describe("Bynk web extension", () => {
       await deleteFile(uri);
     }
   });
+  // #10: `bynk_search_book` on the web, from the hosted Book. `fetch` is stubbed: CI makes no
+  // live request. The tool keeps the Book for the session, so the failure case runs first (a
+  // failure is not kept) and the answers after it share one fetch.
+  describe("bynk_search_book (#10)", () => {
+    const rule = "# " + "\u2500".repeat(70);
+    const page = (source: string, body: string) => `${rule}\n# Source: ${source}\n${rule}\n\n${body}\n`;
+    const BOOK =
+      "Bynk Book v0.909.1\n\n" +
+      page("reference/agents.md", "# Agents\n\n## Erasing an instance {#erase}\n\n`self.erase()` deletes the state of one agent instance.");
+    const realFetch = globalThis.fetch;
+    const requested: string[] = [];
+
+    const invoke = async (input: object): Promise<string> => {
+      const result = await vscode.lm.invokeTool("bynk_search_book", { input, toolInvocationToken: undefined });
+      return result.content.map((p) => (p instanceof vscode.LanguageModelTextPart ? p.value : "")).join("");
+    };
+
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+
+    it("is registered and listed on the web", () => {
+      // `when` hides the other tools from the model without unlisting them, so what keeps the
+      // desktop-only tools off the web is the manifest (web-manifest.unit.test.ts).
+      const names = vscode.lm.tools.map((t) => t.name);
+      ok(names.includes("bynk_search_book"), `bynk_search_book is listed: ${names.join(",")}`);
+    });
+
+    it("fails closed when the hosted Book cannot be reached, and does not keep the failure", async () => {
+      globalThis.fetch = (async () => {
+        throw new TypeError("Failed to fetch");
+      }) as typeof fetch;
+      let message = "";
+      try {
+        await invoke({ query: "erase" });
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      ok(/Could not reach the hosted Book/.test(message), `an error that says so, not an empty answer: ${message}`);
+    });
+
+    it("refuses a bad input with its own error, even when the Book cannot be reached", async () => {
+      let fetched = false;
+      globalThis.fetch = (async () => {
+        fetched = true;
+        throw new TypeError("Failed to fetch");
+      }) as typeof fetch;
+      let message = "";
+      try {
+        await invoke({ query: "a", section: "b#c" });
+      } catch (e) {
+        message = e instanceof Error ? e.message : String(e);
+      }
+      ok(/not both/.test(message), `the input's own error: ${message}`);
+      ok(!fetched, "nothing was fetched");
+    });
+
+    it("answers a query from the hosted Book, once for the session", async () => {
+      globalThis.fetch = (async (url: unknown) => {
+        requested.push(String(url));
+        return new Response(BOOK, { status: 200 });
+      }) as typeof fetch;
+      const text = await invoke({ query: "erase" });
+      ok(text.includes("Erasing an instance"), `the section is found: ${text}`);
+      ok(text.includes("follows the latest bynk, not the version you run"), `says which Book it is: ${text}`);
+      ok(text.includes("v0.909.1"), `names the Book version: ${text}`);
+      await invoke({ query: "agent" });
+      ok(requested.length === 1 && requested[0] === "https://bynk-lang.org/llms-full.txt", `one fetch of the one URL: ${requested.join(",")}`);
+    });
+
+    it("lists titles, then fetches the section by its id", async () => {
+      const titles = await invoke({ query: "erase", detail: "titles" });
+      const id = /`(reference\/agents#erase)`/.exec(titles)?.[1];
+      ok(id, `a titles line names its section id: ${titles}`);
+      const section = await invoke({ section: id });
+      ok(section.includes("self.erase()"), `the section's text: ${section}`);
+      let refused = "";
+      try {
+        await invoke({ section: "reference/agents#nope" });
+      } catch (e) {
+        refused = e instanceof Error ? e.message : String(e);
+      }
+      ok(/No section `reference\/agents#nope`/.test(refused), `an unknown id is refused: ${refused}`);
+    });
+  });
 });
