@@ -149,7 +149,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     assert.match(shown!.message, /staging/);
     assert.strictEqual(shown!.options.modal, true);
     const detail = shown!.options.detail ?? "";
-    for (const sentence of [/memory only/, /never saved/, /60 minutes/, /Cloudflare account it is logged in to/, /never stores, reads or asks for a credential/, /10 live-log slots/, /lower bounds/]) {
+    for (const sentence of [/memory only/, /never saved/, /60 minutes/, /Cloudflare account it is logged in to/, /never stores, reads or asks for a credential/, /10 live-log slots/, /marked incomplete/]) {
       assert.match(detail, sentence);
     }
     await new Promise((r) => setTimeout(r, 500));
@@ -247,10 +247,11 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
       await vscode.commands.executeCommand("bynk.production.watchTraces", WATCH);
       const held = await waitFor(production, (l) => l.length >= 2, "the sampled requests as production traces", 30_000);
       const root = held.find((t) => t.id.endsWith(":5d5e"))!;
-      assert.strictEqual(root.id, "prod:staging:staging-shop-orders:5d5e", "qualified by source, environment and Worker");
+      // A request is attributed to the Worker its own event names (`worker`, #5051), as the recorded fixture says.
+      assert.strictEqual(root.id, "prod:staging:shop-orders:5d5e", "qualified by source, environment and Worker");
       assert.strictEqual(root.source?.environment, "staging");
       assert.strictEqual(root.route, "POST /orders/:id", "the declared pattern, as bynk reports it");
-      assert.strictEqual(root.callees["0"]?.id, "prod:staging:staging-shop-orders:9a41", "joined to its callee within the same environment");
+      assert.strictEqual(root.callees["0"]?.id, "prod:staging:shop-payment:9a41", "joined to its callee, which names its own Worker, within the same environment");
       assert.ok(held.every((t) => t.id.startsWith("prod:")), "nothing here is a local id");
 
       await stop();
