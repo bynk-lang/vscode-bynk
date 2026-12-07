@@ -25,11 +25,13 @@ export const ARCH_NEEDS_NEWER =
  */
 export function architectureRefusal(model: ArchModel, expand: ArchExpand): string | undefined {
   if (expand.context !== undefined) {
-    if (model.nodes.some((n) => n.uses === undefined)) return ARCH_NEEDS_NEWER;
-    if (!model.nodes.some((n) => n.name === expand.context)) {
+    const target = model.nodes.find((n) => n.name === expand.context);
+    if (!target) {
+      if (model.nodes.some((n) => n.uses === undefined)) return ARCH_NEEDS_NEWER;
       const names = model.nodes.map((n) => n.name).sort();
       return `No context or adapter named \`${expand.context}\`. Known: ${names.join(", ")}.\n`;
     }
+    if (target.uses === undefined) return ARCH_NEEDS_NEWER;
   }
   if (expand.event !== undefined) {
     if (model.events === undefined) return ARCH_NEEDS_NEWER;

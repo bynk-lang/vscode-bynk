@@ -66,7 +66,7 @@ function model(): ArchModel {
 }
 
 describe("bynk_get_architecture context and event (#344)", () => {
-  it("a plain call summarises uses and events without expanding either", () => {
+  it("the summary shown with an expansion counts uses and events without expanding the other", () => {
     const out = answerArchitecture(model(), rel, {});
     assert.ok(out.includes("1 event(s)"), out);
     assert.ok(out.includes("- uses 1: `Kv` across 1 handler(s); stubbed: `Kv`"), out);
@@ -112,6 +112,14 @@ describe("bynk_get_architecture context and event (#344)", () => {
     for (const n of old.nodes) delete n.uses;
     assert.strictEqual(architectureRefusal(old, { context: "shop" }), ARCH_NEEDS_NEWER);
     assert.match(ARCH_NEEDS_NEWER, /needs a newer bynk/);
+  });
+
+  it("refuses `context` only when the named unit lacks uses, not when another unit does", () => {
+    const m = model();
+    delete m.nodes.find((n) => n.name === "ops")!.uses;
+    assert.strictEqual(architectureRefusal(m, { context: "shop" }), undefined);
+    assert.strictEqual(architectureRefusal(m, { context: "ops" }), ARCH_NEEDS_NEWER);
+    assert.match(architectureRefusal(m, { context: "nope" }) ?? "", /needs a newer bynk/);
   });
 
   it("answers 'needs a newer bynk' when the server's model has no events (event)", () => {
