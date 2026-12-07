@@ -17,8 +17,8 @@
 // version the user runs; a `bynk` without the bundle falls back to the hosted
 // `llms-full.txt`, searched here by the small ranking in `lmRender.ts` (a copy
 // of the driver's), and the result says the version may differ. It is
-// desktop-only too: it needs the CLI, and the browser's fetch of the hosted
-// Book is subject to the site's CORS policy.
+// desktop-only too: it needs the CLI. The web extension has its own
+// `bynk_search_book` (`web/lmBookWeb.ts`, #10), which reads only the hosted Book.
 
 import * as os from "node:os";
 

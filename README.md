@@ -624,7 +624,8 @@ If the stream drops it reconnects (five attempts, with a backoff) and says count
   `bynk_search_book` (the Book text of your installed `bynk`, labelled with its
   version; with a newer `bynk` it also takes `detail: "titles"` for a cheap list
   of matches with section ids, `section` to fetch one by id, and `releases` to
-  search release notes; an older `bynk` says it needs a newer one). All are
+  search release notes; an older `bynk` says it needs a newer one; on vscode.dev and
+  github.dev it reads the hosted Book, which follows the latest bynk). All are
   read-only. Refer to one in chat with `#`, for example
   `#bynkExplain`.
 - **`@bynk` chat participant** — `@bynk /explain`, `/learn`, `/architecture` and
@@ -651,7 +652,8 @@ in a browser: a web worker runs the Bynk compiler built to WebAssembly
 - hover (the inferred type at the cursor);
 - completion;
 - **Bynk: Show Domain Model**, the class diagram of the project's types (needs a project);
-- **Copy Playground Link** and **Open in Playground**.
+- **Copy Playground Link** and **Open in Playground**;
+- the AI-agent tool `bynk_search_book`, answered from the hosted Book (see below).
 
 A workspace folder with a `bynk.toml` at its root is read as a **project**
 (its `bynk.toml` and every `.bynk` file below it, honouring `[paths]`), and
@@ -665,9 +667,19 @@ filesystem is desktop-only and hidden on the web: tests, debugging, the dev
 server, deploy, **Bynk: Doctor**, the getting-started walkthrough, tasks, scaffolding, the server download, the **Bynk** project
 sidebar, the sequence, documentation, architecture and wire-contract views (the domain model is the exception),
 diagnostic explanations, and the AI-agent tools other than
-`bynk_get_diagnostics` and `bynk_describe_symbol`. Their settings still show in the Settings editor (VS
+`bynk_get_diagnostics`, `bynk_describe_symbol` and `bynk_search_book`. Their settings still show in the Settings editor (VS
 Code can't hide a setting per host) but do nothing on the web. Open the folder
 in desktop VS Code for the full language server.
+
+**`bynk_search_book` in the browser.** A chat agent can search the Bynk Book on
+vscode.dev and github.dev with the same input as on the desktop (`query`, or
+`detail: "titles"` then `section`, and `releases`). With no `bynk` in a browser
+the text comes only from the hosted Book, `https://bynk-lang.org/llms-full.txt`,
+fetched once and kept in memory for the session. **The hosted Book follows the
+latest bynk, not the version you run**, so it may describe features your toolchain
+lacks; every result names the Book version and says so. If the site cannot be
+reached the tool fails with "Could not reach the hosted Book", never with an
+empty "no match".
 
 ## Virtual workspaces
 
