@@ -34,6 +34,7 @@ function exception(over: Partial<TailException> = {}): TailException {
     method: "POST",
     route: "/orders/:id",
     status: 500,
+    at: null,
     name: "Error",
     message: "boom",
     frames: ["at http_POST (src/shop/orders.bynk:10:1)", "at index.js:9:9"],

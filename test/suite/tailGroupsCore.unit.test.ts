@@ -17,6 +17,7 @@ function exception(over: Partial<TailException> = {}): TailException {
     method: "POST",
     route: "/orders/:id",
     status: 500,
+    at: null,
     name: "Error",
     message: "boom",
     frames: ["at http_POST (src/a.bynk:10:1)", "at index.js:9:9"],
@@ -88,6 +89,34 @@ describe("ErrorGroups", () => {
     g.add("staging", exception(), T0 + 3 * 60 * MIN);
     assert.strictEqual(group.count, 4);
     assert.strictEqual(g.lastHour(group, T0 + 3 * 60 * MIN), 1);
+  });
+
+  it("counts an exception in the minute it happened, even when it arrives after a later one (event time, #5045)", () => {
+    const g = new ErrorGroups();
+    const group = g.add("staging", exception(), T0 + 10 * MIN);
+    g.add("staging", exception(), T0 + 4 * MIN); // older: from another Worker of the run, or a late read
+    assert.strictEqual(group.count, 2);
+    assert.strictEqual(group.firstSeen, T0 + 4 * MIN, "first seen is the earliest it happened");
+    assert.strictEqual(group.lastSeen, T0 + 10 * MIN, "and last seen is not moved back by an older one");
+    assert.strictEqual(group.buckets[59], 1, "the newest minute still holds its own");
+    assert.strictEqual(group.buckets[59 - 6], 1, "the older one is in the minute it happened, six back");
+    assert.strictEqual(g.lastHour(group, T0 + 10 * MIN), 2);
+  });
+
+  it("counts an exception from before the hour, in no bucket", () => {
+    const g = new ErrorGroups();
+    const group = g.add("staging", exception(), T0 + 90 * MIN);
+    g.add("staging", exception(), T0);
+    assert.strictEqual(group.count, 2, "it happened, so it is counted");
+    assert.strictEqual(g.lastHour(group, T0 + 90 * MIN), 1, "but it is not in the last hour");
+    assert.strictEqual(group.firstSeen, T0);
+  });
+
+  it("keeps the five most recent occurrences by when they happened, not when they arrived", () => {
+    const g = new ErrorGroups();
+    let group;
+    for (const i of [5, 1, 6, 2, 7, 3, 8, 4]) group = g.add("staging", exception(), T0 + i * 1000);
+    assert.deepStrictEqual(group?.occurrences.map((o) => o.at), [4, 5, 6, 7, 8].map((i) => T0 + i * 1000));
   });
 
   it("keeps five recent occurrences, newest last", () => {

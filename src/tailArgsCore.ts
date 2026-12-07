@@ -5,6 +5,11 @@
 // passed through to Wrangler (`bynk/src/tail.rs` `tail_args`).
 
 export const WRANGLER_STATUSES = ["ok", "error", "canceled"] as const;
+/** The event kinds `bynk tail --events` chooses between (bynk-lang/bynk#5050). `tail_started` is always written. */
+export const TAIL_EVENT_KINDS = ["log", "exception", "request", "tail_info"] as const;
+export type TailEventKind = (typeof TAIL_EVENT_KINDS)[number];
+/** The most Workers one run names; the hub's limit is lower (`bynk.production.maxWorkers`). */
+export const MAX_CONTEXTS = 32;
 export const HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
 
 export interface TailArgsInput {
@@ -14,6 +19,16 @@ export interface TailArgsInput {
   environment: string;
   /** The context (or a Worker group's member) to tail; required when the project has several. */
   context?: string;
+  /** Several contexts in one run (`--context a,b`, bynk-lang/bynk#5048). One run is one build directory:
+   *  a second `bynk tail` on the same project would delete it under this one, so the Workers of a
+   *  project are always one run. Not with `context`. */
+  contexts?: readonly string[];
+  /** Which event kinds bynk writes (`--events`); empty or absent is all. The extension names the ones
+   *  it uses, so that the rest never reach it (P3, P5). */
+  events?: readonly TailEventKind[];
+  /** Ask bynk for no free text (`--omit-text`): a log's text, an exception's message and a request
+   *  fault's message are left out of what is written. */
+  omitText?: boolean;
   /** Wrangler statuses to keep. Omitted, empty or exactly `["all"]` is the default: no filter, so
    *  the `bynk.production.status = all` setting can be passed straight through. `all` mixed with
    *  another status is refused as ambiguous (P3: `error` is an opt-in). */
@@ -36,12 +51,26 @@ export function buildTailArgs(input: TailArgsInput): TailArgs {
     return { ok: false, reason: "the project path is not usable as an argument" };
   }
   if (!NAME.test(input.environment)) return { ok: false, reason: `"${input.environment}" is not an environment name` };
+  if (input.context !== undefined && input.contexts !== undefined) return { ok: false, reason: "name one context or several, not both" };
   if (input.context !== undefined && !NAME.test(input.context)) {
     return { ok: false, reason: `"${input.context}" is not a context name` };
   }
+  const contexts = input.contexts ?? (input.context !== undefined ? [input.context] : []);
+  if (contexts.length > MAX_CONTEXTS) return { ok: false, reason: `at most ${MAX_CONTEXTS} Workers in one run` };
+  for (const name of contexts) {
+    if (!NAME.test(name)) return { ok: false, reason: `"${name}" is not a context name` };
+  }
+  if (new Set(contexts).size !== contexts.length) return { ok: false, reason: "a context is named twice" };
   const args = ["tail", input.root, "--env", input.environment];
-  if (input.context !== undefined) args.push("--context", input.context);
+  // `--context` takes a comma-separated list; a name has no comma (`NAME`), so the join is unambiguous.
+  if (contexts.length > 0) args.push("--context", contexts.join(","));
   args.push("--format", "json");
+  const events = input.events ?? [];
+  for (const kind of events) {
+    if (!(TAIL_EVENT_KINDS as readonly string[]).includes(kind)) return { ok: false, reason: `"${kind}" is not a tail event kind` };
+  }
+  if (events.length > 0) args.push("--events", [...new Set(events)].join(","));
+  if (input.omitText) args.push("--omit-text");
 
   const wrangler: string[] = [];
   const statuses = input.status ?? [];
@@ -62,4 +91,15 @@ export function buildTailArgs(input: TailArgsInput): TailArgs {
   }
   if (wrangler.length > 0) args.push("--", ...wrangler);
   return { ok: true, args };
+}
+
+/** The refusal for a `bynk` that does not know the flags the extension always passes: it ends before it
+ *  starts, with clap's "unexpected argument" on stderr. Never answered by dropping the flags (that would
+ *  let log text and every event kind through), only by saying to update. */
+export const NEEDS_NEWER_TAIL =
+  "needs a newer bynk: this `bynk tail` does not take `--events` and `--omit-text`, and the production watch needs v0.909.1 or later (several Workers in one run, event time, overload). Update bynk, or point `bynk.bynkPath` at a newer one.";
+
+/** `NEEDS_NEWER_TAIL` when `stderr` says `bynk tail` rejected one of the flags the extension passes. */
+export function tailFlagRefusal(stderr: readonly string[]): string | undefined {
+  return stderr.some((l) => /unexpected argument '(?:--events|--omit-text)/.test(l)) ? NEEDS_NEWER_TAIL : undefined;
 }

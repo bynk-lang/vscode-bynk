@@ -25,6 +25,10 @@ describe("parseTailEvent: the compiler's recorded events", () => {
       samplingRate: 0.25,
       status: ["error"],
       method: ["POST"],
+      environment: "staging",
+      script: "staging-shop-orders",
+      mapping: "same",
+      traceSample: 0.01,
     });
   });
 
@@ -45,6 +49,7 @@ describe("parseTailEvent: the compiler's recorded events", () => {
       method: "POST",
       route: "/orders/:id",
       status: 500,
+      at: 1788000000003,
       name: "Error",
       message: "boom",
       frames: ["at http_POST (/p/src/a.bynk:10:1)", "at index.js:9:9"],
@@ -58,14 +63,93 @@ describe("parseTailEvent: the compiler's recorded events", () => {
     assert.strictEqual(e.trace.id, "5d5e");
     assert.strictEqual(e.trace.route, "POST /orders/:id");
     assert.strictEqual(e.trace.context, "shop-orders");
-    assert.strictEqual(e.trace.receivedAt, NOW);
+    assert.strictEqual(e.trace.receivedAt, NOW, "the receipt time is the fallback; `at` is on the event");
+    assert.strictEqual(e.at, 1788000005001);
+    assert.strictEqual(e.trace.worker, "shop-orders", "#5051: the Worker");
+    assert.strictEqual(e.trace.memberContext, "shop.orders", "#5051: the dotted context of the member");
     assert.strictEqual(e.trace.steps[0].request, "9a41");
     assert.deepStrictEqual(e.trace.fault, { message: "Error: boom", frames: ["at http_POST (/p/src/a.bynk:10:1)"] });
   });
 
-  it("reads the joined callee with its parent", () => {
+  it("reads the joined callee with its parent, and the member that served it", () => {
     const e = parse(FIXTURE[6]);
     assert.ok(e?.event === "request" && e.trace.parent === "5d5e" && e.trace.route === "POST /_bynk/call/payment");
+    assert.ok(e?.event === "request" && e.trace.worker === "shop-payment" && e.trace.memberContext === "shop.payment");
+  });
+});
+
+describe("parseTailEvent: event time (#5045)", () => {
+  it("reads `at` as epoch milliseconds, and null for what is not a time", () => {
+    const at = (v: unknown) => {
+      const e = parse(ex({ at: v }));
+      return e?.event === "exception" ? e.at : "not an exception";
+    };
+    assert.strictEqual(at(1788000000003), 1788000000003);
+    assert.strictEqual(at(null), null, "bynk says null when Wrangler gave none");
+    assert.strictEqual(parse(ex({}))?.event === "exception" && (parse(ex({})) as TailException).at, null, "absent is null");
+    for (const bad of ["1788000000003", 1788000000003.5, 0, 12345, -1, NaN, true, {}, [], 4102444800000]) {
+      assert.strictEqual(at(bad), null, `${JSON.stringify(bad)} is not a time`);
+    }
+  });
+  it("allows for clock skew between Cloudflare and this machine, and no more", () => {
+    const at = (v: number) => (parse(ex({ at: v })) as TailException).at;
+    assert.strictEqual(at(NOW + 9 * 60_000), NOW + 9 * 60_000);
+    assert.strictEqual(at(NOW + 11 * 60_000), null);
+  });
+  it("puts the time on a request as well", () => {
+    const line = JSON.stringify({ event: "request", context: "w", id: "r", parent: null, route: "GET /", status: 200, duration_ms: 1, steps: [], truncated: false, fault: null });
+    const e = parse(line);
+    assert.ok(e?.event === "request" && e.at === null && e.trace.worker === undefined && e.trace.memberContext === undefined, "an older bynk's request has no time, Worker or member");
+    const timed = parse(JSON.stringify({ ...JSON.parse(line), at: NOW - 1000, worker: "w-dir", member_context: "a.b" }));
+    assert.ok(timed?.event === "request" && timed.at === NOW - 1000 && timed.trace.worker === "w-dir" && timed.trace.memberContext === "a.b");
+  });
+});
+
+describe("parseTailEvent: tail_info, tail_ended and the new tail_started fields", () => {
+  it("reads an overload and its stop, whose message is never read", () => {
+    const info = (type: unknown, extra: Record<string, unknown> = {}) => parse(JSON.stringify({ event: "tail_info", type, worker: "shop-orders", message: "Tail is overloaded for ada@example.com", at: NOW - 5, ...extra }));
+    assert.deepStrictEqual(info("overload"), { event: "tail_info", kind: "overload", worker: "shop-orders", at: NOW - 5 });
+    assert.deepStrictEqual(info("overload-stop"), { event: "tail_info", kind: "overload-stop", worker: "shop-orders", at: NOW - 5 });
+    assert.ok(!JSON.stringify(info("overload")).includes("ada@"), "free text is not kept");
+  });
+  it("reads any other tail-info type as `other`, and refuses one with no Worker", () => {
+    assert.strictEqual((parse(JSON.stringify({ event: "tail_info", type: "something-new", worker: "w", at: null })) as { kind: string }).kind, "other");
+    assert.strictEqual((parse(JSON.stringify({ event: "tail_info", worker: "w", at: null })) as { kind: string }).kind, "other");
+    assert.strictEqual(parse(JSON.stringify({ event: "tail_info", type: "overload", at: null })), undefined);
+  });
+  it("reads a Worker's tail ending, and a code that is not one as a failure", () => {
+    assert.deepStrictEqual(parse(JSON.stringify({ event: "tail_ended", worker: "shop-orders", code: 1 })), { event: "tail_ended", worker: "shop-orders", code: 1 });
+    assert.strictEqual((parse(JSON.stringify({ event: "tail_ended", worker: "w", code: "x" })) as { code: number }).code, 1);
+    assert.strictEqual(parse(JSON.stringify({ event: "tail_ended", code: 1 })), undefined);
+  });
+  it("reads the mapping and the deployed sampling only as the two claims and a fraction", () => {
+    const started = (extra: Record<string, unknown>) => parse(JSON.stringify({ event: "tail_started", worker: "w", context: "c", status: [], method: [], ...extra })) as unknown as Record<string, unknown>;
+    assert.strictEqual(started({ mapping: "differs" }).mapping, "differs");
+    for (const bad of ["Same", "yes", 1, null, undefined]) assert.strictEqual(started({ mapping: bad }).mapping, "unknown", `${String(bad)} claims nothing`);
+    assert.strictEqual(started({ trace_sample: 0.01 }).traceSample, 0.01);
+    for (const bad of [-0.1, 1.5, "0.01", null, NaN]) assert.ok(!("traceSample" in started({ trace_sample: bad })), `${String(bad)} is no sampling`);
+    assert.ok(!("environment" in started({ environment: 5 })) && !("script" in started({ script: "" })));
+  });
+  it("keeps the account id, which nothing here needs, out of what it reads", () => {
+    assert.ok(!JSON.stringify(parse(JSON.stringify({ event: "tail_started", worker: "w", context: "c", status: [], method: [], account: "0123abcd" }))).includes("0123abcd"));
+  });
+  it("shows a name from bynk as one bounded line", () => {
+    const e = parse(JSON.stringify({ event: "tail_started", worker: "w", context: "c", status: [], method: [], environment: "stag\ning", script: "x".repeat(500) })) as { environment: string; script: string };
+    assert.ok(!e.environment.includes("\n") && e.script.length <= 128);
+  });
+});
+
+describe("parseTailEvent: --omit-text (#5050)", () => {
+  it("reads an exception with no message as one with an empty message, and a fault with only frames", () => {
+    const e = parse(JSON.stringify({ event: "exception", worker: "w", context: "c", outcome: null, method: null, route: null, status: null, name: "Error", frames: ["at f (src/a.bynk:1:1)"], at: null })) as TailException;
+    assert.strictEqual(e.message, "");
+    assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
+    const r = parse(JSON.stringify({ event: "request", context: "w", id: "r", parent: null, route: "GET /", status: 500, duration_ms: 1, steps: [], truncated: false, fault: { frames: ["at f (src/a.bynk:1:1)"] } }));
+    assert.ok(r?.event === "request" && r.trace.fault?.message === "" && r.trace.fault.frames.length === 1);
+  });
+  it("still reads a fault that is neither frames nor a message as none", () => {
+    const r = parse(JSON.stringify({ event: "request", context: "w", id: "r", parent: null, route: "GET /", status: 500, duration_ms: 1, steps: [], fault: {} }));
+    assert.ok(r?.event === "request" && r.trace.fault === null);
   });
 });
 
@@ -95,7 +179,7 @@ describe("parseTailEvent: malformed and unknown input", () => {
 
   it("keeps a tail_started's rate only when it is a finite number", () => {
     const e = parse('{"event":"tail_started","worker":"w","context":"c","sampling_rate":"x"}');
-    assert.deepStrictEqual(e, { event: "tail_started", worker: "w", context: "c", status: [], method: [] });
+    assert.deepStrictEqual(e, { event: "tail_started", worker: "w", context: "c", status: [], method: [], mapping: "unknown" });
   });
 
   it("bounds a request's steps and an out-of-range status", () => {

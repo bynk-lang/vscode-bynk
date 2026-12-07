@@ -81,6 +81,10 @@ export function sameSource(a: TraceSource | undefined, b: TraceSource | undefine
 export interface RequestTrace {
   /** The worker directory that served it, as in `serving`. */
   context: string;
+  /** The Worker's directory name as `worker` says it (bynk-lang/bynk#5051), when the event carries one. */
+  worker?: string;
+  /** The dotted context of the member that served it (#5051): in a Worker group, which member. */
+  memberContext?: string;
   id: string;
   /** `null` for a request from outside; else the calling request's id. */
   parent: string | null;
@@ -92,7 +96,8 @@ export interface RequestTrace {
   /** More steps happened than are listed (at most 200 are kept). */
   truncated: boolean;
   fault: TraceFault | null;
-  /** When the editor received it (milliseconds); not on the wire. */
+  /** When it happened (milliseconds): the event's own time where bynk gave one (`at`, #5045), else when
+   *  the editor received it. Not on the wire as this name. */
   receivedAt: number;
   /** Where it came from; absent is the local dev server. */
   source?: TraceSource;
@@ -141,9 +146,11 @@ function parseFault(raw: unknown): TraceFault | null {
     const [message = "", ...rest] = raw.split(/\r?\n/);
     return { message, frames: rest.map((l) => l.trim()).filter(Boolean) };
   }
-  if (!isObject(raw) || typeof raw.message !== "string") return null;
+  if (!isObject(raw)) return null;
+  // `bynk tail --omit-text` (#5050) leaves the message out and keeps the frames.
+  if (typeof raw.message !== "string" && !Array.isArray(raw.frames)) return null;
   const frames = Array.isArray(raw.frames) ? raw.frames.filter((f): f is string => typeof f === "string") : [];
-  return { message: raw.message, frames };
+  return { message: typeof raw.message === "string" ? raw.message : "", frames };
 }
 
 /** Read a `request` event's object (`event` already checked by the caller). */
@@ -156,6 +163,8 @@ export function parseRequestEvent(obj: Record<string, unknown>, receivedAt: numb
   }
   return {
     context: typeof obj.context === "string" ? obj.context : "",
+    ...(typeof obj.worker === "string" && obj.worker !== "" ? { worker: obj.worker } : {}),
+    ...(typeof obj.member_context === "string" && obj.member_context !== "" ? { memberContext: obj.member_context } : {}),
     id: obj.id,
     parent: typeof obj.parent === "string" ? obj.parent : null,
     route: obj.route,

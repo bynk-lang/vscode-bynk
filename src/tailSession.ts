@@ -11,7 +11,9 @@ import type { ChildProcess } from "node:child_process";
 
 import { killTree } from "./proc";
 import { type MessageMode, stripControl, truncateChars } from "./tailRedactCore";
-import { parseTailEvent, type TailEvent } from "./tailEventsCore";
+import { type Mapping, parseTailEvent, type TailEvent } from "./tailEventsCore";
+import { inHappenedOrder, ReconnectDedupe } from "./tailOrderCore";
+import { tailFlagRefusal } from "./tailArgsCore";
 import {
   BATCH,
   emptyCounters,
@@ -33,28 +35,61 @@ export interface Gap {
   to?: number;
 }
 
+/** A stretch in which Cloudflare said it was dropping messages for a Worker (`tail_info` `overload`, until
+ *  `overload-stop`, #5046): counts for that Worker across it are incomplete, and this is the evidence. */
+export interface OverloadSpan {
+  worker: string;
+  /** The event's time where it had one, else when it was read. */
+  from: number;
+  /** Undefined while still overloaded. */
+  to?: number;
+}
+
+/** One Worker of a run, as its `tail_started` described it. */
+export interface WorkerInfo {
+  worker: string;
+  context: string;
+  /** The `--env` bynk reports (#5047). */
+  environment?: string;
+  /** The deployed script name (#5047). */
+  script?: string;
+  mapping: Mapping;
+  /** What the last recorded deploy samples, as a fraction (#5052). */
+  traceSample?: number;
+  /** Its `wrangler tail` ended with this exit code while the run carried on (#5048). */
+  endedCode?: number;
+  /** Cloudflare is dropping messages for it now. */
+  overloaded: boolean;
+}
+
 export interface SessionInfo {
   environment: string;
+  /** The contexts the watch named, or undefined for the project's only Worker. */
+  contexts: readonly string[] | undefined;
+  /** The first of `contexts`, for a message that names one. */
   context: string | undefined;
   state: SessionState;
   /** The retry in progress, 1-based, of `MAX_ATTEMPTS`. */
   attempt: number | undefined;
-  /** The Worker `tail_started` named. */
+  /** The first Worker `tail_started` named. */
   worker: string | undefined;
+  /** Every Worker of the run that has started (a run of several has a `tail_started` for each). */
+  workers: readonly WorkerInfo[];
+  overloads: readonly OverloadSpan[];
+  /** Events dropped as replays after a reconnect (event time, #5045). */
+  duplicates: number;
   /** Why it failed, in a sentence, when `state` is `failed`. */
   reason: string | undefined;
   /** The last stderr lines (in memory only), shown only when the user asks. */
   stderr: readonly string[];
   gaps: readonly Gap[];
   counters: Readonly<StreamCounters>;
-  /** Log events seen: counted, never kept (P5). */
-  logs: number;
   /** When anything was last read (the extension's clock), for the idle stop. */
   lastActivity: number;
 }
 
-/** An event read from the stream, with the extension's clock when it was read (bynk's events carry
- *  no time, F1). */
+/** An event read from the stream, with the extension's clock when it was read. The event's own time is on
+ *  the event (`at`); `whenHappened` says which of the two to use. */
 export interface Received {
   event: TailEvent;
   at: number;
@@ -62,7 +97,8 @@ export interface Received {
 
 export interface TailSessionOptions {
   environment: string;
-  context?: string;
+  /** The contexts the run tails; absent for a project with one Worker. */
+  contexts?: readonly string[];
   /** Start the child; it is stopped with `killTree`. */
   spawn: () => ChildProcess;
   messages?: MessageMode;
@@ -86,10 +122,11 @@ const STDERR_CHARS = 300;
 export class TailSession {
   private state: SessionState = "starting";
   private attempt: number | undefined;
-  private worker: string | undefined;
+  private readonly workers = new Map<string, WorkerInfo>();
+  private readonly overloads: OverloadSpan[] = [];
+  private readonly dedupe = new ReconnectDedupe();
   private reason: string | undefined;
   private lastActivity: number;
-  private logs = 0;
   private readonly gaps: Gap[] = [];
   private readonly stderr: string[] = [];
   private readonly counters: StreamCounters = emptyCounters();
@@ -114,15 +151,18 @@ export class TailSession {
   info(): SessionInfo {
     return {
       environment: this.opts.environment,
-      context: this.opts.context,
+      contexts: this.opts.contexts,
+      context: this.opts.contexts?.[0],
       state: this.state,
       attempt: this.attempt,
-      worker: this.worker,
+      worker: this.workers.keys().next().value,
+      workers: [...this.workers.values()].map((w) => ({ ...w })),
+      overloads: this.overloads.map((o) => ({ ...o })),
+      duplicates: this.dedupe.duplicates,
       reason: this.reason,
       stderr: [...this.stderr],
       gaps: this.gaps.map((g) => ({ ...g })),
       counters: { ...this.counters },
-      logs: this.logs,
       lastActivity: this.lastActivity,
     };
   }
@@ -222,18 +262,65 @@ export class TailSession {
     switch (event.event) {
       case "tail_started": {
         this.policy.started(at);
-        this.worker = event.worker;
+        // A new tail of a Worker knows nothing of an overload of the last one.
+        this.closeOverload(event.worker, at);
+        this.workers.set(event.worker, {
+          worker: event.worker,
+          context: event.context,
+          ...(event.environment !== undefined ? { environment: event.environment } : {}),
+          ...(event.script !== undefined ? { script: event.script } : {}),
+          mapping: event.mapping,
+          ...(event.traceSample !== undefined ? { traceSample: event.traceSample } : {}),
+          overloaded: false,
+        });
         const open = this.gaps[this.gaps.length - 1];
         if (open && open.to === undefined) open.to = at;
         this.set("streaming");
         return;
       }
-      case "log":
-        this.logs += 1; // counted for the status, never kept (P5)
+      case "tail_ended": {
+        // One Worker's tail ended and the run carries on (#5048); a run of one ends with the process.
+        const w = this.workers.get(event.worker);
+        if (w) w.endedCode = event.code;
+        this.closeOverload(event.worker, at);
+        this.changed();
         return;
+      }
+      case "tail_info": {
+        this.tailInfo(event, at);
+        return;
+      }
+      case "log":
+        return; // never kept (P5), and not requested from bynk at all (`--events`)
       default:
         this.queue.push({ event, at });
         this.schedule();
+    }
+  }
+
+  /** Cloudflare's overload message for a Worker (#5046), and the end of it. Anything else it sends about
+   *  the tail is ignored: only what the extension knows the meaning of changes what it says. */
+  private tailInfo(event: Extract<TailEvent, { event: "tail_info" }>, received: number): void {
+    const w = this.workers.get(event.worker);
+    if (event.kind === "overload") {
+      if (!w || w.overloaded) return;
+      w.overloaded = true;
+      this.overloads.push({ worker: event.worker, from: event.at ?? received });
+      if (this.overloads.length > 50) this.overloads.shift(); // bounded: a flapping tail is not a leak
+    } else if (event.kind === "overload-stop") {
+      this.closeOverload(event.worker, event.at ?? received);
+    } else {
+      return;
+    }
+    this.changed();
+  }
+
+  private closeOverload(worker: string, at: number): void {
+    const w = this.workers.get(worker);
+    if (w) w.overloaded = false;
+    for (let i = this.overloads.length - 1; i >= 0; i--) {
+      const span = this.overloads[i];
+      if (span.worker === worker && span.to === undefined) span.to = Math.max(at, span.from);
     }
   }
 
@@ -247,7 +334,9 @@ export class TailSession {
   }
 
   private flush(n: number): void {
-    const batch = this.queue.drain(n);
+    // A replay after a reconnect is dropped, and the rest are applied in the order they happened, not
+    // the order they were read (Workers of one run interleave).
+    const batch = inHappenedOrder(this.queue.drain(n).filter((r) => !this.dedupe.isDuplicate(r.event)));
     if (batch.length > 0) this.opts.onEvents?.(batch);
   }
 
@@ -267,7 +356,7 @@ export class TailSession {
         this.finishStop();
         return;
       case "failed-to-start":
-        this.set("failed", { reason: spawnFailure ?? "`bynk tail` ended before it started" });
+        this.set("failed", { reason: spawnFailure ?? tailFlagRefusal(this.stderr) ?? "`bynk tail` ended before it started" });
         return;
       case "give-up":
         this.set("failed", { reason: `the stream dropped and ${decision.attempts} reconnect attempts did not restore it` });
@@ -275,6 +364,8 @@ export class TailSession {
       case "retry": {
         const open = this.gaps[this.gaps.length - 1];
         if (!open || open.to !== undefined) this.gaps.push({ from: now });
+        this.dedupe.dropped();
+        for (const w of this.workers.values()) this.closeOverload(w.worker, now);
         this.set("reconnecting", { attempt: decision.attempt });
         this.retry = setTimeout(() => {
           this.retry = undefined;
@@ -290,6 +381,7 @@ export class TailSession {
     if (this.tick) clearTimeout(this.tick);
     this.tick = undefined;
     this.queue.clear();
+    this.dedupe.clear();
     this.child = undefined;
     const open = this.gaps[this.gaps.length - 1];
     if (open && open.to === undefined) open.to = this.now();

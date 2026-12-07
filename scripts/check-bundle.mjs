@@ -114,7 +114,10 @@ const DESKTOP_BUDGETS = {
   // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
   // refactors are in #333.
   "extension.js": 998 * 1024,
-  "features/productionWatch.js": 30 * 1024, // 26.8 KiB measured
+  // 40 KiB (was 30): the watch's slice 6 (#328) adds event-time ordering and de-duplication, overload
+  // spans, one run for several Workers and the new tail fields: 26.8 KiB to 35.2 KiB measured. It is
+  // lazy, so `extension.js` is not the budget it grows (996.6 KiB, 0.8 KiB more, for `requestTraceCore`'s fields).
+  "features/productionWatch.js": 40 * 1024,
   "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
   "features/openapi.js": 4 * 1024, // 2.9 KiB
   "features/revert.js": 14 * 1024, // 12.5 KiB

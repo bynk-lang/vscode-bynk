@@ -8,6 +8,7 @@ import * as path from "node:path";
 
 import { spawnTree } from "../../src/proc";
 import {
+  completenessLines,
   consentText,
   DEFAULT_SETTINGS,
   describeStatus,
@@ -56,7 +57,7 @@ describe("readSettings", () => {
     );
   });
   it("clamps the numbers and keeps the known choices", () => {
-    assert.strictEqual(read({ maxWorkers: 99 }).maxWorkers, 4);
+    assert.strictEqual(read({ maxWorkers: 99 }).maxWorkers, 32);
     assert.strictEqual(read({ maxWorkers: 0 }).maxWorkers, 1);
     assert.strictEqual(read({ idleMinutes: -5 }).idleMinutes, 0);
     assert.strictEqual(read({ idleMinutes: 10_000_000 }).idleMinutes, 1440);
@@ -90,7 +91,8 @@ describe("consentText (P1, P8, P9, P10)", () => {
   it("says the cost and the limits in plain sentences", () => {
     assert.match(detail, /not stored by Cloudflare/);
     assert.match(detail, /10 live-log slots/);
-    assert.match(detail, /lower bounds/);
+    assert.match(detail, /overload message/);
+    assert.match(detail, /marked incomplete/);
     assert.match(detail, /Workers Logs/);
     assert.match(detail, /rebuilds the project/);
     assert.match(detail, /best effort/);
@@ -124,6 +126,7 @@ describe("TailHubCore against the stand-in bynk", function () {
   this.timeout(30_000);
   let dir: string;
   let project: string;
+  let other: string;
   let logFile: string;
   let hubs: TailHubCore[];
   let notices: Notice[];
@@ -165,6 +168,8 @@ describe("TailHubCore against the stand-in bynk", function () {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "bynk-hub-"));
     project = path.join(dir, "project");
     fs.mkdirSync(project);
+    other = path.join(dir, "other");
+    fs.mkdirSync(other);
     logFile = path.join(dir, "log.jsonl");
     hubs = [];
     notices = [];
@@ -186,7 +191,7 @@ describe("TailHubCore against the stand-in bynk", function () {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  const watch = (hub: TailHubCore, environment = "staging", context = "shop.orders") => hub.start({ root: project, environment, context });
+  const watch = (hub: TailHubCore, environment = "staging", context = "shop.orders", root = project) => hub.start({ root, environment, contexts: [context] });
 
   it("starts a watch, feeds the groups, and announces the start once", async () => {
     const hub = make("events");
@@ -214,18 +219,18 @@ describe("TailHubCore against the stand-in bynk", function () {
 
   it("hands the consumers the Worker with each batch, counts sampled requests per environment, and tells them what Stop cleared", async () => {
     settings = { ...settings, maxWorkers: 2 };
-    const seen: Array<[string, string | undefined, string[]]> = [];
+    const seen: Array<[string, string, string[]]> = [];
     const cleared: Array<string | undefined> = [];
     const hub = make("events", {
-      onEvents: (env, worker, batch) => void seen.push([env, worker, batch.map((b) => b.event.event)]),
+      onEvents: (env, root, batch) => void seen.push([env, root, batch.map((b) => b.event.event)]),
       onCleared: (env) => void cleared.push(env),
     });
-    assert.ok(watch(hub, "staging").ok && watch(hub, "production", "shop.pay").ok);
+    assert.ok(watch(hub, "staging").ok && watch(hub, "production", "shop.pay", other).ok);
     await until(() => hub.requestsSeen("staging") + hub.requestsSeen("production"), (n) => n >= 4, "the sampled requests of both environments");
     assert.strictEqual(hub.requestsSeen("staging"), 2);
     assert.strictEqual(hub.summary().requests, 4);
     assert.deepStrictEqual(hub.environments().sort(), ["production", "staging"]);
-    assert.ok(seen.some(([env, worker]) => env === "staging" && worker === "staging-shop-orders"), JSON.stringify(seen));
+    assert.ok(seen.some(([env, root]) => env === "staging" && root === project), JSON.stringify(seen));
     assert.ok(seen.some(([, , kinds]) => kinds.includes("request")));
     await hub.stop("staging");
     assert.deepStrictEqual(cleared, ["staging"]);
@@ -237,12 +242,9 @@ describe("TailHubCore against the stand-in bynk", function () {
   });
 
   it("keys the root by environment and Worker: two projects watching one environment never cross-resolve", async () => {
-    settings = { ...settings, maxWorkers: 2 };
-    const other = path.join(dir, "other");
-    fs.mkdirSync(other);
     const hub = make("events");
-    assert.ok(hub.start({ root: project, environment: "staging", context: "shop.orders" }).ok);
-    assert.ok(hub.start({ root: other, environment: "staging", context: "shop.pay" }).ok);
+    assert.ok(watch(hub, "staging", "shop.orders", project).ok);
+    assert.ok(watch(hub, "staging", "shop.pay", other).ok);
     await until(() => hub.summary().sessions.filter((s) => s.worker !== undefined).length, (n) => n === 2, "both to report their Worker");
     // The stand-in names a Worker `<env>-<context>`, dashed, as `tail_started` does.
     assert.strictEqual(hub.rootOf("staging", "staging-shop-orders"), project);
@@ -253,21 +255,149 @@ describe("TailHubCore against the stand-in bynk", function () {
   it("refuses what the allow-list or the cap does not accept", () => {
     const hub = make("events");
     assert.strictEqual(hub.start({ root: project, environment: "--help" }).ok, false);
-    assert.strictEqual(hub.start({ root: project, environment: "a b", context: "x" }).ok, false);
-    assert.strictEqual(hub.start({ root: project, environment: "staging", context: "-x" }).ok, false);
+    assert.strictEqual(hub.start({ root: project, environment: "a b", contexts: ["x"] }).ok, false);
+    assert.strictEqual(hub.start({ root: project, environment: "staging", contexts: ["-x"] }).ok, false);
+    assert.strictEqual(hub.start({ root: project, environment: "staging", contexts: ["a", "a"] }).ok, false, "a context twice");
     assert.strictEqual(hub.summary().sessions.length, 0, "nothing was started");
   });
 
-  it("allows one Worker by default and says why a second is refused; a duplicate is refused", async () => {
+  const runArgv = () =>
+    fs.readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { argv?: string[] }).filter((e) => e.argv?.[0] === "tail");
+
+  it("watches several Workers in one run, and refuses a second run on the same project: they share a build directory", async () => {
     const hub = make("events");
-    assert.ok(watch(hub, "staging", "shop.orders").ok);
-    const second = watch(hub, "staging", "shop.pay");
-    assert.ok(!second.ok && /maxWorkers/.test(second.reason), JSON.stringify(second));
+    assert.ok(hub.start({ root: project, environment: "staging", contexts: ["shop.orders", "shop.pay"] }).ok);
+    await until(() => hub.summary().sessions[0]?.workers.length, (n) => n === 2, "both Workers to start");
+    assert.strictEqual(runArgv().length, 1, "one bynk tail process for both");
+    assert.deepStrictEqual(runArgv()[0].argv!.slice(2, 6), ["--env", "staging", "--context", "shop.orders,shop.pay"]);
+    assert.strictEqual(hub.summary().workers, 2);
+    assert.match(describeStatus(hub.summary()).text, /2 Workers/);
+    // A second run on this project, in the same or another environment, would delete the first one's build.
+    const second = watch(hub, "production", "shop.pay");
+    assert.ok(!second.ok && /already being watched/.test(second.reason) && /build/.test(second.reason), JSON.stringify(second));
+    assert.ok(!hub.canStart(project).ok);
+    assert.ok(hub.canStart(other).ok, "another project is another run");
+    assert.strictEqual(runArgv().length, 1, "nothing was started");
+  });
+
+  it("refuses a watch of another environment while a failed one of the project is still listed, so its data is never orphaned", async () => {
+    const hub = make("login");
+    assert.ok(watch(hub, "staging").ok);
+    await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+    assert.ok(hub.canStart(project).ok, "a failed session is not live");
+    const other = watch(hub, "production");
+    assert.ok(!other.ok && /failed watch of staging.*stop it first/.test(other.reason), JSON.stringify(other));
+    assert.strictEqual(hub.failure("staging")?.environment, "staging", "still listed, so Stop can reach it");
+    assert.ok(watch(hub, "staging").ok, "the same environment can be watched again");
+    await hub.stop();
+    assert.ok(watch(hub, "production").ok, "after Stop it can");
+  });
+
+  it("limits the Workers one watch names to bynk.production.maxWorkers, and says what the limit is for", () => {
     settings = { ...settings, maxWorkers: 2 };
-    const dup = watch(hub, "staging", "shop.orders");
-    assert.ok(!dup.ok && /already being watched/.test(dup.reason));
-    assert.ok(watch(hub, "staging", "shop.pay").ok);
-    await until(() => hub.summary().sessions.filter((s) => s.state === "streaming").length, (n) => n === 2, "both streaming");
+    const hub = make("events");
+    const refused = hub.start({ root: project, environment: "staging", contexts: ["a", "b", "c"] });
+    assert.ok(!refused.ok && /maxWorkers/.test(refused.reason) && /live-log slots/.test(refused.reason), JSON.stringify(refused));
+    assert.strictEqual(hub.summary().sessions.length, 0);
+    assert.ok(hub.start({ root: project, environment: "staging", contexts: ["a", "b"] }).ok);
+  });
+
+  it("asks bynk for the event kinds it uses and, with the text hidden, for no free text", async () => {
+    let hub = make("events");
+    assert.ok(watch(hub).ok);
+    await until(() => fs.existsSync(logFile), (x) => x, "the run");
+    const argv = runArgv()[0].argv!;
+    assert.deepStrictEqual(argv.slice(argv.indexOf("--events")), ["--events", "exception,request,tail_info"], "no log events: their text never crosses the pipe");
+    assert.ok(!argv.includes("--omit-text"), "redacted mode keeps the exception text, redacted");
+    await hub.stop();
+    fs.rmSync(logFile);
+    settings = { ...settings, messages: "hidden" };
+    hub = make("events");
+    assert.ok(watch(hub).ok);
+    await until(() => fs.existsSync(logFile), (x) => x, "the second run");
+    assert.ok(runArgv()[0].argv!.includes("--omit-text"), "hidden: bynk is asked to leave the text out");
+  });
+
+  it("says a bynk without --events needs updating, and does not retry without the flags", async () => {
+    const hub = make("old");
+    assert.ok(watch(hub).ok);
+    await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the refusal");
+    assert.match(hub.failure("staging")?.reason ?? "", /^needs a newer bynk: .*--events/);
+    assert.ok(notices.some((n) => n.kind === "failed" && /needs a newer bynk/.test(n.reason)));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.strictEqual(runArgv().length, 1, "no retry, and nothing without the flags");
+  });
+
+  it("marks counts incomplete from an overload Cloudflare reported, says it once, and says when it stopped", async () => {
+    const hub = make("overload");
+    assert.ok(watch(hub).ok);
+    await until(() => hub.summary().overloadSpans[0]?.to, (to) => to !== undefined, "the overload to end");
+    const s = hub.summary();
+    assert.deepStrictEqual(s.overloadSpans.map((o) => [o.worker, o.from, o.to]), [["staging-shop-orders", 1788000001000, 1788000002000]]);
+    assert.deepStrictEqual(s.overloaded, [], "it is over");
+    assert.strictEqual(notices.filter((n) => n.kind === "overload").length, 1, "said once");
+    assert.match(noticeText(notices.find((n) => n.kind === "overload")!), /dropping messages for staging-shop-orders.*incomplete/);
+    assert.match(describeStatus(s).tooltip, /Cloudflare dropped messages for staging-shop-orders .* counts across it are incomplete/);
+    assert.doesNotMatch(describeStatus(s).tooltip, /reported no overload/);
+  });
+
+  it("tells one Worker's tail ending apart from the run ending, and keeps watching the others", async () => {
+    const hub = make("ended");
+    assert.ok(hub.start({ root: project, environment: "staging", contexts: ["shop.orders", "shop.pay"] }).ok);
+    await until(() => notices.find((n) => n.kind === "worker-ended"), (n) => n !== undefined, "the ended notice");
+    const ended = notices.find((n) => n.kind === "worker-ended");
+    assert.deepStrictEqual(ended, { kind: "worker-ended", environment: "staging", worker: "staging-shop-pay", code: 1 });
+    assert.strictEqual(hub.summary().sessions[0].state, "streaming", "the run carries on");
+    assert.strictEqual(hub.summary().workers, 1, "one Worker is still being read");
+    assert.match(describeStatus(hub.summary()).tooltip, /Its tail ended for staging-shop-pay/);
+  });
+
+  it("dates exceptions by when they happened, in the order they happened, across Workers", async () => {
+    const hub = make("unordered");
+    assert.ok(hub.start({ root: project, environment: "staging", contexts: ["shop.orders", "shop.pay"] }).ok);
+    await until(() => hub.groups.size, (n) => n >= 3, "three groups");
+    const byRoute = new Map(hub.groups.all().map((g) => [g.occurrences[0].route, g]));
+    assert.strictEqual(byRoute.get("/early")?.firstSeen, 1788000001000);
+    assert.strictEqual(byRoute.get("/middle")?.firstSeen, 1788000002000);
+    assert.strictEqual(byRoute.get("/late")?.lastSeen, 1788000003000);
+    // The newest comes first in `all()`, which is the order they were recorded in: oldest happened first.
+    assert.deepStrictEqual(hub.groups.all().map((g) => g.occurrences[0].route), ["/late", "/middle", "/early"]);
+  });
+
+  it("falls back to receipt time for an event with no usable time, and never invents one", async () => {
+    const hub = make("undated");
+    assert.ok(watch(hub).ok);
+    await until(() => hub.groups.size, (n) => n >= 4, "four groups");
+    for (const g of hub.groups.all()) assert.strictEqual(g.firstSeen, clock, `${g.occurrences[0].route} was dated by receipt (the fake clock), not by what it said`);
+  });
+
+  it("knows what the last deploy recorded as trace_sample, and claims nothing for an environment it does not watch", async () => {
+    const hub = make("events");
+    assert.strictEqual(hub.deployedSampling("staging"), undefined, "nothing watched, nothing claimed");
+    assert.ok(watch(hub).ok);
+    await until(() => hub.deployedSampling("staging"), (r) => r !== undefined, "tail_started");
+    assert.strictEqual(hub.deployedSampling("staging"), 0.01);
+    assert.strictEqual(hub.deployedSampling("production"), undefined);
+  });
+
+  it("says a checkout that differs from the deployed build, once", async () => {
+    const hub = make("events");
+    const calls: Notice[] = [];
+    notices = calls;
+    const differing = new TailHubCore({
+      settings: () => settings,
+      spawn: (args, root) => spawnTree(FAKE, args, { cwd: root, env: { ...process.env, BYNK_FAKE_LOG: logFile, BYNK_FAKE_TAIL: "events", BYNK_FAKE_TAIL_MAPPING: "differs" } }),
+      now: () => clock,
+      notify: (n) => calls.push(n),
+      sessionOptions: { tickMs: 10, killGraceMs: 400, delayScale: 0.002 },
+    });
+    hubs.push(differing);
+    assert.ok(watch(differing).ok);
+    await until(() => differing.summary().mappingDiffers.length, (n) => n === 1, "the mapping");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.strictEqual(calls.filter((n) => n.kind === "mapping-differs").length, 1);
+    assert.match(describeStatus(differing.summary()).tooltip, /not the build last deployed/);
+    void hub;
   });
 
   it("builds the arguments from the settings and nothing else", async () => {
@@ -282,7 +412,7 @@ describe("TailHubCore against the stand-in bynk", function () {
   it("stop clears that environment's data and nothing else, once the child has exited", async () => {
     settings = { ...settings, maxWorkers: 2 };
     const hub = make("events");
-    assert.ok(watch(hub, "staging").ok && watch(hub, "production", "shop.pay").ok);
+    assert.ok(watch(hub, "staging").ok && watch(hub, "production", "shop.pay", other).ok);
     await until(() => hub.groups.size, (n) => n >= 2, "an exception from each");
     assert.deepStrictEqual(new Set(hub.groups.all().map((g) => g.environment)), new Set(["staging", "production"]));
     const pids = grandchildren();
@@ -343,7 +473,7 @@ describe("TailHubCore against the stand-in bynk", function () {
 
   it("tails a Worker group through its key: --context <key>, never a member's name", async () => {
     const hub = make("events");
-    assert.ok(hub.start({ root: project, environment: "staging", context: resolveWatchContext("shop.orders", [{ key: "core", contexts: ["shop.orders", "shop.pricing"] }]).context }).ok);
+    assert.ok(hub.start({ root: project, environment: "staging", contexts: [resolveWatchContext("shop.orders", [{ key: "core", contexts: ["shop.orders", "shop.pricing"] }]).context] }).ok);
     await until(() => fs.existsSync(logFile), (x) => x, "the run");
     const run = JSON.parse(fs.readFileSync(logFile, "utf8").split("\n")[0]) as { argv: string[] };
     assert.deepStrictEqual(run.argv.slice(2, 6), ["--env", "staging", "--context", "core"]);
@@ -351,13 +481,13 @@ describe("TailHubCore against the stand-in bynk", function () {
 
   it("refuses a start while a stop is still finishing, so a slow stop cannot drop a newer session (P7)", async () => {
     settings = { ...settings, maxWorkers: 2 };
-    // Two Workers in one environment: the first stops at once, the second ignores SIGTERM and takes the
+    // Two projects in one environment: the first stops at once, the second ignores SIGTERM and takes the
     // 400 ms grace and a SIGKILL. While the slow one is still stopping, the fast one is already gone.
     const hub = make("events", {
       spawn: (args, root) =>
         spawnTree(FAKE, args, { cwd: root, env: { ...process.env, BYNK_FAKE_LOG: logFile, BYNK_FAKE_TAIL: args.includes("shop.slow") ? "ignore-term" : "events" } }),
     });
-    assert.ok(watch(hub, "staging", "shop.fast").ok && watch(hub, "staging", "shop.slow").ok);
+    assert.ok(watch(hub, "staging", "shop.fast").ok && watch(hub, "staging", "shop.slow", other).ok);
     await until(() => hub.summary().sessions.filter((s) => s.state === "streaming").length, (n) => n === 2, "both streaming");
     const stopping = hub.stop();
     await until(() => hub.summary().sessions.find((s) => s.context === "shop.fast")?.state, (s) => s === "stopped", "the fast one to be stopped");
@@ -425,27 +555,55 @@ describe("TailHubCore against the stand-in bynk", function () {
 });
 
 describe("describeStatus (4.3)", () => {
-  const base = { requests: 0, groups: 0, oversized: 0, overQueue: 0, active: true, idleMinutes: 60 };
+  const base = { requests: 0, groups: 0, oversized: 0, overQueue: 0, active: true, idleMinutes: 60, overloaded: [], overloadSpans: [], gaps: 0, mappingDiffers: [] };
   const session = (state: string, extra = {}) =>
-    ({ environment: "staging", context: "c", state, attempt: undefined, worker: "w", reason: undefined, stderr: [], gaps: [], counters: { oversized: 0, overQueue: 0 }, logs: 0, lastActivity: 0, ...extra }) as never;
+    ({ environment: "staging", contexts: ["c"], context: "c", state, attempt: undefined, worker: "w", workers: [], overloads: [], duplicates: 0, reason: undefined, stderr: [], gaps: [], counters: { oversized: 0, overQueue: 0 }, lastActivity: 0, ...extra }) as never;
   it("says Worker and error counts in words", () => {
-    const s = describeStatus({ ...base, errors: 14, sessions: [session("streaming"), session("streaming")] });
+    const s = describeStatus({ ...base, workers: 2, errors: 14, sessions: [session("streaming"), session("streaming")] });
     assert.strictEqual(s.text, "$(broadcast) Production: staging · 2 Workers · 14 errors");
     assert.match(s.tooltip, /kept in memory only; stops after 60 minutes idle/);
     assert.strictEqual(s.warn, false);
   });
   it("says reconnecting, starting and failed in words, not only in colour", () => {
-    assert.match(describeStatus({ ...base, errors: 0, sessions: [session("reconnecting", { attempt: 2 })] }).text, /reconnecting \(2 of 5\)/);
-    assert.match(describeStatus({ ...base, errors: 0, sessions: [session("starting")] }).text, /starting…/);
-    const failed = describeStatus({ ...base, errors: 0, sessions: [session("failed")] });
+    assert.match(describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("reconnecting", { attempt: 2 })] }).text, /reconnecting \(2 of 5\)/);
+    assert.match(describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("starting")] }).text, /starting…/);
+    const failed = describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("failed")] });
     assert.match(failed.text, /stopped \(it failed\)/);
     assert.ok(failed.warn);
   });
   it("singular and several environments", () => {
-    assert.match(describeStatus({ ...base, errors: 1, sessions: [session("streaming")] }).text, /1 Worker · 1 error$/);
+    assert.match(describeStatus({ ...base, workers: 1, errors: 1, sessions: [session("streaming")] }).text, /1 Worker · 1 error$/);
     assert.match(
-      describeStatus({ ...base, errors: 0, sessions: [session("streaming"), session("streaming", { environment: "production" })] }).text,
+      describeStatus({ ...base, workers: 2, errors: 0, sessions: [session("streaming"), session("streaming", { environment: "production" })] }).text,
       /2 environments/,
     );
+  });
+});
+
+describe("completenessLines (3.3: counts are incomplete only from evidence)", () => {
+  const at = (ms: number) => `t${ms}`;
+  it("says there has been no overload when Cloudflare reported none, and does not claim more", () => {
+    assert.deepStrictEqual(completenessLines({ overloaded: [], overloadSpans: [], gaps: 0 }, at), ["Cloudflare has reported no overload; counts are what the stream delivered."]);
+  });
+  it("names an overload that is over, and one that is going on", () => {
+    const done = completenessLines({ overloaded: [], overloadSpans: [{ environment: "staging", worker: "orders", from: 1, to: 2 }], gaps: 0 }, at);
+    assert.deepStrictEqual(done, ["Cloudflare dropped messages for orders (t1 to t2): counts across it are incomplete."]);
+    const live = completenessLines({ overloaded: ["staging/orders"], overloadSpans: [{ environment: "staging", worker: "orders", from: 1 }], gaps: 0 }, at);
+    assert.deepStrictEqual(live, ["Cloudflare is dropping messages for orders (since t1): counts for it are incomplete."]);
+  });
+  it("lists the ongoing overloads, the latest two that are over and a count, so a flapping Worker does not fill the tooltip", () => {
+    const spans = [1, 2, 3, 4, 5].map((i) => ({ environment: "staging", worker: "orders", from: i * 10, to: i * 10 + 5 }));
+    const lines = completenessLines({ overloaded: ["staging/orders"], overloadSpans: [...spans, { environment: "staging", worker: "orders", from: 99 }], gaps: 0 }, at);
+    assert.deepStrictEqual(lines, [
+      "Cloudflare dropped messages for orders (t40 to t45): counts across it are incomplete.",
+      "Cloudflare dropped messages for orders (t50 to t55): counts across it are incomplete.",
+      "Cloudflare is dropping messages for orders (since t99): counts for it are incomplete.",
+      "and 3 earlier overloads",
+    ]);
+  });
+  it("counts a gap in the stream as evidence too, and an overload on another environment does not read as live", () => {
+    const lines = completenessLines({ overloaded: ["production/orders"], overloadSpans: [{ environment: "staging", worker: "orders", from: 1 }], gaps: 2 }, at);
+    assert.match(lines[0], /^Cloudflare dropped messages for orders \(t1\)/);
+    assert.match(lines[1], /dropped 2 times.*counts are incomplete/);
   });
 });

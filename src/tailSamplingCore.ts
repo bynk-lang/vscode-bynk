@@ -2,11 +2,13 @@
 // about sampled request tracing for an environment, and what it says about it.
 //
 // Sampling is a **deploy-time build option** (`[deploy.environments.<env>] trace_sample`, bynk
-// `manifest.md`), not a runtime switch. The manifest says what is *configured*; whether the **deployed**
-// Worker was built with it is not recorded in `bynk.deploy.lock` (as far as the source shows) and is
-// known only by a `request` event arriving. So the pages say "configured: 1% (from bynk.toml)" and, apart
-// from that, "seen: N sampled requests", never "tracing is on" (5.5). The extension reads `bynk.toml`
-// lexically and read-only; it never edits it and never deploys.
+// `manifest.md`), not a runtime switch. The manifest says what is *configured*. What the **deployed**
+// Worker was built with is what the last deploy recorded in `bynk.deploy.lock`, which `bynk tail` reports
+// on `tail_started` as `trace_sample` (bynk-lang/bynk#5052, v0.908.22); where it does, the pages say
+// "deployed at 1%" and, apart from that, what `bynk.toml` configures now and "seen: N sampled requests".
+// Where it does not (the lock records none, or does not say), nothing is claimed about what is deployed:
+// the old "configured, apart from seen" is all they say, never "tracing is on" (5.5). The extension reads
+// `bynk.toml` lexically and read-only; it never edits it and never deploys.
 //
 // No `vscode` import, so the unit tests compile against it directly.
 
@@ -79,7 +81,14 @@ export function tracesPrecheck(input: { environment: string; sampling: Sampling;
 }
 
 export interface ProductionInfo {
-  environments: Array<{ name: string; sampling: Sampling; seen: number }>;
+  environments: Array<{
+    name: string;
+    sampling: Sampling;
+    seen: number;
+    /** The rate the last deploy recorded (a fraction), `"mixed"` when the watched Workers' deploys recorded
+     *  different ones, or undefined when none says (#5052). */
+    deployed?: number | "mixed";
+  }>;
 }
 
 /** The note a page shows under its picker (5.5): configured, apart from seen. Plain text. */
@@ -89,7 +98,14 @@ export function productionNote(info: ProductionInfo | undefined): string | undef
     .map((e) => {
       const configured =
         e.sampling.kind === "rate" ? `sampling configured at ${ratePhrase(e.sampling.rate)} (from bynk.toml)` : "no sampling found in bynk.toml";
-      return `Production ${e.name}: ${configured}; ${e.seen} sampled request${e.seen === 1 ? "" : "s"} seen in this watch.`;
+      const seen = `${e.seen} sampled request${e.seen === 1 ? "" : "s"} seen in this watch.`;
+      if (e.deployed === undefined) return `Production ${e.name}: ${configured}; ${seen}`;
+      if (e.deployed === "mixed") return `Production ${e.name}: the Workers were last deployed with different sampling rates; ${configured}; ${seen}`;
+      // What was deployed is the last deploy's record; the manifest is what the next deploy will use.
+      const deployed = `sampling deployed at ${ratePhrase(e.deployed)} (recorded at the last deploy)`;
+      const now = e.sampling.kind === "rate" ? e.sampling.rate : 0;
+      const next = e.sampling.kind === "rate" && now === e.deployed ? "" : e.sampling.kind === "rate" ? `; bynk.toml now says ${ratePhrase(now)}, which takes effect at the next deploy` : "; bynk.toml has none now";
+      return `Production ${e.name}: ${deployed}${next}; ${seen}`;
     })
     .join(" ");
 }
