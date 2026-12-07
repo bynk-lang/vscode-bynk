@@ -113,7 +113,10 @@ const DESKTOP_BUDGETS = {
   // Problems entries, lens and tree stay eager over an idle hub): 1026 KiB to 998 KiB (991.0 KiB
   // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
   // refactors are in #333.
-  "extension.js": 998 * 1024,
+  // Testing (#333) moves its run, debug and coverage handlers, discovery, seeds and commands out; the
+  // controller, its profiles and the discovery triggers stay eager: 998 KiB to 970 KiB (968.0 KiB
+  // measured, from 997.0 KiB). The room it freed is kept, not spent: the next raise is deliberate.
+  "extension.js": 970 * 1024,
   // 40 KiB (was 30): the watch's slice 6 (#328) adds event-time ordering and de-duplication, overload
   // spans, one run for several Workers and the new tail fields: 26.8 KiB to 35.2 KiB measured. It is
   // lazy, so `extension.js` is not the budget it grows (996.6 KiB, 0.8 KiB more, for `requestTraceCore`'s fields).
@@ -127,6 +130,7 @@ const DESKTOP_BUDGETS = {
   "features/modelDiff.js": 24 * 1024, // 20.0 KiB
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB
+  "features/testing.js": 36 * 1024, // 32.7 KiB measured: the Test Explorer's handlers, discovery and commands (#333)
   // #272: the wasm language server's client for virtual folders on desktop. Loaded only when a
   // workspace folder is virtual, so `extension.js` does not grow for it (the browser language
   // client, the project reader and the worker host live here).

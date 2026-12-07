@@ -11,4 +11,5 @@ export const lazyFeatures = [
   { name: "productionWatch", entry: "src/tailHub.ts" },
   { name: "revert", entry: "src/revert.ts" },
   { name: "scenario", entry: "src/scenario.ts" },
+  { name: "testing", entry: "src/testingBody.ts" },
 ];

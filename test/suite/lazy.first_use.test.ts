@@ -67,6 +67,19 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.deepStrictEqual(await loaded(), []);
   });
 
+  it("the Test Explorer's body is not in extension.js, and the first command that needs it loads it (#333)", async function () {
+    this.timeout(60_000);
+    // A string only the body holds: the controller, the profiles and the discovery triggers are the eager shell.
+    const marker = "no failed run with a seed to reproduce";
+    const out = path.resolve(__dirname, "../../../out");
+    assert.ok(!fs.readFileSync(path.join(out, "extension.js"), "utf8").includes(marker), "extension.js carries the testing body");
+    assert.ok(fs.readFileSync(path.join(out, "features", "testing.js"), "utf8").includes(marker), "features/testing.js holds the testing body");
+    assert.ok(!(await loaded()).includes("testing"), "the testing body is not loaded yet");
+    // The test seam is the first command: a run, a debug or a resolve loads the body the same way.
+    await vscode.commands.executeCommand("bynk._watchTests", false);
+    assert.ok((await loaded()).includes("testing"), "the first command loaded the testing body");
+  });
+
   it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {
     this.timeout(180_000);
     assert.ok(!(await loaded()).includes("notebook"), "the notebook feature is not loaded yet");
