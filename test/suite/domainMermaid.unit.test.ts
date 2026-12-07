@@ -51,7 +51,7 @@ describe("Copy as Mermaid for the domain model (#220)", () => {
       "    box: Box[Line]",
       "  }",
     ]);
-    assert.ok(lines.includes("  c5 --> c0"), "Order --> Line");
+    assert.ok(lines.includes("  c5 --> c0 : box∶ 1 of Box"), "Order --> Line");
     assert.ok(!lines.some((l) => /^  (c\d+) --> \1$/.test(l)), "no self-edge");
   });
 

@@ -471,17 +471,18 @@ if (args[0] === "--version") {
   process.stdout.write(args.includes("--help") ? "Usage: bynk tail --env <ENV>\n" : "fake bynk tail: no Worker in tests\n");
   process.exit(0);
 } else if (args[0] === "migrate") {
-  // `bynk migrate status --format json`: the pinned report. `BYNK_FAKE_MIGRATE=errors`
-  // refuses as a project with errors does. A sweep is never something a test may run.
+  // `bynk migrate status --format json`: the pinned report with nothing pending and no errors
+  // (exit 0). `BYNK_FAKE_MIGRATE=pending` prints it as it is, with `pending` and `errors`, and
+  // exits 1 as the driver does beside a full report when the source has an error. A sweep is
+  // never something a test may run.
   if (args[1] === "status") {
-    if (process.env.BYNK_FAKE_MIGRATE === "errors") {
-      process.stderr.write("bynk migrate status: the project has errors; fix them first (`bynk check`)\n");
-      process.exit(1);
-    }
-    // `BYNK_FAKE_MIGRATE=pending`: the report of a driver since bynk-lang/bynk#5010 (`pending`,
-    // `errors`), which exits 1 beside a full report when the source has an error.
+    const report = JSON.parse(fs.readFileSync(require("path").join(__dirname, "..", "migrate-status.json"), "utf8"));
     const pending = process.env.BYNK_FAKE_MIGRATE === "pending";
-    process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", pending ? "migrate-status.pending.json" : "migrate-status.json"), "utf8"));
+    if (!pending) {
+      delete report.errors;
+      for (const c of report.classes) delete c.pending;
+    }
+    process.stdout.write(JSON.stringify(report));
     process.exit(pending ? 1 : 0);
   }
   process.stderr.write("fake bynk: refusing a real sweep in tests\n");

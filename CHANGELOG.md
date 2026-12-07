@@ -14,6 +14,7 @@ version).
 
 ### Changed
 
+- **The extension now needs `bynk` v0.909.1 or newer.** `bynkServerMinVersion` moves from v0.902.18 to the current pin. An older language server gets the "needs a newer bynk" error with the ways to update it. The golden fixtures for `bynk/typeModel` and `bynk migrate status` are the v0.909.1 output, and the test code and the contract check that kept an older shape of each are gone.
 - **Declaration keywords are coloured only where they are keywords.** Bynk now reserves `actor`, `adapter`, `agent`, `binding`, `capability`, `commons`, `consumes`, `context`, `cron`, `exports`, `http`, `invariant`, `property`, `provides`, `queue`, `service`, `transition`, `transparent` and `uses` only where they open a unit or an item, as it already did `asset`, `case`, `const`, `embed`, `event`, `messages`, `on` and `suite` (bynk-lang/bynk#5095). Elsewhere they are ordinary names, so `let service = route.service` and `Some(agent) => agent` no longer show them as keywords.
 - **Show Domain Model asks first above 300 types** (was 150), from a measurement of the request and the layout on generated projects of 100 to 1000 types (#327).
 

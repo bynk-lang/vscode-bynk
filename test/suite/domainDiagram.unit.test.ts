@@ -50,13 +50,13 @@ describe("the domain model as a structure diagram (#220)", () => {
   it("opens folded: a group per unit that says what it holds, and no boxes", () => {
     const d = toDomainDiagram(REAL_MODEL, open());
     assert.deepStrictEqual(d.nodes.map((n) => [n.ref.id, n.kind, n.stereotype, n.detail, n.expandable, n.expanded, n.children.length]), [
-      ["u:shop.catalog", "unit", null, "1 type · 1 on the wire", true, false, 0],
-      ["u:shop.orders", "unit", null, "9 types · 5 on the wire", true, false, 0],
+      ["u:shop.catalog", "unit", "commons", "1 type · 1 on the wire", true, false, 0],
+      ["u:shop.orders", "unit", "context", "9 types · 5 on the wire", true, false, 0],
     ]);
   });
 
   it("between folded units the edges are lifted and counted, and an edge inside one unit is not drawn", () => {
-    assert.deepStrictEqual(edgeKeys(toDomainDiagram(REAL_MODEL, open())), ["u:shop.orders->u:shop.catalog[×2]"]);
+    assert.deepStrictEqual(edgeKeys(toDomainDiagram(REAL_MODEL, open())), ["u:shop.orders->u:shop.catalog[×3]"]);
   });
 
   it("an open unit holds a box per type, in the model's order, with its stereotype", () => {
@@ -64,7 +64,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     const orders = node(d, "u:shop.orders")!;
     assert.strictEqual(orders.expanded, true);
     assert.deepStrictEqual(orders.children.map((c) => [c.name, c.kind, c.stereotype]), [
-      ["Age", "refined", "refined"], ["Box", "record", "record"], ["CartChanged", "record", "record"], ["Lines", "refined", "refined"],
+      ["Age", "refined", "refined"], ["Box", "record", "record"], ["CartChanged", "record", "event"], ["Lines", "refined", "refined"],
       ["Order", "record", "record"], ["OrderId", "alias", "alias"], ["State", "sum", "sum"], ["Token", "opaque", "opaque"], ["Unused", "record", "record"],
     ]);
   });
@@ -72,21 +72,22 @@ describe("the domain model as a structure diagram (#220)", () => {
   it("with both units open the edges run between the boxes, once each, and a self-reference is no edge", () => {
     const d = toDomainDiagram(REAL_MODEL, open("shop.catalog", "shop.orders"));
     assert.deepStrictEqual([...edgeKeys(d)].sort(), [
-      "t:shop.orders.CartChanged->t:shop.orders.Order",
-      "t:shop.orders.Order->t:shop.catalog.Line",
-      "t:shop.orders.Order->t:shop.orders.Box",
-      "t:shop.orders.Order->t:shop.orders.Lines",
-      "t:shop.orders.Order->t:shop.orders.OrderId",
-      "t:shop.orders.State->t:shop.catalog.Line",
+      "t:shop.orders.CartChanged->t:shop.orders.Order[order: 1]",
+      "t:shop.orders.Lines->t:shop.catalog.Line",
+      "t:shop.orders.Order->t:shop.catalog.Line[box: 1 of Box]",
+      "t:shop.orders.Order->t:shop.orders.Box[box: 1]",
+      "t:shop.orders.Order->t:shop.orders.Lines[lines: 1]",
+      "t:shop.orders.Order->t:shop.orders.OrderId[id: 1]",
+      "t:shop.orders.State->t:shop.catalog.Line[line: 1]",
     ]);
     assert.ok(!edgeKeys(d).some((k) => k === "t:shop.orders.Order->t:shop.orders.Order"));
-    assert.ok(d.edges.every((e) => e.kind === "has" && e.label === null), "no counts between open boxes");
+    assert.ok(d.edges.every((e) => e.kind === "has" && !String(e.label).startsWith("×")), "no counts between open boxes, only the field and its multiplicity");
     assert.match(node(d, "t:shop.orders.Order")!.note!, /References itself\./);
   });
 
   it("one open and one folded: the edge ends at the box and at the unit, counted", () => {
     assert.deepStrictEqual(edgeKeys(toDomainDiagram(REAL_MODEL, open("shop.orders"))).filter((k) => k.includes("shop.catalog")), [
-      "t:shop.orders.Order->u:shop.catalog", "t:shop.orders.State->u:shop.catalog",
+      "t:shop.orders.Lines->u:shop.catalog", "t:shop.orders.Order->u:shop.catalog", "t:shop.orders.State->u:shop.catalog",
     ]);
   });
 
@@ -208,7 +209,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(node(d, "t:shop.orders.State")!.ariaLabel, "State, sum type in shop.orders, 2 variants");
     assert.strictEqual(node(d, "t:shop.orders.Age")!.ariaLabel, "Age, refined type in shop.orders");
     assert.strictEqual(node(d, "t:shop.orders.Unused")!.ariaLabel, "Unused, record in shop.orders, 1 field");
-    assert.strictEqual(accessibleName(REAL_MODEL.types.get("shop.orders.CartChanged")!), "CartChanged, record in shop.orders, 1 field, wire, locked by event");
+    assert.strictEqual(accessibleName(REAL_MODEL.types.get("shop.orders.CartChanged")!), "CartChanged, event in shop.orders, 1 field, wire, locked by event");
     const bare = modelOf(answer(entry("a.E", { loc: { uri: "https://x", range } })));
     assert.strictEqual(node(toDomainDiagram(bare, open("a")), "t:a.E")!.opens, false, "no source, no link");
     assert.strictEqual(accessibleName(modelOf(answer(entry("a.Z"))).types.get("a.Z")!), "Z, record in a, no fields");

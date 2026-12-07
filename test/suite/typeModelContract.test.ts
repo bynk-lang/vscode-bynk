@@ -6,21 +6,10 @@
 // cannot pass unchecked. The answer must equal a fixture exactly, which is what promotes the
 // design's section 2.2 from "read in source" to "checked".
 //
-// There are two fixtures, one per shape of the answer, and the live answer is compared with the
-// one of its own shape (`fixtureFor`): test/fixtures/type-model.json is the pinned server's;
-// type-model.boundary-why.json is the newer one, which says why a type is at the boundary
-// (`boundary.lockedBy` / `boundary.wireRoots`, bynk-lang/bynk#5041), and is detected by those
-// fields. A server that stops sending them would be compared with the older fixture, and the
-// failure names that file.
-//
-// To refresh the older fixture after a pin bump, ask the pinned server for `bynk/typeModel` on
+// The answer must equal test/fixtures/type-model.json, captured from the pinned release. To
+// refresh it after a pin bump, ask the pinned server for `bynk/typeModel` on
 // test/fixtures/domain-model-project and write the answer with the project's path replaced
 // by `file:///PROJECT` (the capture is described in the slice 1 pull request, #220).
-//
-// The newer fixture was captured from an unreleased bynk main build (72229c64), the same way.
-// Capture it again from the release that ships #5041, so it matches what that release sends.
-// Once the pin is that release, the older fixture is never selected: delete it, `isNewerShape`
-// and the test that checks the fixtures' shapes, and compare with the one fixture again.
 
 import * as assert from "assert";
 import { spawn } from "child_process";
@@ -126,21 +115,6 @@ async function askTypeModel(server: string, root: string, file: string): Promise
   }
 }
 
-/** Whether an answer is the newer shape, which says why a type is at the boundary
- *  (`boundary.lockedBy` / `boundary.wireRoots`, bynk-lang/bynk#5041). Such an answer is
- *  compared with its own fixture, exactly; the older one with the older fixture. */
-function isNewerShape(answer: unknown): boolean {
-  const types = (answer as { types?: unknown } | null)?.types;
-  return (
-    Array.isArray(types) &&
-    types.some((t) => {
-      const b = (t as { boundary?: Record<string, unknown> } | null)?.boundary;
-      return !!b && ("lockedBy" in b || "wireRoots" in b);
-    })
-  );
-}
-const fixtureFor = (answer: unknown): string => (isNewerShape(answer) ? "type-model.boundary-why.json" : "type-model.json");
-
 describe("bynk/typeModel against the real toolchain (#220)", () => {
   let dir: string;
   let live: { experimental: unknown; answer: unknown };
@@ -164,14 +138,8 @@ describe("bynk/typeModel against the real toolchain (#220)", () => {
     // ranges too. The project's path is already `file:///PROJECT` and the server sorts by id,
     // so nothing here depends on the machine; if something ever does, name it in this test
     // and compare everything else.
-    const fixture: unknown = JSON.parse(fs.readFileSync(path.join(FIX, fixtureFor(live.answer)), "utf8"));
-    assert.deepStrictEqual(live.answer, fixture, `the answer differs from test/fixtures/${fixtureFor(live.answer)}`);
-  });
-
-  it("each fixture is of the shape it is kept for", () => {
-    assert.strictEqual(isNewerShape(JSON.parse(fs.readFileSync(path.join(FIX, "type-model.json"), "utf8"))), false);
-    assert.strictEqual(isNewerShape(JSON.parse(fs.readFileSync(path.join(FIX, "type-model.boundary-why.json"), "utf8"))), true);
-    assert.strictEqual(isNewerShape(null), false);
+    const fixture: unknown = JSON.parse(fs.readFileSync(path.join(FIX, "type-model.json"), "utf8"));
+    assert.deepStrictEqual(live.answer, fixture, `the answer differs from test/fixtures/type-model.json`);
   });
 
   it("is read by the core without leaving anything out", () => {

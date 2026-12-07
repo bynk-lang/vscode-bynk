@@ -7,7 +7,6 @@
 //     CdServiceStatus type;
 //   - the fixture copies of `bynk doctor --json` and `bynk status --json` equal
 //     the compiler's goldens (a contract from before they were shipped skips this);
-//     a golden that changed shape has one fixture per shape (GOLDEN_SHAPES).
 // The checks live in contract-lib.mjs. This script fetches the inputs.
 //
 //   node scripts/check-contract.mjs [--contract FILE] [--bynk FILE]
@@ -19,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  goldenFixtureFiles,
+  GOLDEN_FIXTURES,
   goldenMismatches,
   legendMismatches,
   missingKeywords,
@@ -72,7 +71,7 @@ for (const { key, type, file } of WIRE_TYPES) {
 if (wireSkipped) console.warn("warning: this contract predates `lspWire`; the contract diff's wire values were not checked");
 
 const fixtures = Object.fromEntries(
-  Object.entries(goldenFixtureFiles(contract)).map(([key, file]) => [key, JSON.parse(read(file))]),
+  Object.entries(GOLDEN_FIXTURES).map(([key, file]) => [key, JSON.parse(read(file))]),
 );
 const golden = goldenMismatches(contract, fixtures);
 if (golden === null)

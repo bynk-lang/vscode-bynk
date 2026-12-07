@@ -4,8 +4,6 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   GOLDEN_FIXTURES,
-  GOLDEN_SHAPES,
-  goldenFixtureFiles,
   goldenMismatches,
   grammarPatterns,
   legendMismatches,
@@ -125,27 +123,6 @@ test("golden fixtures: a differing copy names its file", () => {
 test("golden fixtures: a missing key is reported, an older contract is skipped", () => {
   assert.match(goldenMismatches({ goldens: { doctor: {} } }, { doctor: {} }).join(), /no `goldens\.migrateStatus`/);
   assert.equal(goldenMismatches({}, {}), null);
-});
-
-const olderStatus = { classes: [{ class: "a.B", version: 1 }] };
-const newerStatus = { classes: [{ class: "a.B", version: 1, pending: null }], errors: [] };
-
-test("golden fixtures: a migrateStatus golden with pending/errors answers to the newer fixture", () => {
-  assert.equal(goldenFixtureFiles({ goldens: { migrateStatus: olderStatus } }).migrateStatus, GOLDEN_FIXTURES.migrateStatus);
-  assert.equal(goldenFixtureFiles({ goldens: { migrateStatus: newerStatus } }).migrateStatus, GOLDEN_SHAPES.migrateStatus.newerFixture);
-  assert.equal(goldenFixtureFiles({ goldens: { migrateStatus: { classes: [], errors: [] } } }).migrateStatus, GOLDEN_SHAPES.migrateStatus.newerFixture);
-  assert.equal(goldenFixtureFiles({}).migrateStatus, GOLDEN_FIXTURES.migrateStatus);
-});
-
-test("golden fixtures: each shape is compared exactly with its own fixture", () => {
-  const doctor = { a: 1 };
-  // The newer golden against the newer fixture passes; against the older fixture it fails.
-  assert.deepEqual(goldenMismatches({ goldens: { doctor, migrateStatus: newerStatus } }, { doctor, migrateStatus: newerStatus }), []);
-  const out = goldenMismatches({ goldens: { doctor, migrateStatus: newerStatus } }, { doctor, migrateStatus: olderStatus });
-  assert.equal(out.length, 1);
-  assert.ok(out[0].includes(GOLDEN_SHAPES.migrateStatus.newerFixture));
-  // The older golden is not excused by a close-enough newer fixture.
-  assert.equal(goldenMismatches({ goldens: { doctor, migrateStatus: olderStatus } }, { doctor, migrateStatus: newerStatus }).length, 1);
 });
 
 test("the literals of a union type are read from source", () => {
