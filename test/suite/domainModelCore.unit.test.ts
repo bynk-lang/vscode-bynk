@@ -93,7 +93,7 @@ describe("parseTypeModel against the real answer (#220)", () => {
   it("refined, alias and opaque carry their base; a refined collection's base is its text", () => {
     const refines = (id: string) => REAL_MODEL.types.get(id)?.refines;
     assert.deepStrictEqual(refines("shop.orders.Age"), { base: "Int", predicates: ["Positive"] });
-    assert.deepStrictEqual(refines("shop.orders.Lines"), { base: "List[Line]", predicates: ["MaxLength(50)"] });
+    assert.deepStrictEqual(refines("shop.orders.Lines"), { base: "List[Line]", predicates: ["MaxLength(50)"], targets: [{ id: "shop.catalog.Line", multiplicity: "many" }] });
     assert.deepStrictEqual(refines("shop.orders.OrderId"), { base: "String", predicates: [] });
     assert.deepStrictEqual(refines("shop.orders.Token"), { base: "String", predicates: [] });
     assert.strictEqual(REAL_MODEL.types.get("shop.orders.OrderId")?.doc, "An order's identifier.");
@@ -542,5 +542,71 @@ describe("the core stays free of the editor and Node (#220)", () => {
     const imports = text.match(/^\s*import\s.*$/gm) ?? [];
     assert.deepStrictEqual(imports, ['import type { CursorHint, DomainPayload } from "./webview/domainTypes";']);
     assert.ok(!/require\(|process\.|Buffer/.test(text));
+  });
+});
+
+describe("the optional type-model fields of bynk v0.908.10 (#327)", () => {
+  const r = (line: number, c0: number, c1: number) => ({ start: { line, character: c0 }, end: { line, character: c1 } });
+
+  it("reads the real answer's field and variant ranges, type parameters and refined-collection targets", () => {
+    const order = REAL_MODEL.types.get("shop.orders.Order")!;
+    assert.ok(order.fields.every((f) => f.range && f.range.start.line >= 0));
+    assert.ok(REAL_MODEL.types.get("shop.orders.State")!.variants.every((v) => v.range));
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Box")!.typeParams, [{ name: "T", bounds: [] }]);
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Order")!.typeParams, []);
+    assert.ok(REAL_MODEL.edges.some((e) => e.from === "shop.orders.Lines" && e.to === "shop.catalog.Line" && e.label === "elements: 0..*"));
+  });
+
+  it("reads inline field refinements one per entry, and a range only when it is a range", () => {
+    const m = modelOf(answer(entry("a.L", { fields: [
+      { name: "lines", type: "List[Line]", default: false, where: ["MinLength(1)", "MaxLength(100)", 7], loc: r(2, 2, 7) },
+      { name: "bad", type: "Int", default: false, where: [], loc: { start: { line: -1, character: 0 }, end: r(0, 0, 0).end } },
+    ] })));
+    const [lines, bad] = m.types.get("a.L")!.fields;
+    assert.deepStrictEqual(lines.where, ["MinLength(1)", "MaxLength(100)"], "a non-string entry is dropped");
+    assert.deepStrictEqual(lines.range, r(2, 2, 7));
+    assert.strictEqual(bad.where, undefined, "no entries, no `where`");
+    assert.strictEqual(bad.range, undefined, "a malformed range is no range");
+  });
+
+  it("an older answer without them reads as before: no ranges, no parameters, no `where`", () => {
+    const m = modelOf(answer(entry("a.R", { fields: [{ name: "x", type: "Int", default: false }], variants: [] })));
+    const t = m.types.get("a.R")!;
+    assert.deepStrictEqual(t.typeParams, []);
+    assert.strictEqual(t.fields[0].range, undefined);
+    assert.strictEqual(t.fields[0].where, undefined);
+    assert.strictEqual(t.refines, null);
+  });
+
+  it("reads generic parameters with their bounds, leaving out entries that are not parameters", () => {
+    const m = modelOf(answer(entry("a.C", { typeParams: [{ name: "K", bounds: ["Hash", 3] }, { bounds: [] }, "V", { name: "V" }] })));
+    assert.deepStrictEqual(m.types.get("a.C")!.typeParams, [{ name: "K", bounds: ["Hash"] }, { name: "V", bounds: [] }]);
+  });
+
+  it("separates external names: a package type with its package and unit, and an unresolved one flagged", () => {
+    const m = modelOf(answer(entry("a.E", { references: ["a.E"], external: [
+      { name: "Money", package: "pay", unit: "pay.money" },
+      { name: "Mystery", unresolved: true },
+      { name: "Mystery", unresolved: true },
+      { name: "Clock", unit: "bynk.time" },
+      { unit: "no.name" },
+    ] })));
+    assert.deepStrictEqual(m.types.get("a.E")!.external, ["pay.pay.money.Money", "Mystery (unresolved)", "bynk.time.Clock"]);
+  });
+
+  it("counts the types the server left out, and says nothing when there were none", () => {
+    const some = parseTypeModel({ ...answer(entry("a.A")), omitted: [{ id: "a.B", reason: "missing_location" }, { id: "a.C", reason: "unmapped_location" }] });
+    assert.ok(some.ok);
+    assert.strictEqual(some.notes.omitted, 2);
+    const none = parseTypeModel({ ...answer(entry("a.A")), omitted: [] });
+    assert.ok(none.ok);
+    assert.ok(!("omitted" in none.notes), "an empty list leaves the notes as they were");
+  });
+
+  it("draws an edge for a refined collection's targets only where the server names them", () => {
+    const withTargets = modelOf(answer(entry("a.Line"), entry("a.Lines", { kind: "refined", references: ["a.Line"], refines: { base: "List[Line]", predicates: [], targets: [{ id: "a.Line", multiplicity: "many" }] } })));
+    assert.deepStrictEqual(withTargets.edges, [{ from: "a.Lines", to: "a.Line", label: "elements: 0..*" }]);
+    const without = modelOf(answer(entry("a.Line"), entry("a.Lines", { kind: "refined", references: ["a.Line"], refines: { base: "List[Line]", predicates: [] } })));
+    assert.deepStrictEqual(without.edges, [{ from: "a.Lines", to: "a.Line" }], "the plain reference edge, as before");
   });
 });

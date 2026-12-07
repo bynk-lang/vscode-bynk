@@ -168,6 +168,7 @@ function noteLines(notes: ParseNotes, shownTypes: number): string[] {
   if (notes.truncated > 0) out.push(`Showing the first ${shownTypes} types; ${notes.truncated} more were not read.`);
   if (notes.skipped > 0) out.push(`${notes.skipped} entries of the server's answer were not types and were left out.`);
   if (notes.duplicates > 0) out.push(`${notes.duplicates} repeated declarations were left out.`);
+  if (notes.omitted) out.push(`${notes.omitted} ${notes.omitted === 1 ? "type was" : "types were"} left out by the server, which could not place ${notes.omitted === 1 ? "its declaration" : "their declarations"}.`);
   if (notes.droppedReferences > 0) out.push(`${notes.droppedReferences} references beyond the limit on one type were not read.`);
   return out;
 }
