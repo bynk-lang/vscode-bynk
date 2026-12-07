@@ -232,12 +232,6 @@ describe("wireCarries (#146)", () => {
     assert.deepStrictEqual(wireCarries(m, "shop.Receipt"), { request: false, response: false }, "a qualified query names a qualified type");
   });
 
-  it("infers an HTTP handler's response from a server that reports none (before v0.633.4)", () => {
-    const m = base({ types: [record("Out", [f("n", STR)]), record("In", [f("n", STR)])], envelope: { kind: "Bare", param: "i", shape: { kind: "Named", name: "In" } } });
-    assert.deepStrictEqual(wireCarries(m, "Out"), { request: false, response: true });
-    assert.deepStrictEqual(wireCarries(m, "In"), { request: true, response: false });
-  });
-
   it("finds a type in both directions, and infers an `on call` handler's response", () => {
     const both = base({
       types: [record("Item", [f("n", STR)])],

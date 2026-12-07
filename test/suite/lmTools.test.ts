@@ -257,6 +257,22 @@ describe("Bynk language-model tools (#2463)", () => {
     }
   });
 
+  it("bynk_search_book: a bynk that predates the fields says it needs a newer bynk; a query alone still works", async function () {
+    this.timeout(60_000);
+    const fake = await useFakeBynk();
+    process.env.BYNK_FAKE_BOOK = "old";
+    try {
+      await assert.rejects(() => invoke("bynk_search_book", { query: "refined types", detail: "titles" }), /needs a newer bynk/);
+      await assert.rejects(() => invoke("bynk_search_book", { section: "reference/types#refined-types" }), /needs a newer bynk/);
+      await assert.rejects(() => invoke("bynk_search_book", { query: "refined types", releases: true }), /needs a newer bynk/);
+      const plain = await invoke("bynk_search_book", { query: "refined types" });
+      assert.ok(plain.includes("Source: the Bynk Book v9.9.9, from the installed toolchain."), plain);
+    } finally {
+      delete process.env.BYNK_FAKE_BOOK;
+      await fake.restore();
+    }
+  });
+
   it("bynk_search_book: refuses neither or both of query and section", async () => {
     await assert.rejects(() => invoke("bynk_search_book", {}), /Give `query` \(words to search for\) or `section`/);
     await assert.rejects(() => invoke("bynk_search_book", { query: "a", section: "b#c" }), /not both/);
