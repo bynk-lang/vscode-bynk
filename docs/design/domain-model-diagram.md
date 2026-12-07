@@ -326,6 +326,10 @@ Click and keyboard (engine), Show Impact, hover mark, Copy as Mermaid (`classDia
 
 Support for per-field targets, event flags and unit kinds is implemented. The fields are optional, preserving the existing behaviour for older servers. Upstream PRs bynk-lang/bynk#5066 and bynk-lang/bynk#5072 are merged; the current pinned v0.902.18 release does not yet include their response additions, so the new wire shape is covered with hand-built tests pending a tagged server release.
 
+**Later additions (#327, bynk v0.908.10, in the v0.909.1 pin):** field and variant ranges (a click on a compartment line opens that line), inline field refinements (`where`, one predicate per entry), `refines.targets` for a refined collection (an `elements` edge), `typeParams` (a generic type is named `Box[T]`, bounds after a colon), `external` (package, unit and unresolved names) `omitted` (a count on the page), and `wireRoots` / `lockedBy` (why a type is at the boundary: said in the box's tooltip and the list view; the accessible name keeps its short form). Each is read where present (`domainModelCore.ts`). The Mermaid copy keeps the full id and does not show type parameters. The golden fixture, `test/fixtures/type-model.json`, already equals the pinned server's answer for its project, so it did not change; it holds no `where`, `external` or `omitted`, so those are tested on hand-built answers shaped as `bynk-ide`'s `type_model_wire.rs` writes them.
+
+The soft cap: #336 raised it from 150 to 300 from a measurement (`scripts/measure-domain-cap.mjs`).
+
 ## 9. Open questions for the maintainer
 
 **Decided 4 December 2026: all as recommended** (questions 1 to 12). The questions stay below for the record.

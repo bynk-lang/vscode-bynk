@@ -13,7 +13,7 @@
 //
 // Pure: no DOM, no `vscode`.
 
-import { clip, marksOf, type DomainModel, type DomainType } from "../../domainModelCore";
+import { clip, marksOf, someOf, type DomainModel, type DomainType, type Range } from "../../domainModelCore";
 import type { ArchLoc } from "../../webview/architectureTypes";
 import type { StructDiagram, StructEdge, StructItem, StructNode, StructNodeKind } from "./ir";
 
@@ -74,8 +74,17 @@ function loc(type: DomainType): ArchLoc | null {
   return type.loc;
 }
 
-function fieldLine(field: { name: string; type: string; default: boolean }): string {
-  return `${field.name}: ${field.type}${field.default ? " = …" : ""}`;
+/** The type's name with its generic parameters and their bounds (`Box[T]`, `Cache[K: Hash, V]`); the
+ *  plain name for a type that has none, or from a server that does not say (bynk v0.908.10). */
+export function displayName(type: DomainType): string {
+  if (type.typeParams.length === 0) return type.name;
+  const params = type.typeParams.map((p) => (p.bounds.length > 0 ? `${p.name}: ${p.bounds.join(" + ")}` : p.name));
+  return `${type.name}[${params.join(", ")}]`;
+}
+
+function fieldLine(field: { name: string; type: string; default: boolean; where?: string[] }): string {
+  const bound = field.where && field.where.length > 0 ? ` where ${field.where.join(", ")}` : "";
+  return `${field.name}: ${field.type}${bound}${field.default ? " = …" : ""}`;
 }
 
 /** The compartment's lines for a type, before clipping: its fields, variants or base. Shared by the
@@ -85,7 +94,7 @@ export function declarationLines(type: DomainType): string[] {
     case "record":
       return type.fields.map(fieldLine);
     case "sum":
-      return type.variants.map((v) => (v.fields.length > 0 ? `${v.name}(${v.fields.map((f) => `${f.name}: ${f.type}`).join(", ")})` : v.name));
+      return type.variants.map((v) => (v.fields.length > 0 ? `${v.name}(${v.fields.map((f) => fieldLine({ ...f, default: false })).join(", ")})` : v.name));
     case "alias":
       return type.refines ? [`= ${type.refines.base}`] : [];
     case "refined":
@@ -97,11 +106,22 @@ export function declarationLines(type: DomainType): string[] {
   }
 }
 
+/** Where each compartment line leads, aligned with `declarationLines`: a field's or a variant's own
+ *  place when the server says where it is (bynk v0.908.10), else the type's. */
+function lineLocs(type: DomainType): (ArchLoc | null)[] {
+  const own = loc(type);
+  const at = (range: Range | undefined): ArchLoc | null => (own && range ? { uri: own.uri, range } : own);
+  if (type.kind === "record") return type.fields.map((f) => at(f.range));
+  if (type.kind === "sum") return type.variants.map((v) => at(v.range));
+  return declarationLines(type).map(() => own);
+}
+
 function items(type: DomainType): StructItem[] {
   const all = declarationLines(type);
+  const places = lineLocs(type);
   const shown = all.slice(0, MAX_LINES);
   const out: StructItem[] = shown.map((text, i) => ({
-    ref: { id: ids.item(type.id, i), loc: loc(type) },
+    ref: { id: ids.item(type.id, i), loc: places[i] ?? loc(type) },
     text: clip(text, LINE_WIDTH),
     role: "attribute" as const,
   }));
@@ -117,8 +137,13 @@ function noteOf(type: DomainType): string {
   parts.push(type.id);
   for (const mark of marksOf(type)) {
     if (mark.kind === "stored") parts.push(`Stored in ${mark.detail.join(", ")}.`);
-    else if (mark.kind === "locked") parts.push(`Reached from a locked ${mark.detail[0] ?? "entry"}, so bynk.schema.lock pins it.`);
-    else parts.push("Reaches a wire contract, directly or through what it contains.");
+    else if (mark.kind === "locked") {
+      const by = type.boundary.lockedBy;
+      parts.push(by.length > 0 ? `Locked by ${someOf(by)}, so bynk.schema.lock pins it.` : `Reached from a locked ${mark.detail[0] ?? "entry"}, so bynk.schema.lock pins it.`);
+    } else {
+      const roots = type.boundary.wireRoots;
+      parts.push(roots.length > 0 ? `Reaches a wire contract through ${someOf(roots)}, directly or through what it contains.` : "Reaches a wire contract, directly or through what it contains.");
+    }
   }
   if (type.references.includes(type.id)) parts.push("References itself.");
   if (type.external.length > 0) parts.push(`Also mentions ${type.external.join(", ")}, which the project does not declare.`);
@@ -139,7 +164,7 @@ const KIND_WORD: Record<DomainType["kind"], string> = {
  *  fragments of it. */
 export function accessibleName(type: DomainType): string {
   const kind = type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind];
-  const parts = [type.name, `${kind} in ${type.unit}`];
+  const parts = [displayName(type), `${kind} in ${type.unit}`];
   if (type.kind === "record") parts.push(type.fields.length + type.moreMembers === 0 ? "no fields" : plural(type.fields.length + type.moreMembers, "field"));
   if (type.kind === "sum") parts.push(plural(type.variants.length + type.moreMembers, "variant"));
   for (const mark of marksOf(type)) {
@@ -155,7 +180,7 @@ function typeNode(type: DomainType, impact: boolean): StructNode {
   return {
     ref: { id: ids.type(type.id), loc: loc(type) },
     kind: KIND_NODE[type.kind],
-    name: type.name,
+    name: displayName(type),
     stereotype: type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : type.kind,
     detail: marks.length > 0 ? marks.map((m) => m.text).join(" · ") : null,
     children: [],
@@ -194,6 +219,14 @@ export interface ListUnit {
   types: ListType[];
 }
 
+/** A mark in the list view: its words, with why where the server says. */
+function markText(type: DomainType, mark: { kind: string; text: string; detail: string[] }): string {
+  if (mark.kind === "stored") return `stored in ${mark.detail.join(" and ")}`;
+  if (mark.kind === "wire" && type.boundary.wireRoots.length > 0) return `wire via ${someOf(type.boundary.wireRoots)}`;
+  if (mark.kind === "locked" && type.boundary.lockedBy.length > 0) return `locked by ${someOf(type.boundary.lockedBy)}`;
+  return mark.text;
+}
+
 /** A model as nested text, for a reader who cannot use the drawing and for a project too big to draw:
  *  every unit with its types, each with what it holds, where it stands at the boundary and what it
  *  mentions. Built from the same `DomainModel` (so the filters apply), in its order. */
@@ -202,9 +235,9 @@ export function listOf(model: DomainModel): ListUnit[] {
   for (const type of model.types.values()) {
     byUnit.get(type.unit)?.push({
       id: type.id,
-      name: type.name,
+      name: displayName(type),
       kind: type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind],
-      marks: marksOf(type).map((m) => (m.kind === "stored" ? `stored in ${m.detail.join(" and ")}` : m.text)),
+      marks: marksOf(type).map((m) => markText(type, m)),
       lines: [...declarationLines(type), ...(type.moreMembers > 0 ? [`… and ${type.moreMembers} more`] : [])],
       mentions: type.references.filter((r) => r !== type.id).map((r) => (model.types.get(r)?.unit === type.unit ? (model.types.get(r)?.name ?? r) : r)),
       loc: type.loc,

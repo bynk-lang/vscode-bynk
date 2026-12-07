@@ -64,7 +64,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     const orders = node(d, "u:shop.orders")!;
     assert.strictEqual(orders.expanded, true);
     assert.deepStrictEqual(orders.children.map((c) => [c.name, c.kind, c.stereotype]), [
-      ["Age", "refined", "refined"], ["Box", "record", "record"], ["CartChanged", "record", "event"], ["Lines", "refined", "refined"],
+      ["Age", "refined", "refined"], ["Box[T]", "record", "record"], ["CartChanged", "record", "event"], ["Lines", "refined", "refined"],
       ["Order", "record", "record"], ["OrderId", "alias", "alias"], ["State", "sum", "sum"], ["Token", "opaque", "opaque"], ["Unused", "record", "record"],
     ]);
   });
@@ -73,7 +73,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     const d = toDomainDiagram(REAL_MODEL, open("shop.catalog", "shop.orders"));
     assert.deepStrictEqual([...edgeKeys(d)].sort(), [
       "t:shop.orders.CartChanged->t:shop.orders.Order[order: 1]",
-      "t:shop.orders.Lines->t:shop.catalog.Line",
+      "t:shop.orders.Lines->t:shop.catalog.Line[elements: 0..*]",
       "t:shop.orders.Order->t:shop.catalog.Line[box: 1 of Box]",
       "t:shop.orders.Order->t:shop.orders.Box[box: 1]",
       "t:shop.orders.Order->t:shop.orders.Lines[lines: 1]",
@@ -115,7 +115,10 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.strictEqual(order.marked, true);
     assert.deepStrictEqual(order.boundaryMarks, ["wire", "locked", "stored"]);
     assert.match(order.note!, /Stored in Cart\.order\./);
-    assert.match(order.note!, /Reached from a locked event/);
+    assert.match(order.note!, /Reaches a wire contract through event shop\.orders\.CartChanged/);
+    assert.match(order.note!, /Locked by event shop\.orders\.CartChanged and agent shop\.orders\.Cart, so bynk\.schema\.lock pins it/);
+    const bare = modelOf(answer(entry("a.W", { boundary: { wire: true, locked: "event", store: [] } })));
+    assert.match(node(toDomainDiagram(bare, open("a")), "t:a.W")!.note!, /Reaches a wire contract, directly[\s\S]*Reached from a locked event/, "a server that does not say why gets the plain sentences");
     const unused = node(d, "t:shop.orders.Unused")!;
     assert.strictEqual(unused.detail, null);
     assert.strictEqual(unused.marked, undefined);
@@ -127,8 +130,37 @@ describe("the domain model as a structure diagram (#220)", () => {
     const d = toDomainDiagram(REAL_MODEL, open("shop.orders"));
     const order = node(d, "t:shop.orders.Order")!;
     assert.strictEqual(order.ref.loc?.uri, "file:///PROJECT/src/shop/orders.bynk");
-    assert.ok(order.items!.every((i) => i.ref.loc === order.ref.loc));
+    // Each line leads to its own field in the same file (bynk v0.908.10 says where each one is).
+    assert.ok(order.items!.every((i) => i.ref.loc?.uri === order.ref.loc?.uri));
+    const fields = REAL_MODEL.types.get("shop.orders.Order")!.fields;
+    assert.ok(fields.every((f) => f.range));
+    assert.deepStrictEqual(order.items!.map((i) => i.ref.loc?.range), fields.map((f) => f.range));
+    const state = node(d, "t:shop.orders.State")!;
+    assert.deepStrictEqual(state.items!.map((i) => i.ref.loc?.range), REAL_MODEL.types.get("shop.orders.State")!.variants.map((v) => v.range));
     assert.strictEqual(node(d, "u:shop.orders")!.ref.loc, null);
+  });
+
+  it("a line falls back to its type's place where the server gives no range", () => {
+    const t = modelOf(answer(entry("a.R", { fields: [{ name: "x", type: "Int", default: false }] })));
+    const n = node(toDomainDiagram(t, open("a")), "t:a.R")!;
+    assert.strictEqual(n.items![0].ref.loc, n.ref.loc);
+  });
+
+  it("names a generic type with its parameters and bounds, and a plain one by its name", () => {
+    const m = modelOf(answer(entry("a.Box", { typeParams: [{ name: "T", bounds: [] }] }), entry("a.Cache", { typeParams: [{ name: "K", bounds: ["Hash", "Eq"] }, { name: "V", bounds: [] }] }), entry("a.Plain")));
+    const d = toDomainDiagram(m, open("a"));
+    assert.deepStrictEqual(["t:a.Box", "t:a.Cache", "t:a.Plain"].map((id) => node(d, id)!.name), ["Box[T]", "Cache[K: Hash + Eq, V]", "Plain"]);
+    assert.match(node(d, "t:a.Cache")!.ariaLabel ?? "", /^Cache\[K: Hash \+ Eq, V\], record in a/);
+  });
+
+  it("shows an inline refinement on a variant's payload field too", () => {
+    const m = modelOf(answer(entry("a.S", { kind: "sum", variants: [{ name: "Some", fields: [{ name: "lines", type: "List[Line]", default: false, where: ["MaxLength(9)"] }, { name: "n", type: "Int", default: false }] }, { name: "None", fields: [] }] })));
+    assert.deepStrictEqual(node(toDomainDiagram(m, open("a")), "t:a.S")!.items!.map((i) => i.text), ["Some(lines: List[Line] where MaxLength(9), n: Int)", "None"]);
+  });
+
+  it("shows an inline field refinement on its line, one predicate per entry", () => {
+    const m = modelOf(answer(entry("a.L", { fields: [{ name: "lines", type: "List[Line]", default: false, where: ["MinLength(1)", "MaxLength(100)"] }, { name: "n", type: "Int", default: true }] })));
+    assert.deepStrictEqual(node(toDomainDiagram(m, open("a")), "t:a.L")!.items!.map((i) => i.text), ["lines: List[Line] where MinLength(1), MaxLength(100)", "n: Int = …"]);
   });
 
   it("a long compartment is bounded and says how many it left out; a long line is clipped", () => {
@@ -219,7 +251,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     const list = listOf(REAL_MODEL);
     assert.deepStrictEqual(list.map((u) => [u.unit, u.types.length]), [["shop.catalog", 1], ["shop.orders", 9]]);
     const order = list[1].types.find((t) => t.name === "Order")!;
-    assert.deepStrictEqual([order.kind, order.marks, order.lines], ["record", ["wire", "locked: event", "stored in Cart.order"], ["id: OrderId", "lines: Lines", "next: Option[Order]", "box: Box[Line]"]]);
+    assert.deepStrictEqual([order.kind, order.marks, order.lines], ["record", ["wire via event shop.orders.CartChanged", "locked by event shop.orders.CartChanged and agent shop.orders.Cart", "stored in Cart.order"], ["id: OrderId", "lines: Lines", "next: Option[Order]", "box: Box[Line]"]]);
     assert.deepStrictEqual(order.mentions, ["shop.catalog.Line", "Box", "Lines", "OrderId"], "its own unit by name, another by id, and not itself");
     assert.strictEqual(order.loc?.uri, "file:///PROJECT/src/shop/orders.bynk");
     assert.deepStrictEqual(listOf(modelOf({ types: [entry("a.B")], units: ["a", "empty"] })).map((u) => u.types.length), [1, 0]);
@@ -329,6 +361,24 @@ describe("the domain model page (jsdom, #220)", function () {
     const last = dom.posted.slice(-1)[0] as { type: string; uri: string };
     assert.strictEqual(last.type, "reveal");
     assert.strictEqual(last.uri, "file:///PROJECT/src/shop/orders.bynk");
+  });
+
+  it("clicking a field's line opens that field, not just the type (#327)", async () => {
+    await start({ kind: "answer", answer: REAL });
+    click(q('[data-bynk-fold-toggle="u:shop.orders"]') as Element);
+    await until(() => q('[data-bynk-ref="t:shop.orders.Order"]'));
+    const second = REAL_MODEL.types.get("shop.orders.Order")!.fields[1];
+    const line = q('[data-bynk-ref="i:shop.orders.Order/1"]');
+    assert.ok(line, "the compartment line is a target");
+    click(line as Element);
+    const last = dom.posted.slice(-1)[0] as { type: string; uri: string; range: unknown };
+    assert.strictEqual(last.type, "reveal");
+    assert.deepStrictEqual(last.range, second.range);
+  });
+
+  it("says when the server left types out (#327)", async () => {
+    await start({ kind: "answer", answer: { ...(REAL as object), omitted: [{ id: "shop.orders.Gone", reason: "missing_location" }] } });
+    assert.match(dom.root.textContent ?? "", /1 type was left out by the server/);
   });
 
   it("keeps a unit open across a live update", async () => {
@@ -703,7 +753,7 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.deepStrictEqual([...dom.root.querySelectorAll(".bynk-list h3")].map((h) => h.textContent), ["shop.catalog: 1 type", "shop.orders: 9 types"]);
     assert.ok(dom.root.textContent?.includes("lines: Lines"));
     assert.ok(dom.root.textContent?.includes("Mentions: shop.catalog.Line, Box, Lines, OrderId."));
-    assert.ok(dom.root.textContent?.includes("wire, locked: event, stored in Cart.order"));
+    assert.ok(dom.root.textContent?.includes("wire via event shop.orders.CartChanged, locked by event shop.orders.CartChanged and agent shop.orders.Cart, stored in Cart.order"));
     assert.ok(!q("svg.bynk-struct"), "no drawing meanwhile");
     assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
     press("bynk-filter-boundary");

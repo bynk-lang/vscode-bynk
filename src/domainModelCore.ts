@@ -50,6 +50,11 @@ export interface TypeField {
   default: boolean;
   /** Resolved target ids and cardinalities, when supplied by newer servers. */
   targets?: TypeTarget[];
+  /** Inline refinements (`lines: List[Line] where MaxLength(100)`), one per entry; absent when the
+   *  server sends none (bynk v0.908.10). */
+  where?: string[];
+  /** The field's name in the file, when the server says (bynk v0.908.10): a click jumps to it. */
+  range?: Range;
 }
 
 export interface TypeTarget {
@@ -61,13 +66,23 @@ export interface TypeTarget {
 export interface TypeVariant {
   name: string;
   fields: TypeField[];
+  /** The variant's name in the file, when the server says. */
+  range?: Range;
+}
+
+/** A generic type parameter (`T`, with the bounds it must meet), in declaration order. */
+export interface TypeParam {
+  name: string;
+  bounds: string[];
 }
 
 export interface Refines {
   /** A base type (`Int`) or, for a refined collection, the collection's text (`List[Line]`). */
   base: string;
-  /** The server sends one string for the whole refinement (finding F4). */
+  /** One string per predicate (an older server sent one for the whole refinement). */
   predicates: string[];
+  /** The declared types a refined collection holds (`List[Line]`), as for a field. */
+  targets?: TypeTarget[];
 }
 
 export interface Boundary {
@@ -77,6 +92,11 @@ export interface Boundary {
   locked: string | null;
   /** The agent store field ids (`shop.orders.Cart.order`) that reach it. */
   store: string[];
+  /** Why it is on the wire, when the server says (bynk v0.908.10's `wireRoots`): `event shop.orders.CartChanged`
+   *  or `handler shop.orders.Cart.ping`, in the server's order. Empty when it does not say. */
+  wireRoots: string[];
+  /** The locked events and agents that reach it (`lockedBy`): `event shop.orders.CartChanged`. */
+  lockedBy: string[];
 }
 
 export interface DomainType {
@@ -86,6 +106,8 @@ export interface DomainType {
   kind: TypeKind;
   /** The declaration is an event whose body is still a record. */
   event: boolean;
+  /** Generic type parameters, empty for a type that has none (bynk v0.908.10). */
+  typeParams: TypeParam[];
   /** The kind as the server wrote it, when it is not one this version knows. */
   rawKind?: string;
   fields: TypeField[];
@@ -133,6 +155,9 @@ export interface ParseNotes {
   truncated: number;
   /** References beyond `MAX_REFERENCES` on one type, not read (counted so they are not lost silently). */
   droppedReferences: number;
+  /** Types the server itself left out of its answer (it could not place their declarations), when it
+   *  says so (bynk v0.908.10's `omitted`). Absent when it sent none. */
+  omitted?: number;
 }
 
 export type ParseResult =
@@ -159,6 +184,14 @@ function strings(v: unknown, max: number = MAX_LIST): string[] {
     if (typeof item === "string" && out.length < max) out.push(clip(item));
   }
   return out;
+}
+
+function isRange(v: unknown): v is Range {
+  return isObj(v) && isPosition(v.start) && isPosition(v.end);
+}
+
+function copyRange(r: Range): Range {
+  return { start: { line: r.start.line, character: r.start.character }, end: { line: r.end.line, character: r.end.character } };
 }
 
 function isPosition(v: unknown): v is Position {
@@ -194,7 +227,74 @@ function parseField(v: unknown): TypeField | undefined {
     type: clip(type),
     default: v.default === true,
     ...(Array.isArray(v.targets) ? { targets: parseTargets(v.targets) } : {}),
+    ...(Array.isArray(v.where) && strings(v.where).length > 0 ? { where: strings(v.where).map((p) => clip(p)) } : {}),
+    ...(isRange(v.loc) ? { range: copyRange(v.loc) } : {}),
   };
+}
+
+/** `wireRoots` entries as words: an event by its id, a handler as `context.service.handler`. An entry
+ *  of a kind this version does not know, or without its names, is left out. */
+function wireRoots(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    if (!isObj(item) || out.length >= MAX_LIST) continue;
+    if (item.kind === "event" && str(item.event)) out.push(clip(`event ${str(item.event)}`));
+    else if (item.kind === "handler" && str(item.context) && str(item.service) && str(item.handler)) out.push(clip(`handler ${str(item.context)}.${str(item.service)}.${str(item.handler)}`));
+  }
+  return out;
+}
+
+/** `lockedBy` entries as words: `event <id>` or `agent <id>`. */
+function lockedBy(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    if (!isObj(item) || out.length >= MAX_LIST) continue;
+    const kind = str(item.kind);
+    const id = str(item.id);
+    if ((kind === "event" || kind === "agent") && id) out.push(clip(`${kind} ${id}`));
+  }
+  return out;
+}
+
+/** A bounded, readable list of provenance reasons: "a", "a and b", "a, b and c", "a, b, c and 2 more". */
+export function someOf(items: readonly string[], shown = 3): string {
+  const head = items.slice(0, shown);
+  if (items.length > shown) return `${head.join(", ")} and ${items.length - shown} more`;
+  return head.length > 1 ? `${head.slice(0, -1).join(", ")} and ${head[head.length - 1]}` : head.join("");
+}
+
+/** A type's generic parameters; anything that is not a `{ name, bounds }` entry is left out. */
+function parseTypeParams(v: unknown): TypeParam[] {
+  if (!Array.isArray(v)) return [];
+  const params: TypeParam[] = [];
+  for (const item of v) {
+    if (!isObj(item) || params.length >= MAX_LIST) continue;
+    const name = str(item.name);
+    if (name) params.push({ name: clip(name), bounds: strings(item.bounds).map((b) => clip(b)) });
+  }
+  return params;
+}
+
+/** The names the server separates from `references` as not declared in the project (bynk v0.908.10's
+ *  `external`): a package type `pkg.unit.Name`, a built-in, or a name it could not resolve. */
+function parseExternal(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    if (!isObj(item) || out.length >= MAX_LIST) continue;
+    const name = str(item.name);
+    if (!name) continue;
+    const unit = str(item.unit);
+    const pkg = str(item.package);
+    // `unit` is the unit's full name (`pay.money`, `bynk.time`), so the package is added only where it is
+    // not already the front of it.
+    const inPackage = pkg && !(unit && unit.startsWith(`${pkg}.`)) ? ` (package ${pkg})` : "";
+    const text = clip(`${unit ? `${unit}.` : ""}${name}${inPackage}${item.unresolved === true ? " (unresolved)" : ""}`);
+    if (!out.includes(text)) out.push(text);
+  }
+  return out;
 }
 
 function parseTargets(v: unknown): TypeTarget[] {
@@ -232,6 +332,8 @@ interface Parsed {
   /** Every name the server listed, unclipped, so one matches the id it names however long. */
   refs: string[];
   droppedRefs: number;
+  /** The names the server listed as `external`, already readable. */
+  listedExternal: string[];
 }
 
 function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
@@ -257,14 +359,17 @@ function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
       }
       const payload = parseFields(item.fields);
       more += payload.more;
-      variants.push({ name: clip(variantName), fields: payload.fields });
+      variants.push({ name: clip(variantName), fields: payload.fields, ...(isRange(item.loc) ? { range: copyRange(item.loc) } : {}) });
     }
   }
 
   let refines: Refines | null = null;
   if (isObj(v.refines)) {
     const base = str(v.refines.base);
-    if (base !== undefined) refines = { base: clip(base), predicates: strings(v.refines.predicates) };
+    if (base !== undefined) {
+      const targets = Array.isArray(v.refines.targets) ? parseTargets(v.refines.targets) : [];
+      refines = { base: clip(base), predicates: strings(v.refines.predicates), ...(targets.length > 0 ? { targets } : {}) };
+    }
   }
 
   const boundary = isObj(v.boundary) ? v.boundary : {};
@@ -284,6 +389,7 @@ function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
     name: clip(name),
     kind,
     event: v.event === true,
+    typeParams: parseTypeParams(v.typeParams),
     ...(kind === "other" && rawKind !== undefined ? { rawKind: clip(rawKind) } : {}),
     fields: own.fields,
     variants,
@@ -295,12 +401,14 @@ function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
       wire: boundary.wire === true,
       locked: typeof boundary.locked === "string" ? clip(boundary.locked) : null,
       store: strings(boundary.store),
+      wireRoots: wireRoots(boundary.wireRoots),
+      lockedBy: lockedBy(boundary.lockedBy),
     },
     doc: doc && doc.trim() ? clip(doc) : null,
     loc: parseLocation(v.loc, schemes),
     extent: parseLocation(v.extent, schemes),
   };
-  return { type, refs, droppedRefs };
+  return { type, refs, droppedRefs, listedExternal: parseExternal(v.external) };
 }
 
 /** Read a `bynk/typeModel` answer. It is lenient where a newer server may add or change
@@ -315,6 +423,7 @@ export function parseTypeModel(raw: unknown, schemes: readonly string[] = []): P
   const types = new Map<string, DomainType>();
   const declared: unknown[] = raw.types;
   const pending = new Map<string, string[]>();
+  const listed = new Map<string, string[]>();
   for (const item of declared) {
     if (types.size >= MAX_TYPES) {
       notes.truncated++;
@@ -331,6 +440,7 @@ export function parseTypeModel(raw: unknown, schemes: readonly string[] = []): P
     }
     types.set(parsed.type.id, parsed.type);
     pending.set(parsed.type.id, parsed.refs);
+    listed.set(parsed.type.id, parsed.listedExternal);
     notes.droppedReferences += parsed.droppedRefs;
   }
 
@@ -339,7 +449,7 @@ export function parseTypeModel(raw: unknown, schemes: readonly string[] = []): P
   const edges: Edge[] = [];
   for (const type of types.values()) {
     const references = new Set<string>();
-    const external: string[] = [];
+    const external: string[] = [...(listed.get(type.id) ?? [])];
     for (const ref of pending.get(type.id) ?? []) {
       // Matched as the server wrote it; only what is kept apart is clipped.
       if (types.has(ref)) references.add(ref);
@@ -362,8 +472,19 @@ export function parseTypeModel(raw: unknown, schemes: readonly string[] = []): P
         edges.push({ from: type.id, to: target.id, label: `${field.name}: ${multiplicity}${argument}` });
       }
     }
+    // A refined collection (`type Lines = List[Line] where MaxLength(50)`) holds the types its
+    // `refines.targets` name; its edge says how, as a field's does.
+    for (const target of type.refines?.targets ?? []) {
+      if (!types.has(target.id)) continue;
+      targeted.add(target.id);
+      const argumentType = target.argOf?.split(".").pop();
+      edges.push({ from: type.id, to: target.id, label: `elements: ${multiplicityText(target.multiplicity)}${argumentType ? ` of ${argumentType}` : ""}` });
+    }
     for (const to of type.references) if (!targeted.has(to)) edges.push({ from: type.id, to });
   }
+
+  // Types the server itself could not place (`omitted`, bynk v0.908.10): counted, said on the page.
+  if (Array.isArray(raw.omitted) && raw.omitted.length > 0) notes.omitted = raw.omitted.length;
 
   const units = new Set<string>();
   if (Array.isArray(raw.units)) for (const unit of raw.units) if (typeof unit === "string") units.add(unit);
@@ -547,7 +668,7 @@ export function storeFieldLabel(id: string): string {
 
 /** The boundary marks of a type, in a fixed order (wire, locked, stored). Each is a
  *  closure over what the type contains, so a type nested in a wire type is `wire` too;
- *  the server does not say why (finding F5), so the text claims no more. */
+ *  where the server says why (`wireRoots`, `lockedBy`) the box's note and the list say so. */
 export function marksOf(type: DomainType): Mark[] {
   const marks: Mark[] = [];
   if (type.boundary.wire) marks.push({ kind: "wire", text: "wire", detail: [] });
