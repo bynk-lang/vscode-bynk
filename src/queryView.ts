@@ -36,8 +36,6 @@ import {
   type Row,
   untestedQuery,
   type UntestedAnswer,
-  protocolUnknown,
-  usesUnknown,
 } from "./queryCore";
 import { enclosingHandler } from "./refreshScheduler";
 import type { ViewRefresh } from "./viewRefresh";
@@ -193,10 +191,7 @@ export class QueryTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
         c.kind === "Adapter" ? "adapter" : undefined,
       ),
     );
-    // Without `uses` (a server before v0.625.3) "No handler uses it" would be a guess.
-    return usesUnknown(model)
-      ? [note("This language server does not report which handlers use a capability (needs bynk v0.625.3), so none is shown as used."), ...groups]
-      : groups;
+    return groups;
   }
 
   // -- Reachability. --
@@ -206,9 +201,6 @@ export class QueryTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     if (!this.choice) return [note("Choose a capability…", pick)];
     const answer = reachability(model, this.choice);
     const out: ResultNode[] = [note(`Reaching ${answer.capability}: choose another…`, pick)];
-    if (answer.callsUnknown) {
-      out.push(note("This language server sends no calls between handlers (needs bynk v0.634.4): only handlers that name it in their own given are listed."));
-    }
     if (answer.reaching.length === 0) out.push(note("No handler can reach it."));
     for (const r of answer.reaching) {
       out.push({ type: "row", row: { ...r.row, description: r.direct ? "given" : `via ${r.path.join(" → ")}` } });
@@ -219,9 +211,6 @@ export class QueryTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
   // -- Untested. --
 
   private async untested(model: ArchModel): Promise<ResultNode[]> {
-    if (usesUnknown(model)) {
-      return [note("This language server does not report each unit's handlers (needs bynk v0.625.3), so what no test reached cannot be told.")];
-    }
     if (!modelCoverage.has) {
       return [
         note("No coverage yet: Run with Coverage (Testing view) to see what no test ran.", {
@@ -257,16 +246,13 @@ export class QueryTreeProvider implements vscode.TreeDataProvider<Node>, vscode.
     }
     const a = untestedQuery(sites, coverage, agents);
     const stale = Object.values(coverage).some((c) => c?.stale);
-    return this.untestedNodes(a, stale, protocolUnknown(model));
+    return this.untestedNodes(a, stale);
   }
 
-  private untestedNodes(a: UntestedAnswer, stale: boolean, routesUnknown: boolean): ResultNode[] {
+  private untestedNodes(a: UntestedAnswer, stale: boolean): ResultNode[] {
     const out: ResultNode[] = [
       note("Line coverage of the whole run: untested means no line ran, not that no test targeted it."),
     ];
-    if (routesUnknown) {
-      out.push(note("This language server does not say how a service is reached (needs bynk v0.634.1), so routes are listed with the other handlers."));
-    }
     if (stale) out.push(note("The source has changed since the last coverage run, so this may be out of date."));
     const section = (label: string, list: Row[], measured: number): ResultNode =>
       group(label, list.length > 0 ? rows(list) : [note(measured === 0 ? "Nothing measured." : "All of them ran.")], `${list.length} of ${measured}`, list.length > 0);

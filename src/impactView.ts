@@ -20,7 +20,6 @@ import { requestContractDiff } from "./contractDiff";
 import { type ClientConfig, clientConfig, type ImpactAnswer, type ImpactInput, impactOf, type Ref, relocate, type UnitKind, type WireSite } from "./impactCore";
 import { parseUnitHeader } from "./projectModel";
 import { projectRootFor } from "./projectRoots";
-import { usesUnknown } from "./queryCore";
 import type { TestApi } from "./testing";
 import { group, note, nodesAsText, type ResultNode, resultItem, rows } from "./treeNodes";
 import type { ViewRefresh } from "./viewRefresh";
@@ -126,9 +125,6 @@ export class ImpactTreeProvider implements vscode.TreeDataProvider<ResultNode>, 
       client: root ? await readClientConfig(root) : { configured: false, services: [] },
     };
     const answer = impactOf(input);
-    if (model && usesUnknown(model)) {
-      answer.notes.push("This language server does not report each unit's handlers (needs bynk v0.625.3), so the wire contracts and client routes that carry it cannot be listed.");
-    }
     if (refs.cut) answer.notes.push(`Only the first ${MAX_REFERENCES} references are used.`);
     return this.nodes(answer);
   }

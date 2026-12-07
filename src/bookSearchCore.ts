@@ -52,12 +52,6 @@ export function bookSearchRequest(input: BookSearchInput): BookSearchRequest {
   return section !== undefined ? { kind: "section", section } : { kind: "search", query: query!, detail, releases };
 }
 
-/** Whether the request needs a field an older `bynk book` lacks. A plain query
- *  asks as it always did. */
-export function usesBookSearchV2(req: BookSearchRequest): boolean {
-  return req.kind === "section" || req.detail !== "full" || req.releases;
-}
-
 /** The arguments for `bynk book`. `=` joins each value, so a query or an id that
  *  starts with `-` is never read as a flag. */
 export function bookArgs(req: BookSearchRequest): string[] {
@@ -68,11 +62,6 @@ export function bookArgs(req: BookSearchRequest): string[] {
   return args;
 }
 
-/** The refusal for a `bynk` that does not know the fields. */
-export const NEEDS_NEWER_BYNK =
-  "Using `detail`, `section` or `releases` needs a newer bynk: the installed toolchain's `bynk book` does not take them. " +
-  "Update the Bynk toolchain, or search with `query` alone.";
-
 /** What a `bynk book` run says about the lookup. */
 export type BookRunOutcome =
   /** The Book's own answer. */
@@ -82,9 +71,7 @@ export type BookRunOutcome =
   /** An error to hand to the model as it is. */
   | { kind: "refused"; message: string };
 
-/** Read a finished `bynk book` run. Fails closed: a run that rejected the new
- *  flags is "needs a newer bynk", and is not answered from the hosted Book,
- *  whose text may describe another version. */
+/** Read a finished `bynk book` run. */
 export function bookRunOutcome(
   req: BookSearchRequest,
   run: { code: number | null; stdout: string; stderr: string },
@@ -92,9 +79,6 @@ export function bookRunOutcome(
   if (run.code === 0 && run.stdout.startsWith("# Bynk Book:")) return { kind: "answer", text: run.stdout };
   const said = run.stderr.trim();
   if (/no Book bundled/i.test(said)) return { kind: "hosted" };
-  if (usesBookSearchV2(req) && /unexpected argument|unrecognized (?:option|argument|subcommand)|unknown (?:option|argument|subcommand)/i.test(said)) {
-    return { kind: "refused", message: NEEDS_NEWER_BYNK };
-  }
   // A section the Book does not have is the toolchain's error to report.
   if (req.kind === "section" && run.code !== 0 && said) {
     return { kind: "refused", message: said.replace(/^error:\s*/i, "") };

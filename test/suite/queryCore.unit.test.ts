@@ -8,9 +8,7 @@ import {
   capabilitiesQuery,
   eventsQuery,
   memberLabel,
-  protocolUnknown,
   reachability,
-  usesUnknown,
   untestedQuery,
   type HandlerSite,
 } from "../../src/queryCore";
@@ -105,25 +103,6 @@ describe("capabilitiesQuery (#148)", () => {
   });
 });
 
-describe("what an older server lacks (#148)", () => {
-  it("knows when no node reports its handlers' uses, so an empty answer is not read as nothing", () => {
-    assert.strictEqual(usesUnknown(model()), false);
-    const old = model();
-    for (const n of old.nodes) delete n.uses;
-    assert.strictEqual(usesUnknown(old), true);
-    assert.strictEqual(usesUnknown({ nodes: [], edges: [] }), false, "no nodes is a project with nothing in it");
-  });
-  it("knows when no service says how it is reached", () => {
-    const withService = (protocol?: string): ArchModel => {
-      const m = model();
-      m.nodes[0].services = [{ name: "Orders", handlerCount: 1, loc: loc("file:///shop.bynk"), ...(protocol ? { protocol } : {}) }];
-      return m;
-    };
-    assert.strictEqual(protocolUnknown(withService("http")), false);
-    assert.strictEqual(protocolUnknown(withService()), true);
-    assert.strictEqual(protocolUnknown({ nodes: [node("a")], edges: [] }), false, "no services");
-  });
-});
 
 describe("capabilitiesQuery locations (#148)", () => {
   it("points a row at a declaration only when the unit's own table has it", () => {
@@ -150,7 +129,6 @@ describe("reachability (#148)", () => {
         ["shop.Orders.POST /orders", false, ["shop.Cart.charge", "pay.Gateway.authorise"]],
       ],
     );
-    assert.strictEqual(r.callsUnknown, false);
     // A handler that neither uses it nor calls toward it is not reported.
     assert.ok(!r.reaching.some((x) => x.row.label.endsWith("ping")));
   });
@@ -163,13 +141,6 @@ describe("reachability (#148)", () => {
     const viaPing = model();
     viaPing.nodes[0].uses![1].calls = [{ kind: "service", unit: "pay", container: "Gateway", loc: loc("file:///shop.bynk") }];
     assert.ok(reachability(viaPing, { capability: "Fetch", from: "pay" }).reaching.some((x) => x.row.label === "shop.Cart.charge"));
-  });
-  it("says so when the server sends no calls, listing only the direct uses", () => {
-    const m = model();
-    for (const n of m.nodes) for (const h of n.uses ?? []) delete h.calls;
-    const r = reachability(m, { capability: "Fetch", from: "pay" });
-    assert.strictEqual(r.callsUnknown, true);
-    assert.deepStrictEqual(r.reaching.map((x) => x.row.label), ["pay.Gateway.authorise"]);
   });
   it("keeps a capability two contexts each declare apart, qualified by its own unit", () => {
     const m = model();

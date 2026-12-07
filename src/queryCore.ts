@@ -16,9 +16,6 @@
 //     (ADR 0514), so "untested" means "no line ran" and never says which test
 //     reached what (see `modelCoverageCore.ts`).
 //
-// An older server sends none of the later fields; each answer says what it
-// could not tell rather than report an empty list as "nothing".
-
 import { type CoverageMark, type ModelCoverage, rangeMark, stateCoverage } from "./modelCoverageCore";
 import type { ArchCall, ArchHandlerUses, ArchLoc, ArchMember, ArchModel, ArchNode } from "./webview/architectureTypes";
 import type { AgentStateModel, StateEdge } from "./webview/stateTypes";
@@ -69,21 +66,6 @@ export function eventsQuery(model: ArchModel): EventAnswer[] | undefined {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// ------------------------------------------------- what an older server lacks
-
-/** No node reports its handlers' `uses` (a server before v0.625.3): an empty
- *  answer built from them means "cannot tell", not "nothing". */
-export function usesUnknown(model: ArchModel): boolean {
-  return model.nodes.length > 0 && model.nodes.every((n) => n.uses === undefined);
-}
-
-/** Services exist and none says how it is reached (`protocol`, a server before
- *  v0.634.1), so a route cannot be told from another handler. */
-export function protocolUnknown(model: ArchModel): boolean {
-  const services = model.nodes.flatMap((n) => n.services);
-  return services.length > 0 && services.every((s) => s.protocol === undefined);
-}
-
 // -------------------------------------------------------- capabilities
 
 export interface CapabilityRowAnswer {
@@ -113,7 +95,7 @@ export interface ContextCapabilities {
  *  and which of its handlers use it (`given`) and which suites `stub` it: what
  *  the code in the unit can touch. A used capability the unit's own table does
  *  not list (an inherited `given`) is added. `usedBy` is empty for one
- *  declared and never used, and for a server that predates `uses`. */
+ *  declared and never used. */
 export function capabilitiesQuery(model: ArchModel): ContextCapabilities[] {
   return model.nodes
     .map((node) => {
@@ -209,9 +191,6 @@ export interface Reaching {
 export interface ReachAnswer {
   capability: string;
   reaching: Reaching[];
-  /** The server sends no `calls` (before v0.634.4): only direct uses are
-   *  listed, and a handler that gets there by calling another is missing. */
-  callsUnknown: boolean;
 }
 
 const memberKey = (m: Pick<ArchMember, "unit" | "kind" | "container" | "handler">): string =>
@@ -234,7 +213,6 @@ function callees(members: readonly ArchHandlerUses[], call: ArchCall): ArchHandl
  *  deep. Each carries the shortest chain of calls. */
 export function reachability(model: ArchModel, choice: Pick<CapabilityChoice, "capability" | "from">): ReachAnswer {
   const all = model.nodes.flatMap((n) => n.uses ?? []);
-  const callsUnknown = all.length > 0 && all.every((h) => h.calls === undefined);
   const wanted = capabilityName(choice);
   const direct = all.filter((h) => h.uses.some((u) => capabilityName(u, h.member.unit) === wanted));
 
@@ -275,7 +253,7 @@ export function reachability(model: ArchModel, choice: Pick<CapabilityChoice, "c
   const reaching = [...found.values()].sort(
     (a, b) => Number(b.direct) - Number(a.direct) || a.path.length - b.path.length || byLabel(a.row, b.row),
   );
-  return { capability: wanted, reaching, callsUnknown };
+  return { capability: wanted, reaching };
 }
 
 // ------------------------------------------------------------ untested

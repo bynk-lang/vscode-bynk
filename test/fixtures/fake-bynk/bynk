@@ -33,13 +33,6 @@ if (args[0] === "--version") {
     process.stderr.write("error: no Book bundled in this build of `bynk`.\n");
     process.exit(1);
   }
-  // `BYNK_FAKE_BOOK=old` is a `bynk` from before S1 (bynk-lang/bynk#5001): it
-  // knows `--search` only, and clap rejects the newer flags.
-  const fresh = args.find((a) => a.startsWith("--detail") || a.startsWith("--section") || a === "--releases");
-  if (process.env.BYNK_FAKE_BOOK === "old" && fresh) {
-    process.stderr.write(`error: unexpected argument '${fresh.split("=")[0]}' found\n`);
-    process.exit(2);
-  }
   const arg = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
   const section = arg("--section");
   if (section !== undefined) {
