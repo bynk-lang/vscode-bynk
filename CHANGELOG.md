@@ -14,6 +14,7 @@ version).
 
 ### Changed
 
+- **Declaration keywords are coloured only where they are keywords.** Bynk now reserves `actor`, `adapter`, `agent`, `binding`, `capability`, `commons`, `consumes`, `context`, `cron`, `exports`, `http`, `invariant`, `property`, `provides`, `queue`, `service`, `transition`, `transparent` and `uses` only where they open a unit or an item, as it already did `asset`, `case`, `const`, `embed`, `event`, `messages`, `on` and `suite` (bynk-lang/bynk#5095). Elsewhere they are ordinary names, so `let service = route.service` and `Some(agent) => agent` no longer show them as keywords.
 - **Show Domain Model asks first above 300 types** (was 150), from a measurement of the request and the layout on generated projects of 100 to 1000 types (#327).
 
 ### Fixed
