@@ -9,19 +9,26 @@ import * as path from "path";
 import {
   capText,
   checkFailure,
-  bookSourceNote,
-  bookUrl,
   fmtLoc,
-  parseBook,
   renderArchitecture,
-  renderBookSearch,
   renderDiagnostics,
   renderDocumentation,
   renderExplanation,
   renderSymbol,
   renderWireContract,
-  searchBook,
 } from "../../src/lmRender";
+import {
+  bookSourceNote,
+  bookSection,
+  bookTier,
+  bookUrl,
+  firstSentence,
+  pageUrl,
+  renderBookSection,
+  parseBook,
+  renderBookSearch,
+  searchBook,
+} from "../../src/lmBook";
 import type { ArchModel } from "../../src/webview/architectureTypes";
 import type { DocModel } from "../../src/webview/docTypes";
 import type { WcModel } from "../../src/webview/wireContractTypes";
@@ -305,6 +312,99 @@ describe("lmRender", () => {
       assert.ok(out.includes("needle here"), out);
       assert.ok(out.length < 1_200, `${out.length}`);
       assert.strictEqual((out.match(/^```/gm) ?? []).length % 2, 0, out);
+    });
+  });
+
+  // #299: S1's rules (bynk-lang/bynk#5001), applied to the hosted Book.
+  describe("bynk_search_book: S1 (#299)", () => {
+    const rule = "# " + "─".repeat(70);
+    const page = (source: string, body: string) => `${rule}\n# Source: ${source}\n${rule}\n\n${body}\n`;
+    const bundle =
+      "Bynk Book v0.908.11\n\n" +
+      page("book/guides/agents/index.md", "# Agents\n\nAn agent holds state per key. Erase it with erase.\n\n## Erasing an instance\n\nUse erase to delete the instance.\n\n### Notes\n\nA note.\n\n### Notes\n\nAnother note.") +
+      page("by-example/recipes/erase.md", "# Erase an agent\n\nHere is how to erase an agent instance.") +
+      page("reference/spec/agents.md", "# §7 Agents\n\nThe erase operation erases an agent instance.") +
+      page("reference/diagnostics/index.md", "# Diagnostics\n\nErase diagnostics.") +
+      page("reference/releases/v0-900.md", "# v0.900\n\n## Changes\n\nerase erase erase erase erase erase arrived.") +
+      page("reference/agents.md", "# Agents\n\n## Erasing an instance {#erase}\n\n`self.erase()` deletes state.\n\n## Empty\n\n### Child\n\nUnder an empty heading.");
+    const book = parseBook(bundle);
+    const source = { kind: "installed", bookVersion: "0.908.11", installedVersion: "0.908.11" } as const;
+
+    it("reads every tree of the bundle, with its hosted URL", () => {
+      assert.strictEqual(pageUrl("reference/agents.md"), "https://bynk-lang.org/reference/agents/");
+      assert.strictEqual(pageUrl("by-example/recipes/erase.md"), "https://bynk-lang.org/by-example/recipes/erase/");
+      assert.strictEqual(pageUrl("book/guides/agents/index.md"), "https://bynk-lang.org/book/guides/agents/");
+      assert.strictEqual(pageUrl("book/index.md"), "https://bynk-lang.org/book/");
+      assert.ok(book.sections.some((x) => x.url === "https://bynk-lang.org/reference/agents/"));
+    });
+
+    it("gives each section the toolchain's id: page path, then anchor (explicit, or slugged and made unique)", () => {
+      const ids = book.sections.map((x) => x.id);
+      assert.ok(ids.includes("book/guides/agents#erasing-an-instance"), ids.join("\n"));
+      assert.ok(ids.includes("reference/agents#erase"), "an explicit {#anchor} wins");
+      assert.ok(ids.includes("book/guides/agents#notes") && ids.includes("book/guides/agents#notes-1"), ids.join("\n"));
+    });
+
+    it("weighs recipes up, the spec and diagnostics down, and leaves release notes out", () => {
+      assert.strictEqual(bookTier("https://bynk-lang.org/by-example/recipes/x/"), 1.5);
+      assert.strictEqual(bookTier("https://bynk-lang.org/by-example/snippets/x/"), 1);
+      assert.strictEqual(bookTier("https://bynk-lang.org/reference/spec/x/"), 0.7);
+      assert.strictEqual(bookTier("https://bynk-lang.org/reference/diagnostics/"), 0.7);
+      assert.strictEqual(bookTier("https://bynk-lang.org/reference/releases/v0-900/"), null);
+      assert.strictEqual(bookTier("https://bynk-lang.org/reference/types/"), 1);
+      assert.strictEqual(bookTier("https://bynk-lang.org/elsewhere/"), 1);
+      const urls = (releases: boolean) => searchBook(book, "erase", 10, releases).map((h) => h.url);
+      assert.ok(!urls(false).some((u) => u.includes("/releases/")), urls(false).join("\n"));
+      assert.ok(urls(true).some((u) => u.includes("/releases/")), urls(true).join("\n"));
+      // The recipe wins a near-tie against the specification, which restates it.
+      const ranked = searchBook(book, "erase an agent instance", 10).map((h) => h.url);
+      assert.ok(ranked.indexOf("https://bynk-lang.org/by-example/recipes/erase/") < ranked.indexOf("https://bynk-lang.org/reference/spec/agents/"), ranked.join("\n"));
+    });
+
+    it("lists titles as heading, id in backticks and first sentence, then fetches one by that id", () => {
+      const titles = renderBookSearch(book, "erase instance", source, undefined, { detail: "titles" });
+      assert.match(titles, /^# Bynk Book: \d+ title\(s\) for "erase instance"/);
+      const line = titles.split("\n").find((l) => l.includes("`reference/agents#erase`"));
+      assert.ok(line, titles);
+      assert.ok(line.includes("Agents › Erasing an instance — `reference/agents#erase` — `self.erase()` deletes state."), line);
+      assert.ok(titles.includes("Fetch one with `section`"), titles);
+      const id = /`([^`]+#[^`]+)`/.exec(line)![1];
+      const fetched = renderBookSection(book, id, source);
+      assert.ok(fetched.startsWith("# Bynk Book: Agents › Erasing an instance\n\nreference/agents#erase\n\n"), fetched);
+      assert.ok(fetched.includes("https://bynk-lang.org/reference/agents/") && fetched.includes("`self.erase()` deletes state."), fetched);
+    });
+
+    it("fetches a section with the headings under it, and stops at the next heading of its depth", () => {
+      const parts = bookSection(book, "book/guides/agents#erasing-an-instance")!;
+      assert.deepStrictEqual(parts.map((x) => x.id), [
+        "book/guides/agents#erasing-an-instance",
+        "book/guides/agents#notes",
+        "book/guides/agents#notes-1",
+      ]);
+      const text = renderBookSection(book, "book/guides/agents#erasing-an-instance", source);
+      assert.ok(text.includes("### Notes\n\nA note.") && text.includes("Another note."), text);
+    });
+
+    it("resolves a heading with no text of its own, leading with it", () => {
+      const parts = bookSection(book, "reference/agents#empty")!;
+      assert.deepStrictEqual(parts.map((x) => x.id), ["reference/agents#empty", "reference/agents#child"]);
+    });
+
+    it("refuses an unknown id, pointing at a titles search", () => {
+      assert.strictEqual(bookSection(book, "reference/agents#nope"), undefined);
+      assert.throws(() => renderBookSection(book, "reference/agents#nope", source), /No section `reference\/agents#nope`.*detail: "titles"/);
+    });
+
+    it("says release notes are left out when nothing matches, unless they were asked for", () => {
+      assert.ok(renderBookSearch(book, "zebra", source).includes("Release notes are left out unless you ask for them (`releases`)."));
+      assert.ok(!renderBookSearch(book, "zebra", source, undefined, { releases: true }).includes("Release notes"));
+    });
+
+    it("takes a first sentence of prose, skipping fences and tables, cut at 140 characters", () => {
+      assert.strictEqual(firstSentence("```bynk\ncode\n```"), "(code example)");
+      assert.strictEqual(firstSentence("| a | b |\n\nFirst one. Second."), "First one.");
+      assert.ok(firstSentence("word ".repeat(100)).endsWith("…"));
+      assert.strictEqual([...firstSentence("x".repeat(300))].length, 141);
     });
   });
 });
