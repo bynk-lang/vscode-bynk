@@ -248,15 +248,3 @@ export function registerCoreLmTools(context: vscode.ExtensionContext): void {
     vscode.lm.registerTool("bynk_describe_symbol", new DescribeSymbolTool()),
   );
 }
-
-/** `bynk_get_architecture`'s `context` and `event` (#344). */
-export interface ArchExpand {
-  context?: string;
-  event?: string;
-}
-
-/** The inputs, trimmed; an empty or non-string value counts as not given. */
-export function archExpand(input: { context?: unknown; event?: unknown }): ArchExpand {
-  const pick = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
-  return { context: pick(input.context), event: pick(input.event) };
-}

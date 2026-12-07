@@ -4,7 +4,7 @@
 // emitter and subscriber of that event. The language server sends the whole
 // model; the expansion is rendered here (`lmRender.ts`). No `vscode` import.
 
-import type { ArchExpand } from "./lmToolsCore";
+import type { ArchExpand } from "./lmArchitectureInput";
 import type { ArchEvent, ArchModel } from "./webview/architectureTypes";
 
 /** Whether `e` is the event `want` names: `Pinged` or `owner.Pinged`. */

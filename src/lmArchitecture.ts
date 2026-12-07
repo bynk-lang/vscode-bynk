@@ -6,7 +6,7 @@
 
 import { architectureRefusal, eventMatches } from "./lmArchitectureCore";
 import { renderArchitecture, type RelPath } from "./lmRender";
-import type { ArchExpand } from "./lmToolsCore";
+import type { ArchExpand } from "./lmArchitectureInput";
 import type { ArchEvent, ArchLoc, ArchMember, ArchModel } from "./webview/architectureTypes";
 
 /** The answer for a call with `context` or `event`: a refusal (unknown name, or a

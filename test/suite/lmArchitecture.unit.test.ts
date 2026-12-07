@@ -6,7 +6,7 @@ import * as assert from "assert";
 import { answerArchitecture } from "../../src/lmArchitecture";
 import { architectureRefusal, ARCH_NEEDS_NEWER, eventMatches } from "../../src/lmArchitectureCore";
 import { renderArchitecture } from "../../src/lmRender";
-import { archExpand } from "../../src/lmToolsCore";
+import { archExpand } from "../../src/lmArchitectureInput";
 import type { ArchLoc, ArchMember, ArchModel } from "../../src/webview/architectureTypes";
 
 const loc = (uri: string, line: number): ArchLoc => ({

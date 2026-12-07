@@ -28,6 +28,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
 import type * as LmArchitecture from "./lmArchitecture";
+import { archExpand } from "./lmArchitectureInput";
 import type * as LmBook from "./lmBook";
 import type { BookSource, ParsedBook } from "./lmBook";
 import { requireFeature } from "./lazyFeature";
@@ -44,7 +45,7 @@ import {
   renderExplanation,
   renderWireContract,
 } from "./lmRender";
-import { archExpand, maxChars, positionIn, registerCoreLmTools, relPath, resolveFile, textResult } from "./lmToolsCore";
+import { maxChars, positionIn, registerCoreLmTools, relPath, resolveFile, textResult } from "./lmToolsCore";
 import { activeProjectRoot, workspaceRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import type { DocModel } from "./webview/docTypes";
