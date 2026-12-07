@@ -17,6 +17,7 @@ import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
 import type { ProductionErrorsUi } from "./tailProblems";
 import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, TailHubCore, type WatchRequest } from "./tailHubCore";
+import { whenHappened } from "./tailOrderCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 import { workerScopes } from "./workerGroups";
 import { readWorkerGroups } from "./workerGroupsStore";
@@ -24,7 +25,10 @@ import { readWorkerGroups } from "./workerGroupsStore";
 /** Command arguments that skip the pickers (a keybinding's `args`, a test). */
 interface Preset {
   environment?: string;
+  /** One context, or a Worker group's key. */
   context?: string;
+  /** Several, for one run. */
+  contexts?: string[];
 }
 
 const settings = () => readSettings((key) => vscode.workspace.getConfiguration("bynk.production").get(key));
@@ -46,17 +50,21 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       refreshStatus();
       problems.refresh();
     },
-    // #224: a sampled request goes to the production trace store, tagged with its environment and Worker
-    // (the source is set here, never read from the event). In memory only.
-    onEvents: (environment, worker, batch) => {
-      const root = worker !== undefined ? hub.rootOf(environment, worker) : undefined;
-      if (root === undefined) return;
-      const safeWorker = (worker ?? "").replace(/[:\s]/g, "_").slice(0, 128);
+    // #224: a sampled request goes to the production trace store, tagged with its environment and the Worker
+    // that served it (the source is set here, never read from the event as such). In memory only. A run of
+    // several Workers says which one each request is from (`worker`, #5051); one that does not is not
+    // attributed to a guess, and is dropped unless the run has only one Worker.
+    onEvents: (environment, root, batch) => {
       const traces: RequestTrace[] = [];
-      for (const { event, at } of batch) {
-        if (event.event === "request") traces.push({ ...event.trace, receivedAt: at, source: { kind: "production", environment, worker: safeWorker } });
+      for (const received of batch) {
+        const { event } = received;
+        if (event.event !== "request") continue;
+        const worker = event.trace.worker ?? hub.soleWorker(root);
+        if (worker === undefined) continue;
+        const safeWorker = worker.replace(/[:\s]/g, "_").slice(0, 128);
+        traces.push({ ...event.trace, receivedAt: whenHappened(received), source: { kind: "production", environment, worker: safeWorker } });
       }
-      recordProductionTraces(traces, vscode.Uri.file(root));
+      if (traces.length > 0) recordProductionTraces(traces, vscode.Uri.file(root));
     },
     // Stop clears the production traces of that environment, with everything else it held (3.5).
     onCleared: (environment) => {
@@ -70,7 +78,12 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
     const environments = hub.environments();
     return environments.length === 0
       ? undefined
-      : { environments: environments.map((name) => ({ name, sampling: sampling.get(name) ?? { kind: "absent" as const }, seen: hub.requestsSeen(name) })) };
+      : {
+          environments: environments.map((name) => {
+            const deployed = hub.deployedSampling(name);
+            return { name, sampling: sampling.get(name) ?? { kind: "absent" as const }, seen: hub.requestsSeen(name), ...(deployed !== undefined ? { deployed } : {}) };
+          }),
+        };
   });
   // The Problems entries, the lens and the tree (slice 2): all empty and hidden unless a watch holds data.
   problems.attach(hub);
@@ -132,7 +145,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
   }
 
   /** The deployed Worker names `bynk.deploy.lock` records for this watch, for the modal (P9). */
-  async function recordedWorkers(root: vscode.Uri, environment: string, ctx: string | undefined): Promise<string[]> {
+  async function recordedWorkers(root: vscode.Uri, environment: string, ctxs: readonly string[] | undefined): Promise<string[]> {
     let text: string | undefined;
     try {
       text = new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.deploy.lock")));
@@ -140,11 +153,12 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       text = undefined;
     }
     const view = readLedger(text, environment);
-    if (view.kind !== "read" || !view.env) return ctx ? [ctx] : [];
-    const key = ctx?.replace(/\./g, "-");
-    const records = view.env.workers.filter((w) => w.deployed && (key === undefined || w.worker === key));
+    const named = ctxs ?? [];
+    if (view.kind !== "read" || !view.env) return [...named];
+    const keys = named.map((c) => c.replace(/\./g, "-"));
+    const records = view.env.workers.filter((w) => w.deployed && (ctxs === undefined || keys.includes(w.worker)));
     const names = records.map((w) => w.script ?? w.worker);
-    return names.length > 0 ? names : ctx ? [ctx] : [];
+    return names.length > 0 ? names : [...named];
   }
 
   /** The manifest's text, read-only; `undefined` when there is none. */
@@ -181,7 +195,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       void vscode.window.showErrorMessage("Bynk: no bynk.toml found in the workspace.");
       return { started: false };
     }
-    const room = hub.canStart();
+    const room = hub.canStart(root.fsPath);
     if (!room.ok) {
       void vscode.window.showInformationMessage(`Bynk: ${room.reason}`);
       return { started: false };
@@ -192,26 +206,30 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
         : await pickEnvironment(root, { placeHolder: "Which deployed environment should be watched?", recordedOnly: true });
     if (!environment) return { started: false };
 
-    // One Worker per watch (3.1): `bynk tail` follows one, and a second process would degrade the
-    // first one's frame mapping. A group is one choice.
-    let ctx: string | undefined = typeof preset?.context === "string" ? preset.context : undefined;
-    if (ctx !== undefined) {
+    // The Workers of a project are one run (3.1): `bynk tail --context a,b` builds once and follows each,
+    // and a second run would delete the first one's build directory. A group is one choice.
+    const asked = [...(typeof preset?.context === "string" ? [preset.context] : []), ...(Array.isArray(preset?.contexts) ? preset.contexts.filter((c): c is string => typeof c === "string") : [])];
+    let ctxs: string[] | undefined;
+    if (asked.length > 0) {
       // A group member finds no Worker of its own (`bynk tail` has no `--worker`): it is the group's
       // key that is tailed, as for Tail Deployed Logs, and the user is told so.
-      const resolved = resolveWatchContext(ctx, await readWorkerGroups(root));
-      if (resolved.member) {
-        void vscode.window.showInformationMessage(`Bynk: ${ctx} is in the Worker group \`${resolved.context}\`, which runs as one Worker, so it is the group that is watched.`);
+      const groups = await readWorkerGroups(root);
+      const resolvedAll = asked.map((name) => ({ name, resolved: resolveWatchContext(name, groups) }));
+      for (const { name, resolved } of resolvedAll) {
+        if (resolved.member) {
+          void vscode.window.showInformationMessage(`Bynk: ${name} is in the Worker group \`${resolved.context}\`, which runs as one Worker, so it is the group that is watched.`);
+        }
       }
-      ctx = resolved.context;
+      ctxs = [...new Set(resolvedAll.map((r) => r.resolved.context))];
     } else {
       const choices = workerScopes(await projectContexts(root), await readWorkerGroups(root));
       if (choices.length > 1) {
         const picked = await vscode.window.showQuickPick(
           choices.map((c) => ({ label: c.label, description: c.description, value: c.value })),
-          { placeHolder: "Which Worker should be watched? (one at a time)" },
+          { placeHolder: "Which Workers should be watched? Tick one or more.", canPickMany: true },
         );
-        if (!picked) return { started: false };
-        ctx = picked.value;
+        if (!picked || picked.length === 0) return { started: false };
+        ctxs = picked.map((c) => c.value);
       }
     }
 
@@ -239,12 +257,12 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       }
     }
     if (current.confirmStart) {
-      const text = consentText({ environment, workers: await recordedWorkers(root, environment, ctx), idleMinutes: current.idleMinutes, ...(samplingLine ? { samplingLine } : {}) });
+      const text = consentText({ environment, workers: await recordedWorkers(root, environment, ctxs), idleMinutes: current.idleMinutes, ...(samplingLine ? { samplingLine } : {}) });
       const choice = await vscode.window.showWarningMessage(text.message, { modal: true, detail: text.detail }, "Watch");
       if (choice !== "Watch") return { started: false };
     }
 
-    const request: WatchRequest = { root: root.fsPath, environment, ...(ctx !== undefined ? { context: ctx } : {}) };
+    const request: WatchRequest = { root: root.fsPath, environment, ...(ctxs !== undefined ? { contexts: ctxs } : {}) };
     const result = hub.start(request);
     if (!result.ok) {
       void vscode.window.showErrorMessage(`Bynk: cannot watch production: ${result.reason}`);

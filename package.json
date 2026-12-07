@@ -2076,10 +2076,10 @@
         },
         "bynk.production.maxWorkers": {
           "type": "integer",
-          "default": 1,
+          "default": 8,
           "minimum": 1,
-          "maximum": 4,
-          "markdownDescription": "How many Workers a production watch follows at once. `bynk tail` follows one Worker, and each run rebuilds the shared `.bynk/tail` directory that a running one reads its source maps from, so a second can leave the first one's frames unmapped until bynk builds per process. Each is also one of a Worker's 10 live-log slots."
+          "maximum": 32,
+          "markdownDescription": "How many Workers one production watch may name. All of a project's Workers are read by one `bynk tail` run (one build, one `wrangler tail` each), so this is a resource guard, not a bynk limit: each Worker is a `wrangler tail` process and one of its 10 live-log slots. A project is watched by one run at a time, because each run rebuilds the `.bynk/tail` directory that another reads its source maps from."
         },
         "bynk.production.idleMinutes": {
           "type": "integer",

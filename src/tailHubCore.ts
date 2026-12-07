@@ -6,10 +6,11 @@
 // Privacy (binding, P1 to P12): a watch starts only when asked; its data is in memory and goes with
 // Stop (per environment) and with the window; the status line says what is being read.
 
-import { buildTailArgs } from "./tailArgsCore";
+import { buildTailArgs, MAX_CONTEXTS, type TailEventKind } from "./tailArgsCore";
 import { type MessageMode } from "./tailRedactCore";
 import { ErrorGroups } from "./tailGroupsCore";
 import { MAX_ATTEMPTS } from "./tailStreamCore";
+import { whenHappened } from "./tailOrderCore";
 import { type Received, type SessionInfo, TailSession, type TailSessionOptions } from "./tailSession";
 import type { ChildProcess } from "node:child_process";
 import { resolveScope, type WorkerGroup } from "./workerGroups";
@@ -18,7 +19,9 @@ import { resolveScope, type WorkerGroup } from "./workerGroups";
 
 export interface ProductionSettings {
   confirmStart: boolean;
-  /** Processes at once; 1 by default until bynk builds per process (3.1, question 6). */
+  /** Workers one watch may name. A run is one `bynk tail` process for all of a project's Workers
+   *  (bynk-lang/bynk#5048), so this bounds the `wrangler tail` children one project's watch starts, each
+   *  of which is also one of a Worker's 10 live-log slots. It is a resource guard, not a bynk limit. */
   maxWorkers: number;
   /** Stop after this many minutes with no event; 0 never stops on idle (P7). */
   idleMinutes: number;
@@ -31,7 +34,7 @@ export interface ProductionSettings {
 
 export const DEFAULT_SETTINGS: ProductionSettings = {
   confirmStart: true,
-  maxWorkers: 1,
+  maxWorkers: 8,
   idleMinutes: 60,
   status: [],
   methods: [],
@@ -51,7 +54,7 @@ export function readSettings(get: (key: string) => unknown): ProductionSettings 
   const rate = get("samplingRate");
   return {
     confirmStart: bool(get("confirmStart"), DEFAULT_SETTINGS.confirmStart),
-    maxWorkers: int(get("maxWorkers"), DEFAULT_SETTINGS.maxWorkers, 1, 4),
+    maxWorkers: int(get("maxWorkers"), DEFAULT_SETTINGS.maxWorkers, 1, MAX_CONTEXTS),
     idleMinutes: int(get("idleMinutes"), DEFAULT_SETTINGS.idleMinutes, 0, 24 * 60),
     status: status === "error" ? ["error"] : [],
     methods: list(get("method")),
@@ -65,16 +68,27 @@ export function readSettings(get: (key: string) => unknown): ProductionSettings 
 export interface WatchRequest {
   root: string;
   environment: string;
-  /** The context (or a Worker group's key) to tail; absent when the project has one Worker. */
-  context?: string;
+  /** The contexts (or Worker groups' keys) to tail, in one run; absent when the project has one Worker. */
+  contexts?: string[];
 }
+
+/** The event kinds the extension asks bynk for (#5050), and so the only ones that reach it. `log` is
+ *  not among them: its text is never read, and what it would give (a count, a sign of life) is not
+ *  worth a line of a Worker's own output crossing the pipe (P3, P5). */
+export const WATCH_EVENTS: readonly TailEventKind[] = ["exception", "request", "tail_info"];
 
 export type Notice =
   | { kind: "started"; environment: string }
   | { kind: "stopped"; environment: string; idle: boolean }
   | { kind: "reconnecting"; environment: string; attempt: number }
   | { kind: "failed"; environment: string; reason: string; context?: string }
-  | { kind: "dropped"; environment: string; oversized: number; overQueue: number };
+  | { kind: "dropped"; environment: string; oversized: number; overQueue: number }
+  /** Cloudflare said it is dropping messages for a Worker (#5046): its counts are incomplete. */
+  | { kind: "overload"; environment: string; worker: string }
+  /** One Worker's `wrangler tail` ended while the others carry on (#5048). */
+  | { kind: "worker-ended"; environment: string; worker: string; code: number }
+  /** The checkout is not the build of the last deploy (#5049): frames may point at the wrong lines. */
+  | { kind: "mapping-differs"; environment: string; worker: string };
 
 export interface HubOptions {
   settings: () => ProductionSettings;
@@ -88,9 +102,9 @@ export interface HubOptions {
   notify?: (notice: Notice) => void;
   /** The summary changed (the status bar). */
   onChange?: () => void;
-  /** Applied events, for the consumers: the production traces (#224) take the `request` events.
-   *  Exceptions are also kept in `groups`. `worker` is the one `tail_started` named. */
-  onEvents?: (environment: string, worker: string | undefined, events: Received[]) => void;
+  /** Applied events, in the order they happened, for the consumers: the production traces (#224) take the
+   *  `request` events. Exceptions are also kept in `groups`. `root` is the project the watch is of. */
+  onEvents?: (environment: string, root: string, events: Received[]) => void;
   /** An environment's data was cleared by Stop (or all of it, when `environment` is undefined): the
    *  consumers forget what they held for it. */
   onCleared?: (environment: string | undefined) => void;
@@ -109,6 +123,8 @@ interface Entry {
   /** Whether this reconnect sequence has been announced; reset when the stream is back, so one
    *  dropped stream is one notice, not one per attempt (the status bar counts the attempts). */
   reconnectAnnounced: boolean;
+  /** Overloads and ended Workers already announced, so each is said once. */
+  announced: Set<string>;
 }
 
 /** What `--context` should name for a Worker the user (or a preset) gave. `bynk tail` has no
@@ -122,6 +138,8 @@ export function resolveWatchContext(name: string, groups: readonly WorkerGroup[]
 
 export interface HubSummary {
   sessions: SessionInfo[];
+  /** Workers being read: those that have started, else those the watches named. */
+  workers: number;
   /** Exceptions seen, summed over the groups (observed, not exact: 3.3, F2). */
   errors: number;
   /** Sampled requests seen. */
@@ -132,6 +150,14 @@ export interface HubSummary {
   /** Whether any session is not stopped. */
   active: boolean;
   idleMinutes: number;
+  /** Workers Cloudflare is dropping messages for now, as `environment/worker`. */
+  overloaded: string[];
+  /** Overloads reported in this watch, over and still going, as evidence that counts are incomplete. */
+  overloadSpans: Array<{ environment: string; worker: string; from: number; to?: number }>;
+  /** Streams that dropped and were read again: counts across each gap are incomplete. */
+  gaps: number;
+  /** Workers whose checkout is not the build of their last deploy (#5049). */
+  mappingDiffers: string[];
 }
 
 export type StartResult = { ok: true } | { ok: false; reason: string };
@@ -158,12 +184,16 @@ export class TailHubCore {
     this.clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
 
+  /** One watch per project: its Workers are one `bynk tail` run. A second run on the same project would
+   *  delete the first one's build directory (`.bynk/tail/workers/`) while it reads its source maps from
+   *  it, so the environment is no part of the key: staging and production of one project are not
+   *  watched at once. */
   private static key(r: WatchRequest): string {
-    return `${r.environment}\u0000${r.context ?? ""}`;
+    return r.root;
   }
 
-  /** Sessions with a process or a retry pending: what counts against `maxWorkers`. A failed one
-   *  has neither, so it does not block starting again (it stays listed until Stop). */
+  /** Sessions with a process or a retry pending. A failed one has neither, so it does not block starting
+   *  again (it stays listed until Stop). */
   private live(): Entry[] {
     return [...this.entries.values()].filter((e) => {
       const state = e.session.info().state;
@@ -176,32 +206,37 @@ export class TailHubCore {
     return [...this.entries.values()].some((e) => e.session.info().state !== "stopped");
   }
 
-  /** Whether another Worker may be started now, and if not, why (the picker says so). */
-  canStart(): StartResult {
+  /** Whether a watch of the project at `root` may be started now, and if not, why (the picker says so). */
+  canStart(root?: string): StartResult {
     if (this.stops > 0) return { ok: false, reason: "a stop is still finishing; try again in a moment." };
-    const max = this.opts.settings().maxWorkers;
-    return this.live().length >= max
-      ? { ok: false, reason: `${max} Worker${max === 1 ? " is" : "s are"} already being watched (\`bynk.production.maxWorkers\`). Stop one first.` }
-      : { ok: true };
+    const taken = root !== undefined ? this.entries.get(root) : undefined;
+    if (taken && this.live().includes(taken)) {
+      return { ok: false, reason: `this project is already being watched (${taken.request.environment}). All of a project's Workers are watched in one run, because each run rebuilds the directory the other reads its source maps from. Stop it first.` };
+    }
+    return { ok: true };
   }
 
-  /** Start a watch. Refuses an argument the allow-list does not accept, a Worker already watched,
-   *  and a start past `maxWorkers`. */
+  /** Start a watch. Refuses an argument the allow-list does not accept, a project already watched, and
+   *  more Workers than `maxWorkers`. */
   start(request: WatchRequest): StartResult {
     const settings = this.opts.settings();
+    const max = settings.maxWorkers;
+    if ((request.contexts?.length ?? 0) > max) {
+      return { ok: false, reason: `${request.contexts?.length} Workers were asked for and \`bynk.production.maxWorkers\` is ${max}. Each is a \`wrangler tail\` process and one of the Worker's 10 live-log slots; choose fewer, or raise the setting.` };
+    }
     const built = buildTailArgs({
       root: request.root,
       environment: request.environment,
-      context: request.context,
+      ...(request.contexts !== undefined ? { contexts: request.contexts } : {}),
       status: settings.status,
       methods: settings.methods,
       samplingRate: settings.samplingRate,
+      events: WATCH_EVENTS,
+      omitText: settings.messages === "hidden",
     });
     if (!built.ok) return built;
     const key = TailHubCore.key(request);
-    const existing = this.entries.get(key);
-    if (existing && this.live().includes(existing)) return { ok: false, reason: "that Worker is already being watched" };
-    const room = this.canStart();
+    const room = this.canStart(request.root);
     if (!room.ok) return room;
 
     const entry: Entry = {
@@ -210,14 +245,15 @@ export class TailHubCore {
       droppedAnnounced: false,
       startedAt: this.now(),
       reconnectAnnounced: false,
+      announced: new Set(),
       session: new TailSession({
         environment: request.environment,
-        context: request.context,
+        ...(request.contexts !== undefined ? { contexts: request.contexts } : {}),
         spawn: () => this.opts.spawn(built.args, request.root),
         messages: settings.messages,
         now: this.now,
         random: this.opts.random,
-        onEvents: (batch) => this.apply(request.environment, entry.session.info().worker, batch),
+        onEvents: (batch) => this.apply(request.environment, request.root, batch),
         onChange: (info) => this.sessionChanged(entry, info),
         ...this.opts.sessionOptions,
       }),
@@ -269,8 +305,16 @@ export class TailHubCore {
     let errors = 0;
     for (const g of this.groups.all()) errors += g.count;
     const sum = (f: (s: SessionInfo) => number) => sessions.reduce((a, s) => a + f(s), 0);
+    const live = sessions.filter((s) => s.state !== "stopped");
+    const named = (s: SessionInfo) => (s.workers.length > 0 ? s.workers.filter((w) => w.endedCode === undefined).length : (s.contexts?.length ?? 1));
+    const key = (s: SessionInfo, worker: string) => `${s.environment}/${worker}`;
     return {
       sessions,
+      workers: live.reduce((a, s) => a + named(s), 0),
+      overloaded: live.flatMap((s) => s.workers.filter((w) => w.overloaded).map((w) => key(s, w.worker))),
+      overloadSpans: sessions.flatMap((s) => s.overloads.map((o) => ({ environment: s.environment, worker: o.worker, from: o.from, ...(o.to !== undefined ? { to: o.to } : {}) }))),
+      gaps: sessions.reduce((a, s) => a + s.gaps.length, 0),
+      mappingDiffers: live.flatMap((s) => s.workers.filter((w) => w.mapping === "differs").map((w) => key(s, w.worker))),
       errors,
       requests: this.requests,
       groups: this.groups.size,
@@ -286,6 +330,18 @@ export class TailHubCore {
     return this.requestsByEnvironment.get(environment) ?? 0;
   }
 
+  /** What the last deploy recorded as `trace_sample` for the Workers of `environment` that say so (#5052): a
+   *  fraction when they agree, `"mixed"` when they do not, undefined when none does. Never "off": a lock
+   *  that records none looks the same as one that does not say. */
+  deployedSampling(environment: string): number | "mixed" | undefined {
+    const rates = new Set<number>();
+    for (const e of this.entries.values()) {
+      if (e.request.environment !== environment || e.session.info().state === "stopped") continue;
+      for (const w of e.session.info().workers) if (w.traceSample !== undefined) rates.add(w.traceSample);
+    }
+    return rates.size === 0 ? undefined : rates.size === 1 ? [...rates][0] : "mixed";
+  }
+
   /** The environments with a session that is not over, in the order they started. */
   environments(): string[] {
     return [...new Set([...this.entries.values()].filter((e) => e.session.info().state !== "stopped").map((e) => e.request.environment))];
@@ -297,9 +353,16 @@ export class TailHubCore {
    *  watched by exactly one session answers with its root, and an ambiguous one with none. */
   rootOf(environment: string, worker: string): string | undefined {
     const inEnvironment = [...this.entries.values()].filter((e) => e.request.environment === environment);
-    const exact = inEnvironment.find((e) => e.session.info().worker === worker);
+    const exact = inEnvironment.find((e) => e.session.info().workers.some((w) => w.worker === worker));
     if (exact) return exact.request.root;
     return inEnvironment.length === 1 ? inEnvironment[0].request.root : undefined;
+  }
+
+  /** The one Worker a project's watch has read from, or undefined when it has none yet or several: what an
+   *  event that does not name its Worker may be attributed to. */
+  soleWorker(root: string): string | undefined {
+    const workers = this.entries.get(root)?.session.info().workers ?? [];
+    return workers.length === 1 ? workers[0].worker : undefined;
   }
 
   /** When the earliest live watch started. */
@@ -319,16 +382,18 @@ export class TailHubCore {
     void this.stop();
   }
 
-  private apply(environment: string, worker: string | undefined, batch: Received[]): void {
+  private apply(environment: string, root: string, batch: Received[]): void {
     this.touch();
-    for (const { event, at } of batch) {
-      if (event.event === "exception") this.groups.add(environment, event, at);
+    for (const received of batch) {
+      const { event } = received;
+      // Dated by when it happened where bynk said so (#5045), else by when it arrived.
+      if (event.event === "exception") this.groups.add(environment, event, whenHappened(received));
       else if (event.event === "request") {
         this.requests += 1;
         this.requestsByEnvironment.set(environment, (this.requestsByEnvironment.get(environment) ?? 0) + 1);
       }
     }
-    this.opts.onEvents?.(environment, worker, batch);
+    this.opts.onEvents?.(environment, root, batch);
     // Drops happen without a state change (the framer and the queue count them), so look here too.
     for (const entry of this.entries.values()) this.noteDropped(entry, entry.session.info());
     this.opts.onChange?.();
@@ -339,6 +404,28 @@ export class TailHubCore {
     if (entry.droppedAnnounced || (info.counters.oversized === 0 && info.counters.overQueue === 0)) return;
     entry.droppedAnnounced = true;
     this.opts.notify?.({ kind: "dropped", environment: info.environment, oversized: info.counters.oversized, overQueue: info.counters.overQueue });
+  }
+
+  /** Say once each: Cloudflare is overloaded for a Worker, a Worker's tail ended, a checkout is not what
+   *  was deployed. A tail of the same Worker that starts again is a new episode. */
+  private noteWorkers(entry: Entry, info: SessionInfo): void {
+    for (const w of info.workers) {
+      const overload = `overload\u0000${w.worker}`;
+      if (w.overloaded && !entry.announced.has(overload)) {
+        entry.announced.add(overload);
+        this.opts.notify?.({ kind: "overload", environment: info.environment, worker: w.worker });
+      } else if (!w.overloaded) entry.announced.delete(overload);
+      const ended = `ended\u0000${w.worker}`;
+      if (w.endedCode !== undefined && !entry.announced.has(ended)) {
+        entry.announced.add(ended);
+        this.opts.notify?.({ kind: "worker-ended", environment: info.environment, worker: w.worker, code: w.endedCode });
+      } else if (w.endedCode === undefined) entry.announced.delete(ended);
+      const mapping = `mapping\u0000${w.worker}`;
+      if (w.mapping === "differs" && !entry.announced.has(mapping)) {
+        entry.announced.add(mapping);
+        this.opts.notify?.({ kind: "mapping-differs", environment: info.environment, worker: w.worker });
+      }
+    }
   }
 
   private sessionChanged(entry: Entry, info: SessionInfo): void {
@@ -353,6 +440,7 @@ export class TailHubCore {
     } else if (info.state === "failed") {
       this.opts.notify?.({ kind: "failed", environment: info.environment, reason: info.reason ?? "it stopped", ...(info.context !== undefined ? { context: info.context } : {}) });
     }
+    this.noteWorkers(entry, info);
     this.noteDropped(entry, info);
     this.opts.onChange?.();
   }
@@ -375,8 +463,9 @@ export class TailHubCore {
     }, Math.max(wait, 1000));
   }
 
-  /** Time since anything was last read from any session (logs count: a quiet Worker is not an
-   *  idle watch, a stream with no event at all is). */
+  /** Time since anything was last read from any session: an exception, a sampled request, an overload
+   *  message or a Worker's start. Log lines are not requested (#5050), so a Worker that only logs is
+   *  idle here; a stream with nothing at all is too. */
   private quietFor(): number {
     let last = this.lastActivity;
     for (const e of this.entries.values()) last = Math.max(last, e.session.info().lastActivity);
@@ -410,7 +499,7 @@ export function consentText(input: ConsentInput): { message: string; detail: str
     detail: [
       `Reads exceptions and sampled request traces from ${workers} through \`bynk tail\`. It is kept in memory only, never saved, is cleared when you stop, and ${idle}.`,
       "Wrangler uses the Cloudflare account it is logged in to (or CLOUDFLARE_ACCOUNT_ID); the extension never stores, reads or asks for a credential.",
-      "Cost and limits: tailing is not stored by Cloudflare and is not documented as billed. It takes one of a Worker's 10 live-log slots, counted with dashboard sessions and other tails, so two windows are two slots. Under heavy traffic Cloudflare may drop messages without saying so, so counts are lower bounds. A sampled request adds one log line to the Worker (it counts toward Workers Logs if that is enabled). Starting rebuilds the project once.",
+      "Cost and limits: tailing is not stored by Cloudflare and is not documented as billed. It takes one of a Worker's 10 live-log slots, counted with dashboard sessions and other tails, so two windows are two slots. Under heavy traffic Cloudflare may drop messages; it sends an overload message when it does, and the counts are then marked incomplete. A sampled request adds one log line to the Worker (it counts toward Workers Logs if that is enabled). Starting rebuilds the project once, and all of a project's Workers you choose are read by one run.",
       ...(input.samplingLine ? [input.samplingLine] : []),
       "Lines are mapped through the code in your working copy, which may differ from what is deployed.",
       "Redaction of exception text is best effort.",
@@ -420,7 +509,7 @@ export function consentText(input: ConsentInput): { message: string; detail: str
 
 /** The status bar's text and tooltip (4.3): present exactly while a session exists, so its presence
  *  answers "is this streaming?". */
-export function describeStatus(s: HubSummary): { text: string; tooltip: string; warn: boolean } {
+export function describeStatus(s: HubSummary, fmt: (ms: number) => string = defaultTime): { text: string; tooltip: string; warn: boolean } {
   const live = s.sessions.filter((x) => x.state !== "stopped");
   const envs = [...new Set(live.map((x) => x.environment))];
   const worst = (state: SessionInfo["state"]) => live.filter((x) => x.state === state);
@@ -432,17 +521,54 @@ export function describeStatus(s: HubSummary): { text: string; tooltip: string; 
   else if (reconnecting.length > 0) detail = `reconnecting (${reconnecting[0].attempt ?? 1} of ${MAX_ATTEMPTS})`;
   else if (starting.length > 0) detail = "starting…";
   else detail = `${s.errors} error${s.errors === 1 ? "" : "s"}`;
-  const workers = live.length;
   const dropped = s.oversized + s.overQueue > 0;
   const where = envs.length === 1 ? envs[0] : `${envs.length} environments`;
-  const text = `$(broadcast) Production: ${where} · ${workers} Worker${workers === 1 ? "" : "s"} · ${detail}`;
+  const overloaded = s.overloaded.length > 0;
+  const text = `$(broadcast) Production: ${where} · ${s.workers} Worker${s.workers === 1 ? "" : "s"} · ${detail}`;
   const idle = s.idleMinutes > 0 ? `stops after ${s.idleMinutes} minutes idle` : "no idle stop";
-  const lines = [
-    `Reading exceptions and sampled request traces from ${envs.join(", ")} through \`bynk tail\`; kept in memory only; ${idle}.`,
-    "Counts are observed: Cloudflare may drop messages under load.",
-  ];
+  const lines = [`Reading exceptions and sampled request traces from ${envs.join(", ")} through \`bynk tail\`; kept in memory only; ${idle}.`, ...workerLines(live)];
+  // What is said about the counts is evidence: an overload Cloudflare reported (#5046), or a gap where the
+  // stream was down. With neither, the counts are what the stream delivered.
+  lines.push(...completenessLines(s, fmt));
+  if (s.mappingDiffers.length > 0) {
+    lines.push(`The checkout is not the build last deployed for ${s.mappingDiffers.join(", ")}: lines may not match the deployed code.`);
+  }
   if (dropped) lines.push(`Dropped here: ${s.oversized} oversized, ${s.overQueue} over the queue.`);
-  return { text, tooltip: lines.join("\n"), warn: failed.length + reconnecting.length > 0 || dropped };
+  const ended = live.flatMap((x) => x.workers.filter((w) => w.endedCode !== undefined).map((w) => w.worker));
+  if (ended.length > 0) lines.push(`Its tail ended for ${ended.join(", ")}.`);
+  return { text, tooltip: lines.join("\n"), warn: failed.length + reconnecting.length > 0 || dropped || overloaded || ended.length > 0 };
+}
+
+/** The Workers a watch reads, as bynk named them on `tail_started`: environment and deployed script (#5047). */
+function workerLines(live: readonly SessionInfo[]): string[] {
+  const all = live.flatMap((x) => x.workers.map((w) => ({ environment: w.environment ?? x.environment, w })));
+  const shown = all.slice(0, MAX_WORKER_LINES).map(({ environment, w }) => `${environment}: ${w.script ?? w.worker}${w.context && w.context !== w.script ? ` (${w.context})` : ""}`);
+  if (all.length > MAX_WORKER_LINES) shown.push(`and ${all.length - MAX_WORKER_LINES} more`);
+  return shown;
+}
+
+/** Workers listed in the tooltip before "and n more". */
+const MAX_WORKER_LINES = 6;
+
+const defaultTime = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** The sentences about whether the counts are complete: from an overload Cloudflare reported, from a gap
+ *  in the stream, or neither. */
+export function completenessLines(s: Pick<HubSummary, "overloaded" | "overloadSpans" | "gaps">, fmt: (ms: number) => string = defaultTime): string[] {
+  const lines: string[] = [];
+  const now = s.overloaded;
+  for (const span of s.overloadSpans) {
+    const key = `${span.environment}/${span.worker}`;
+    const ongoing = span.to === undefined && now.includes(key);
+    lines.push(
+      ongoing
+        ? `Cloudflare is dropping messages for ${span.worker} (since ${fmt(span.from)}): counts for it are incomplete.`
+        : `Cloudflare dropped messages for ${span.worker} (${fmt(span.from)}${span.to !== undefined ? ` to ${fmt(span.to)}` : ""}): counts across it are incomplete.`,
+    );
+  }
+  if (s.gaps > 0) lines.push(`The stream dropped ${s.gaps === 1 ? "once" : `${s.gaps} times`} and was read again: events in the gap were not seen, so counts are incomplete.`);
+  if (lines.length === 0) lines.push("Cloudflare has reported no overload; counts are what the stream delivered.");
+  return lines;
 }
 
 /** A notice as the one sentence an information message says. */
@@ -458,5 +584,11 @@ export function noticeText(n: Notice): string {
       return `The production watch on ${n.environment} stopped: ${n.reason}.`;
     case "dropped":
       return `Production events on ${n.environment} are being dropped here (${n.oversized} oversized, ${n.overQueue} over the queue). Counts are lower bounds.`;
+    case "overload":
+      return `Cloudflare is dropping messages for ${n.worker} on ${n.environment}: its counts are incomplete until it says it has stopped.`;
+    case "worker-ended":
+      return `The tail of ${n.worker} on ${n.environment} ended (exit code ${n.code}); the other Workers are still being watched.`;
+    case "mapping-differs":
+      return `The code in your working copy is not the build last deployed for ${n.worker} on ${n.environment}, so lines may not match what is running.`;
   }
 }

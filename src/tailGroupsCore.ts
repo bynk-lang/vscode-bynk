@@ -95,8 +95,9 @@ export class ErrorGroups {
     return this.groups.size;
   }
 
-  /** Record one exception seen in `environment` at `now` (the extension's clock). Returns its
-   *  group. */
+  /** Record one exception seen in `environment` that happened at `now`: its own time where bynk gave
+   *  one (#5045), else when it was received. It may be older than ones already recorded (Workers of one
+   *  run interleave), and is counted in the minute it happened. Returns its group. */
   add(environment: string, e: TailException, now: number): ErrorGroup {
     const top = topBynkFrame(e.frames);
     const normalised = normaliseMessage(e.message);
@@ -122,10 +123,13 @@ export class ErrorGroups {
         occurrences: [],
       };
     }
-    roll(g, minute);
+    roll(g, minute); // only ever forward: an older event does not move the hour back
     g.count += 1;
-    g.lastSeen = now;
-    g.buckets[BUCKETS - 1] += 1;
+    g.firstSeen = Math.min(g.firstSeen, now);
+    g.lastSeen = Math.max(g.lastSeen, now);
+    // In the minute it happened; one from before the hour is counted and in no bucket.
+    const slot = BUCKETS - 1 - (g.bucketMinute - minute);
+    if (slot >= 0) g.buckets[slot] += 1;
     const occurrence: Occurrence = {
       at: now,
       method: e.method,
@@ -136,7 +140,7 @@ export class ErrorGroups {
       ...(e.nameDetail !== undefined ? { nameDetail: e.nameDetail } : {}),
       frames: e.frames,
     };
-    g.occurrences = [...g.occurrences, occurrence].slice(-MAX_OCCURRENCES);
+    g.occurrences = [...g.occurrences, occurrence].sort((a, b) => a.at - b.at).slice(-MAX_OCCURRENCES);
     this.groups.set(key, g);
     while (this.groups.size > this.maxGroups) {
       const oldest = this.groups.keys().next().value;

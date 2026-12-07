@@ -62,14 +62,14 @@ describe("TailSession against the stand-in bynk", function () {
   const runs = () => log().filter((e) => e.argv?.[0] === "tail");
   const grandchildren = () => log().flatMap((e) => (e.grandchild ? [e.grandchild] : []));
 
-  function make(mode: string, over: Partial<TailSessionOptions> = {}, extra: NodeJS.ProcessEnv = {}) {
+  function make(mode: string, over: Partial<TailSessionOptions> = {}, extra: NodeJS.ProcessEnv = {}, contexts: string[] = ["shop.orders"]) {
     const events: Received[] = [];
     const changes: SessionInfo[] = [];
-    const built = buildTailArgs({ root: project, environment: "staging", context: "shop.orders" });
+    const built = buildTailArgs({ root: project, environment: "staging", contexts, events: ["exception", "request", "tail_info"] });
     assert.ok(built.ok);
     const session = new TailSession({
       environment: "staging",
-      context: "shop.orders",
+      contexts,
       spawn: () => spawnTree(FAKE, built.ok ? built.args : [], { cwd: project, env: env(mode, extra) }),
       tickMs: 10,
       killGraceMs: 400,
@@ -122,7 +122,7 @@ describe("TailSession against the stand-in bynk", function () {
     );
     assert.ok(events.every((e) => typeof e.at === "number" && e.at > 0), "stamped with the extension's own clock");
     assert.ok(!JSON.stringify(events).includes('"text"'), "no log text anywhere in what was kept");
-    assert.deepStrictEqual(runs()[0].argv, ["tail", project, "--env", "staging", "--context", "shop.orders", "--format", "json"]);
+    assert.deepStrictEqual(runs()[0].argv, ["tail", project, "--env", "staging", "--context", "shop.orders", "--format", "json", "--events", "exception,request,tail_info"]);
     assert.ok(changes.some((c) => c.state === "starting") && changes.some((c) => c.state === "streaming"));
 
     const pid = runs()[0].pid!;
@@ -233,5 +233,56 @@ describe("TailSession against the stand-in bynk", function () {
     // Where text could land: what the session hands out. The recorded log texts are not in it.
     const handed = JSON.stringify([session.info(), events]);
     for (const text of ["saved", "failed {", "slow"]) assert.ok(!handed.includes(text), text);
+  });
+
+  it("drops what a reconnect delivers twice, by the events' own time, and keeps what is new", async () => {
+    const { session, events } = make("replay");
+    session.start();
+    await until(() => events.length, (n) => n >= 4, "the events of both runs", 15_000);
+    await new Promise((r) => setTimeout(r, 150));
+    // Run 1: exception, request, exception. Run 2 sends the same three again, then a new exception.
+    assert.deepStrictEqual(
+      events.map((e) => (e.event.event === "exception" ? e.event.message : e.event.event)),
+      ["one", "request", "three", "four"],
+    );
+    assert.strictEqual(session.info().duplicates, 3);
+    assert.strictEqual(runs().length, 2);
+  });
+
+  it("reads every Worker of a run: a tail_started for each, and the one that ended is marked while the run goes on", async () => {
+    const { session } = make("ended", {}, {}, ["shop.orders", "shop.pay"]);
+    session.start();
+    await until(() => session.info().workers.find((w) => w.endedCode !== undefined), (w) => w !== undefined, "the ended Worker");
+    const info = session.info();
+    assert.deepStrictEqual(info.workers.map((w) => [w.worker, w.endedCode]), [["staging-shop-orders", undefined], ["staging-shop-pay", 1]]);
+    assert.strictEqual(info.worker, "staging-shop-orders", "`worker` is the first");
+    assert.strictEqual(info.state, "streaming", "one Worker's tail ending is not the run ending");
+    assert.deepStrictEqual(info.workers.map((w) => [w.environment, w.script, w.mapping]), [["staging", "staging-shop-orders", "same"], ["staging", "staging-shop-pay", "same"]]);
+    assert.deepStrictEqual(runs().map((r) => r.argv![5]), ["shop.orders,shop.pay"], "one process for both");
+  });
+
+  it("records an overload and its end by the event's time, and clears it when the stream drops", async () => {
+    const { session } = make("overload");
+    session.start();
+    await until(() => session.info().overloads[0]?.to, (to) => to !== undefined, "the overload to end");
+    const info = session.info();
+    assert.deepStrictEqual(info.overloads, [{ worker: "staging-shop-orders", from: 1788000001000, to: 1788000002000 }]);
+    assert.strictEqual(info.workers[0].overloaded, false);
+  });
+
+  it("applies a batch in the order things happened across Workers", async () => {
+    const { session, events } = make("unordered", {}, {}, ["shop.orders", "shop.pay"]);
+    session.start();
+    await until(() => events.length, (n) => n >= 3, "the three exceptions");
+    assert.deepStrictEqual(events.map((e) => (e.event as { route: string }).route), ["/early", "/middle", "/late"]);
+  });
+
+  it("says a bynk that rejects --events needs updating, and runs nothing without it", async () => {
+    const { session } = make("old");
+    session.start();
+    await until(() => session.info().state, (st) => st === "failed", "the refusal");
+    assert.match(session.info().reason ?? "", /^needs a newer bynk: /);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.strictEqual(runs().length, 1);
   });
 });

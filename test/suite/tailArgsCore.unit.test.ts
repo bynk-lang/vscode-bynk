@@ -2,7 +2,7 @@
 
 import * as assert from "assert";
 
-import { buildTailArgs } from "../../src/tailArgsCore";
+import { buildTailArgs, MAX_CONTEXTS, NEEDS_NEWER_TAIL, tailFlagRefusal } from "../../src/tailArgsCore";
 
 const base = { root: "/work/shop", environment: "staging" };
 const args = (input: Parameters<typeof buildTailArgs>[0]) => {
@@ -61,5 +61,35 @@ describe("buildTailArgs", () => {
   it("accepts the names bynk uses", () => {
     for (const environment of ["default", "staging", "prod-eu.1", "A_b"]) args({ ...base, environment });
     for (const context of ["shop.orders", "shop-orders", "core"]) args({ ...base, context });
+  });
+
+  it("names several contexts in one run, with a comma, and never two runs", () => {
+    assert.deepStrictEqual(args({ ...base, contexts: ["shop.orders", "shop-pay"] }), ["tail", "/work/shop", "--env", "staging", "--context", "shop.orders,shop-pay", "--format", "json"]);
+    refused({ ...base, contexts: ["a", "a"] });
+    refused({ ...base, contexts: ["a,b"] });
+    refused({ ...base, contexts: ["-a"] });
+    refused({ ...base, context: "a", contexts: ["b"] });
+    refused({ ...base, contexts: Array.from({ length: MAX_CONTEXTS + 1 }, (_, i) => `c${i}`) });
+  });
+
+  it("asks for the event kinds it names, once each, and for no text", () => {
+    assert.deepStrictEqual(args({ ...base, events: ["exception", "request", "tail_info", "exception"], omitText: true }), [
+      "tail", "/work/shop", "--env", "staging", "--format", "json", "--events", "exception,request,tail_info", "--omit-text",
+    ]);
+    assert.deepStrictEqual(args({ ...base, events: [] }), args(base), "none named is all, as bynk reads it");
+    refused({ ...base, events: ["everything" as never] });
+  });
+
+  it("puts the bynk flags before `--`, so none reaches Wrangler", () => {
+    const a = args({ ...base, events: ["exception"], omitText: true, status: ["error"] });
+    assert.ok(a.indexOf("--events") < a.indexOf("--") && a.indexOf("--omit-text") < a.indexOf("--"));
+  });
+
+  it("says needs a newer bynk for a bynk that rejects the flags, and only for those", () => {
+    assert.strictEqual(tailFlagRefusal(["error: unexpected argument '--events' found"]), NEEDS_NEWER_TAIL);
+    assert.strictEqual(tailFlagRefusal(["error: unexpected argument '--omit-text' found"]), NEEDS_NEWER_TAIL);
+    assert.strictEqual(tailFlagRefusal(["error: unexpected argument '--whatever' found"]), undefined);
+    assert.strictEqual(tailFlagRefusal(["wrangler: not logged in"]), undefined);
+    assert.match(NEEDS_NEWER_TAIL, /^needs a newer bynk/);
   });
 });

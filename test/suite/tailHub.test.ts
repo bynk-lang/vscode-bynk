@@ -102,7 +102,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     assert.ok(s.requests >= 2, "the sampled requests were counted");
     const [run] = tails();
     assert.deepStrictEqual(run.argv!.slice(0, 2).map((a, i) => (i === 0 ? a : "<root>")), ["tail", "<root>"]);
-    assert.deepStrictEqual(run.argv!.slice(2), ["--env", "staging", "--context", "shop.orders", "--format", "json"]);
+    assert.deepStrictEqual(run.argv!.slice(2), ["--env", "staging", "--context", "shop.orders", "--format", "json", "--events", "exception,request,tail_info"]);
 
     await stop();
     await waitFor(running, (l) => l.length === 0, "the child and its process tree to exit", 20_000);
@@ -164,7 +164,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     await waitFor(summary, (s) => s.hasStatusItem, "the watch to start", 30_000);
   });
 
-  it("allows one Worker by default: a second watch is refused and says why", async () => {
+  it("watches a project once: a second watch of it is refused and says why, whichever Worker", async () => {
     await vscode.commands.executeCommand("bynk.production.watch", WATCH);
     await waitFor(summary, (s) => s.sessions.length === 1, "the first watch", 30_000);
     // The stand-in logs its own start a moment after the spawn: wait for it, so the count below
@@ -173,7 +173,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     const said: string[] = [];
     window.showInformationMessage = (m: string) => (said.push(m), Promise.resolve(undefined));
     await vscode.commands.executeCommand("bynk.production.watch", { environment: "staging", context: "shop.pay" });
-    assert.ok(said.some((m) => /maxWorkers/.test(m)), `said: ${said.join(" | ")}`);
+    assert.ok(said.some((m) => /already being watched/.test(m) && /build/.test(m)), `said: ${said.join(" | ")}`);
     assert.strictEqual((await summary()).sessions.length, 1);
     await new Promise((r) => setTimeout(r, 1000)); // time enough for a second process to have logged
     assert.strictEqual(pids().length, 1, "no second process");

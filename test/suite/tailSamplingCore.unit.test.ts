@@ -79,6 +79,15 @@ describe("productionNote (5.5: configured, apart from seen)", () => {
     assert.match(productionNote({ environments: [{ name: "qa", sampling: { kind: "absent" }, seen: 1 }] }) ?? "", /no sampling found in bynk.toml; 1 sampled request seen/);
     assert.match(productionNote({ environments: [{ name: "a", sampling: { kind: "off" }, seen: 0 }, { name: "b", sampling: { kind: "rate", rate: 1 }, seen: 2 }] }) ?? "", /Production a: .*Production b: sampling configured at 100%/);
   });
+  it("says what the last deploy recorded (#5052), apart from what bynk.toml says now and what was seen", () => {
+    const note = (sampling: never, deployed: number | "mixed" | undefined) => productionNote({ environments: [{ name: "staging", sampling, seen: 2, deployed }] });
+    assert.strictEqual(note({ kind: "rate", rate: 0.01 } as never, 0.01), "Production staging: sampling deployed at 1% (recorded at the last deploy); 2 sampled requests seen in this watch.");
+    assert.match(note({ kind: "rate", rate: 0.05 } as never, 0.01) ?? "", /deployed at 1% .*; bynk.toml now says 5%, which takes effect at the next deploy; 2 sampled/);
+    assert.match(note({ kind: "absent" } as never, 0.01) ?? "", /deployed at 1% .*; bynk.toml has none now;/);
+    assert.match(note({ kind: "rate", rate: 0.01 } as never, "mixed") ?? "", /different sampling rates; sampling configured at 1%/);
+    assert.ok(!/deployed/.test(note({ kind: "rate", rate: 0.01 } as never, undefined) ?? ""), "the lock says nothing: nothing is claimed about what is deployed");
+    assert.ok(!/is on|enabled|off/.test(note({ kind: "absent" } as never, 0.01) ?? ""));
+  });
   it("is nothing when nothing is watched", () => {
     assert.strictEqual(productionNote(undefined), undefined);
     assert.strictEqual(productionNote({ environments: [] }), undefined);
