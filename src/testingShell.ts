@@ -75,7 +75,17 @@ export function registerTesting(context: vscode.ExtensionContext, hub: ViewRefre
   // v0.78: eager discovery, so the test items (and the gutter glyphs and CodeLens) exist whenever a
   // `.bynk` file is on screen. The body debounces and discovers; these only ask.
   const isBynk = (d?: vscode.TextDocument): d is vscode.TextDocument => d?.languageId === "bynk";
-  const schedule = (doc: vscode.TextDocument): void => void withBody((b) => b.schedule(doc));
+  // Discovery compiles files on disk only, so other schemes (untitled, git, notebook cells) must not load the body.
+  // After a failed load these triggers stay quiet (each would repeat the error message on every tab switch);
+  // the run, debug and refresh handlers still report it.
+  let loadFailed = false;
+  const schedule = (doc: vscode.TextDocument): void => {
+    if (doc.uri.scheme !== "file" || loadFailed) return;
+    void feature.ensureLoaded().then((ok) => {
+      if (ok && body) body.schedule(doc);
+      else loadFailed = true;
+    });
+  };
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((d) => isBynk(d) && schedule(d)),
     vscode.window.onDidChangeActiveTextEditor((e) => e && isBynk(e.document) && schedule(e.document)),
