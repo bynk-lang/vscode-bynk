@@ -27,6 +27,7 @@ import { assertLocalArg, assertLocalWork } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { requestArchitectureModel } from "./architectureMap";
+import { archExpand, architectureRefusal } from "./lmArchitectureCore";
 import type * as LmBook from "./lmBook";
 import type { BookSource, ParsedBook } from "./lmBook";
 import { requireFeature } from "./lazyFeature";
@@ -130,7 +131,13 @@ class DocumentationTool implements vscode.LanguageModelTool<{ file: string }> {
   }
 }
 
-class ArchitectureTool implements vscode.LanguageModelTool<{ file?: string }> {
+interface ArchitectureInput {
+  file?: string;
+  context?: string;
+  event?: string;
+}
+
+class ArchitectureTool implements vscode.LanguageModelTool<ArchitectureInput> {
   constructor(
     private readonly getClient: GetClient,
     private readonly hub: ViewRefresh,
@@ -140,8 +147,9 @@ class ArchitectureTool implements vscode.LanguageModelTool<{ file?: string }> {
     return { invocationMessage: "Reading the Bynk project's architecture" };
   }
 
-  async invoke(options: vscode.LanguageModelToolInvocationOptions<{ file?: string }>) {
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<ArchitectureInput>) {
     const client = clientFor(this.getClient, "architectureModel");
+    const expand = archExpand(options.input);
     const uri = await projectFile(options.input.file);
     const model = await requestArchitectureModel(client, this.hub, uri.toString());
     if (!model) {
@@ -150,7 +158,11 @@ class ArchitectureTool implements vscode.LanguageModelTool<{ file?: string }> {
           "project, or the project has not been analysed yet.\n",
       );
     }
-    return textResult(capText(renderArchitecture(model, relPath), maxChars(options)));
+    const refusal = architectureRefusal(model, expand);
+    if (refusal) return textResult(refusal);
+    return textResult(
+      capText(renderArchitecture(model, relPath, expand), maxChars(options), "Pass `context` or `event` to expand just one."),
+    );
   }
 }
 

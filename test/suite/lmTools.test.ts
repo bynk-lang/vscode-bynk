@@ -138,6 +138,21 @@ describe("Bynk language-model tools (#2463)", () => {
     assert.ok(text.includes("- service `api`: 1 handler(s)"), text);
   });
 
+  it("bynk_get_architecture takes `context` and `event`, and refuses a name it does not know (#344)", async function () {
+    this.timeout(60_000);
+    const file = "src/lm_service.bynk";
+    await invokeUntil("bynk_get_architecture", { file }, (t) => t.includes("`fixture.lm_service`"));
+    // `context` expands that unit; an unknown one is refused with the known names.
+    const ctx = await invoke("bynk_get_architecture", { file, context: "fixture.lm_service" });
+    assert.ok(ctx.includes("`fixture.lm_service`"), ctx);
+    assert.ok(!ctx.includes("needs a newer bynk"), ctx);
+    const noCtx = await invoke("bynk_get_architecture", { file, context: "no.such_unit" });
+    assert.match(noCtx, /No context or adapter named `no\.such_unit`\. Known: .*fixture\.lm_service/);
+    // `event` is answered, or refused with the events the project has.
+    const noEvent = await invoke("bynk_get_architecture", { file, event: "NoSuchEvent" });
+    assert.match(noEvent, /No event named `NoSuchEvent`\. Known: /);
+  });
+
   it("bynk_get_wire_contract describes the handler on a line", async function () {
     this.timeout(60_000);
     const text = await invokeUntil("bynk_get_wire_contract", { file: "src/lm_service.bynk", line: 6 }, (t) =>

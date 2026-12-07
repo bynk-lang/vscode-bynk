@@ -369,7 +369,7 @@
         "toolReferenceName": "bynkArchitecture",
         "displayName": "Bynk architecture",
         "userDescription": "The Bynk project's contexts, services, agents, capabilities and dependencies.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's.",
+        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's. It also lists the events (who emits and who subscribes) and each context's capability uses as counts and names: pass `context` to list each of that context's handlers' uses, or `event` to list every emitter and subscriber of that event.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -381,6 +381,14 @@
             "file": {
               "type": "string",
               "description": "Any `.bynk` file in the project, relative to the workspace folder (or absolute)."
+            },
+            "context": {
+              "type": "string",
+              "description": "A context or adapter name (for example `shop.orders`): list each of its handlers' capability uses, with the suites that stub them."
+            },
+            "event": {
+              "type": "string",
+              "description": "An event name (`Pinged` or `owner.Pinged`): list every emitter and subscriber of it, with the delivery kind."
             }
           }
         },

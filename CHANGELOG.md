@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **`bynk_get_architecture` takes `context` and `event` (#344).** The language-model tool now summarises the project's events (emitters and subscribers, as counts and unit names) and each context's capability uses, as `bynk mcp` does (bynk-lang/bynk#3605). Pass `context` (a unit name) to list each of its handlers' uses and the suites that stub them, or `event` (`Pinged` or `owner.Pinged`) to list every emitter and subscriber with its delivery. An unknown name is refused with the names the project has, and a language server whose model carries no uses or events says it needs a newer bynk. `npm run check:contract` now holds this tool's input schema to the contract too.
+
 ### Changed
 
 - **The extension now needs `bynk` v0.909.1 or newer.** `bynkServerMinVersion` moves from v0.902.18 to the current pin. An older language server gets the "needs a newer bynk" error with the ways to update it. The golden fixtures for `bynk/typeModel` and `bynk migrate status` are the v0.909.1 output, and the test code and the contract check that kept an older shape of each are gone.
