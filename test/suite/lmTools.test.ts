@@ -190,6 +190,47 @@ describe("Bynk language-model tools (#2463)", () => {
     }
   });
 
+  // #299: S1's `detail`, `section` and `releases` pass through to `bynk book`.
+  it("bynk_search_book: a titles search then a section fetch round-trips through `bynk book`", async function () {
+    this.timeout(60_000);
+    const fake = await useFakeBynk();
+    try {
+      const titles = await invoke("bynk_search_book", { query: "refined types", detail: "titles", releases: true });
+      assert.ok(titles.includes("`reference/types#refined-types`"), titles);
+      const id = /`([^`]+#[^`]+)`/.exec(titles)![1];
+      const section = await invoke("bynk_search_book", { section: id });
+      assert.ok(section.includes("A refined type adds a `where` predicate (fake section)."), section);
+      const argv = fake.read().map((e) => e.argv);
+      assert.ok(argv.some((a) => a?.[0] === "book" && a.includes("--search=refined types") && a.includes("--detail=titles") && a.includes("--releases")), JSON.stringify(argv));
+      assert.ok(argv.some((a) => a?.[0] === "book" && a.includes(`--section=${id}`)), JSON.stringify(argv));
+      // An unknown id is the toolchain's error, not a hosted answer.
+      await assert.rejects(() => invoke("bynk_search_book", { section: "reference/types#nope" }), /No section `reference\/types#nope`/);
+    } finally {
+      await fake.restore();
+    }
+  });
+
+  it("bynk_search_book: a bynk that predates the fields says it needs a newer bynk; a query alone still works", async function () {
+    this.timeout(60_000);
+    const fake = await useFakeBynk();
+    process.env.BYNK_FAKE_BOOK = "old";
+    try {
+      await assert.rejects(() => invoke("bynk_search_book", { query: "refined types", detail: "titles" }), /needs a newer bynk/);
+      await assert.rejects(() => invoke("bynk_search_book", { section: "reference/types#refined-types" }), /needs a newer bynk/);
+      await assert.rejects(() => invoke("bynk_search_book", { query: "refined types", releases: true }), /needs a newer bynk/);
+      const plain = await invoke("bynk_search_book", { query: "refined types" });
+      assert.ok(plain.includes("Source: the Bynk Book v9.9.9, from the installed toolchain."), plain);
+    } finally {
+      delete process.env.BYNK_FAKE_BOOK;
+      await fake.restore();
+    }
+  });
+
+  it("bynk_search_book: refuses neither or both of query and section", async () => {
+    await assert.rejects(() => invoke("bynk_search_book", {}), /Give `query` \(words to search for\) or `section`/);
+    await assert.rejects(() => invoke("bynk_search_book", { query: "a", section: "b#c" }), /not both/);
+  });
+
   it("refuses a file outside the workspace", async () => {
     const outside = path.join(fs.realpathSync(os.tmpdir()), `bynk-lm-outside-${process.pid}.bynk`);
     fs.writeFileSync(outside, "commons outside\n");

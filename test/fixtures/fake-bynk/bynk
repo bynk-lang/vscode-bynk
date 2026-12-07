@@ -33,7 +33,36 @@ if (args[0] === "--version") {
     process.stderr.write("error: no Book bundled in this build of `bynk`.\n");
     process.exit(1);
   }
-  const query = args.find((a) => a.startsWith("--search=")).slice("--search=".length);
+  // `BYNK_FAKE_BOOK=old` is a `bynk` from before S1 (bynk-lang/bynk#5001): it
+  // knows `--search` only, and clap rejects the newer flags.
+  const fresh = args.find((a) => a.startsWith("--detail") || a.startsWith("--section") || a === "--releases");
+  if (process.env.BYNK_FAKE_BOOK === "old" && fresh) {
+    process.stderr.write(`error: unexpected argument '${fresh.split("=")[0]}' found\n`);
+    process.exit(2);
+  }
+  const arg = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1);
+  const section = arg("--section");
+  if (section !== undefined) {
+    if (section !== "reference/types#refined-types") {
+      process.stderr.write(`error: No section \`${section}\` in the Bynk Book. Find ids with a search at \`detail: "titles"\`.\n`);
+      process.exit(1);
+    }
+    process.stdout.write(
+      "# Bynk Book: Types › Refined types\n\nreference/types#refined-types\n\n" +
+        "Source: the Bynk Book v9.9.9, from the installed toolchain; https://bynk-lang.org/reference/types/\n\n" +
+        "A refined type adds a `where` predicate (fake section).\n",
+    );
+    process.exit(0);
+  }
+  const query = arg("--search");
+  if (arg("--detail") === "titles") {
+    process.stdout.write(
+      `# Bynk Book: 1 title(s) for "${query}"\n\n` +
+        "Source: the Bynk Book v9.9.9, from the installed toolchain.\n\n" +
+        "1. Types › Refined types — `reference/types#refined-types` — A refined type adds a `where` predicate.\n",
+    );
+    process.exit(0);
+  }
   process.stdout.write(
     `# Bynk Book: 1 result(s) for "${query}"\n\n` +
       "Source: the Bynk Book v9.9.9, from the installed toolchain.\n\n" +

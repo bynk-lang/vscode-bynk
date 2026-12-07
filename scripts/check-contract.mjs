@@ -24,6 +24,7 @@ import {
   legendMismatches,
   missingKeywords,
   snippetSkeletons,
+  toolSchemaMismatches,
   unionLiterals,
   WIRE_TYPES,
   wireMismatches,
@@ -63,6 +64,9 @@ if (missing.length)
 
 failures.push(...legendMismatches(contract, pkg).map((m) => `package.json ${m}`));
 
+const toolSchemas = toolSchemaMismatches(contract, pkg);
+if (toolSchemas === null) console.warn("warning: this contract predates `languageModelTools`; the tool schemas were not checked");
+else failures.push(...toolSchemas.map((m) => `package.json ${m}`));
 let wireSkipped = false;
 for (const { key, type, file } of WIRE_TYPES) {
   const wire = wireMismatches(contract, key, type, unionLiterals(read(file), type));
