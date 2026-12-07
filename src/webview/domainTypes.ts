@@ -14,5 +14,5 @@ export interface CursorHint {
 }
 
 export type DomainPayload =
-  | { kind: "answer"; answer: unknown; at?: CursorHint; /** URI schemes, beyond `file:`, a click may open (the web build's files). */ schemes?: string[] }
+  | { kind: "answer"; answer: unknown; at?: CursorHint; /** URI schemes, beyond `file:`, a click may open (the web build's files). */ schemes?: string[]; /** `false` where the host has no Show Impact (the web): the page offers none. */ impact?: boolean }
   | { kind: "notice"; message: string };

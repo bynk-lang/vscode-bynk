@@ -47,7 +47,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerCoreLmTools(context);
 
   // #327 (question 9): the domain model diagram, from the wasm server's `bynk/typeModel`.
-  context.subscriptions.push(registerWebDomainModel(context, () => server?.request.bind(server)));
+  context.subscriptions.push(registerWebDomainModel(context, () => server?.request.bind(server), (m) => output.warn(m)));
 
   const serverMain = vscode.Uri.joinPath(context.extensionUri, "out/web/server.js");
   server = await startWasmServer(context.subscriptions, output, {

@@ -44,7 +44,7 @@ import {
   type WasmDiagnostic,
 } from "./convert";
 import { LineIndex } from "./positions";
-import { askTypeModel, METHOD_NOT_FOUND } from "./typeModelCore";
+import { askTypeModel, METHOD_NOT_FOUND, NO_PROJECT } from "./typeModelCore";
 import { diagnosticsByPath, Project, projectFor } from "./project";
 import {
   PROJECT_FILE,
@@ -315,13 +315,13 @@ connection.onCompletion(async (params): Promise<CompletionItem[]> => {
 });
 
 // #327: the type model for the domain model diagram. The request names a document; its project's
-// files go to the module, and the answer comes back with the editor's URIs. `null` for a file
-// outside every project (there is no project to draw). A module with no such export answers
+// files go to the module, and the answer comes back with the editor's URIs. an error for a file
+// outside every project (there is no project to draw: NO_PROJECT). A module with no such export answers
 // MethodNotFound, which the client reads as "needs a newer bynk".
 connection.onRequest(TYPE_MODEL, async (params: { textDocument?: { uri?: string } }): Promise<unknown> => {
   const uri = params?.textDocument?.uri;
   const project = uri === undefined ? undefined : projectFor(projects.values(), uri);
-  if (!project) return null;
+  if (!project) throw new ResponseError(NO_PROJECT, "this file is not in a Bynk project");
   const { files, uris } = project.sources(openDocuments());
   const json = JSON.stringify(files);
   const outcome = await askTypeModel({

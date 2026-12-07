@@ -4,7 +4,7 @@
 import * as assert from "assert";
 
 import { parseLocation, parseTypeModel, WEB_NEEDS_NEWER_BYNK } from "../../src/domainModelCore";
-import { askTypeModel, isMethodNotFound, METHOD_NOT_FOUND, webTypeModelPayload, withUris } from "../../src/web/typeModelCore";
+import { askTypeModel, isMethodNotFound, isNoProject, METHOD_NOT_FOUND, NO_PROJECT, WEB_NEEDS_PROJECT, webTypeModelPayload, withUris } from "../../src/web/typeModelCore";
 
 const uris = new Map([["src/a.bynk", "vscode-vfs://github/o/r/src/a.bynk"]]);
 const range = { start: { line: 1, character: 0 }, end: { line: 1, character: 3 } };
@@ -56,9 +56,17 @@ describe("web type model: the client's reading", () => {
     assert.match(WEB_NEEDS_NEWER_BYNK, /needs a newer `bynk`/);
   });
 
-  it("carries the workspace's schemes with an answer", async () => {
+  it("carries the workspace's schemes with an answer, and says there is no Show Impact", async () => {
     const payload = await webTypeModelPayload({ fresh: true, schemes: ["vscode-vfs"], load: async () => model });
-    assert.deepStrictEqual(payload, { kind: "answer", answer: model, schemes: ["vscode-vfs"] });
+    assert.deepStrictEqual(payload, { kind: "answer", answer: model, schemes: ["vscode-vfs"], impact: false });
+  });
+
+  it("says a file outside every project needs a project, not that the analysis is pending", async () => {
+    const none = Object.assign(new Error("no project"), { code: NO_PROJECT });
+    assert.ok(isNoProject(none) && !isNoProject(notFound));
+    for (const fresh of [true, false]) {
+      assert.deepStrictEqual(await webTypeModelPayload({ fresh, schemes: [], load: () => Promise.reject(none) }), { kind: "notice", message: WEB_NEEDS_PROJECT });
+    }
   });
 
   it("keeps the last drawing on a failed live refresh, and notices a failed explicit ask", async () => {

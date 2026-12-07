@@ -21,9 +21,25 @@ export type TypeModelOutcome =
   | { kind: "failed" }
   | { kind: "model"; model: unknown };
 
+/** The LSP error code the worker uses for a document outside every project (an implementation-defined
+ *  server error code, `-32099`..`-32000`). */
+export const NO_PROJECT = -32001;
+
+/** What the panel says for a file outside every project: no saving or refreshing will draw one. */
+export const WEB_NEEDS_PROJECT = "Show Domain Model on the web needs a project: a workspace folder with a `bynk.toml`.";
+
+/** Whether a client error is a request error with this code. */
+const hasCode = (error: unknown, code: number): boolean =>
+  typeof error === "object" && error !== null && (error as { code?: unknown }).code === code;
+
 /** Whether a client error is the server saying it has no `bynk/typeModel`. */
 export function isMethodNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === METHOD_NOT_FOUND;
+  return hasCode(error, METHOD_NOT_FOUND);
+}
+
+/** Whether a client error is the worker saying the document is in no project. */
+export function isNoProject(error: unknown): boolean {
+  return hasCode(error, NO_PROJECT);
 }
 
 /** Ask the module for the project's type model. `available` is whether the module exports the
@@ -70,6 +86,7 @@ export async function webTypeModelPayload(ask: {
   load(): Promise<unknown>;
 }): Promise<DomainPayload | null> {
   let unsupported = false;
+  let noProject = false;
   const payload = await typeModelPayload({
     capable: true,
     fresh: ask.fresh,
@@ -77,12 +94,15 @@ export async function webTypeModelPayload(ask: {
       try {
         return await ask.load();
       } catch (e) {
-        if (!isMethodNotFound(e)) throw e;
-        unsupported = true;
+        if (isNoProject(e)) noProject = true;
+        else if (isMethodNotFound(e)) unsupported = true;
+        else throw e;
         return null;
       }
     },
   });
   if (unsupported) return { kind: "notice", message: WEB_NEEDS_NEWER_BYNK };
-  return payload && payload.kind === "answer" ? { ...payload, schemes: [...ask.schemes] } : payload;
+  if (noProject) return { kind: "notice", message: WEB_NEEDS_PROJECT };
+  // No Show Impact on the web: the Impact view is desktop-only, so the page offers none.
+  return payload && payload.kind === "answer" ? { ...payload, schemes: [...ask.schemes], impact: false } : payload;
 }

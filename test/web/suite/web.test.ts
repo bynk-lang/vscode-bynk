@@ -95,12 +95,13 @@ describe("Bynk web extension", () => {
     // A click opens the file, so a location is the editor's own URI for it, not a project path.
     const located = types.find((t) => t.loc);
     ok(located?.loc?.uri.startsWith(`${vscode.Uri.parse(uri).scheme}:`), `a location is a workspace URI: ${located?.loc?.uri}`);
+    ok((payload as { impact?: boolean }).impact === false, "no Show Impact on the web");
     ok(payload.schemes?.includes(vscode.Uri.parse(uri).scheme), "the page may open the workspace's scheme");
   });
 
   it("says nothing to draw for a file outside every project (#327)", async () => {
-    const payload = (await vscode.commands.executeCommand("bynk._domainModelPayload", "untitled:Untitled-1")) as { kind: string } | null;
-    ok(payload?.kind === "notice", `a notice, not a drawing: ${JSON.stringify(payload)}`);
+    const payload = (await vscode.commands.executeCommand("bynk._domainModelPayload", "untitled:Untitled-1")) as { kind: string; message?: string } | null;
+    ok(payload?.kind === "notice" && /needs a project/.test(payload.message ?? ""), `a notice that says a project is needed: ${JSON.stringify(payload)}`);
   });
 
   it("reports a project file's errors without opening it (slice 2)", async () => {

@@ -4,8 +4,8 @@
 // plain panel rather than a `LivePanel`: that one is built on the desktop hub (a node
 // `LanguageClient`, file watchers, a document-symbol cache), none of which is here. It draws
 // where the command ran (the type under the cursor), and again on a save or on the page's Refresh.
-// There is no Show Impact here (the Impact view is desktop-only), so the page's message for it is
-// not handled. What the server cannot say is a notice on the page, not a toast.
+// There is no Show Impact here (the Impact view is desktop-only): the payload says `impact: false`,
+// so the page offers none, and its message for it is not handled. What the server cannot say is a notice on the page, not a toast.
 
 import * as vscode from "vscode";
 
@@ -24,7 +24,11 @@ const REFRESH_DEBOUNCE_MS = 500;
 
 export const VIEW_TYPE = "bynkDomainModel";
 
-export function registerWebDomainModel(context: vscode.ExtensionContext, request: () => WasmRequest | undefined): vscode.Disposable {
+export function registerWebDomainModel(
+  context: vscode.ExtensionContext,
+  request: () => WasmRequest | undefined,
+  log: (message: string) => void = () => {},
+): vscode.Disposable {
   const shared = diagramMessages(context, "domain model");
   let panel: vscode.WebviewPanel | undefined;
   let target: string | undefined;
@@ -64,13 +68,16 @@ export function registerWebDomainModel(context: vscode.ExtensionContext, request
     let payload: DomainPayload | null;
     try {
       payload = await load(uri, fresh);
-    } catch {
-      return; // a live refresh that failed keeps the last good drawing
+    } catch (error) {
+      // A live refresh that failed keeps the last good drawing; the reason goes to the log.
+      log(`[domain model] the type model could not be refreshed: ${String(error)}`);
+      return;
     }
     // Superseded by a later ask, or the panel closed meanwhile.
     if (mine !== asked || !panel || payload === null) return;
     const view = { target: { uri }, followsCursor: false };
-    if (fresh && !loaded) {
+    // Whichever ask arrives first writes the page: a save can land before the first answer.
+    if (!loaded) {
       panel.webview.html = html(panel.webview, payload);
       loaded = true;
     } else {
