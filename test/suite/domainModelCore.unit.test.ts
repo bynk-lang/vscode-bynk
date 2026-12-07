@@ -2,7 +2,7 @@
 // (src/domainModelCore.ts). Pure; no editor.
 //
 // Fixtures: test/fixtures/type-model.json is the REAL answer of the pinned `bynk-lsp`
-// (v0.902.18) for test/fixtures/domain-model-project, with the project's path replaced
+// (v0.909.1) for test/fixtures/domain-model-project, with the project's path replaced
 // by `file:///PROJECT` (typeModelContract.test.ts asks the real server again and compares
 // the key set). The hand-built models below stand for what the real project cannot
 // show (a package type, a cycle, a type with no location, an unknown kind).
@@ -46,8 +46,6 @@ function modelOf(raw: unknown): DomainModel {
   return r.model;
 }
 const REAL_MODEL = modelOf(REAL);
-/** The answer of bynk main: `boundary.lockedBy` / `boundary.wireRoots` (bynk-lang/bynk#5041) and more. */
-const REAL_NEWER: unknown = JSON.parse(fs.readFileSync(path.join(FIX, "type-model.boundary-why.json"), "utf8"));
 
 const loc = (line = 0) => ({ uri: "file:///p/a.bynk", range: { start: { line, character: 0 }, end: { line, character: 4 } } });
 /** A hand-built answer entry: only what a test cares about is set. */
@@ -74,10 +72,10 @@ describe("parseTypeModel against the real answer (#220)", () => {
     assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0, droppedReferences: 0 });
   });
 
-  it("an event is a record, and nothing says it is an event (finding F2)", () => {
+  it("an event is a record that says it is an event", () => {
     const e = REAL_MODEL.types.get("shop.orders.CartChanged");
     assert.strictEqual(e?.kind, "record");
-    assert.strictEqual(e?.event, false);
+    assert.strictEqual(e?.event, true);
     assert.deepStrictEqual(e?.references, ["shop.orders.Order"]);
   });
 
@@ -101,13 +99,13 @@ describe("parseTypeModel against the real answer (#220)", () => {
     assert.strictEqual(REAL_MODEL.types.get("shop.orders.OrderId")?.doc, "An order's identifier.");
   });
 
-  it("references are ids of declared types, a self-reference included; a refined collection names none (finding F7)", () => {
+  it("references are ids of declared types, a self-reference included; a refined collection names what it holds", () => {
     assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Order")?.references, [
       "shop.catalog.Line", "shop.orders.Box", "shop.orders.Lines", "shop.orders.Order", "shop.orders.OrderId",
     ]);
-    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Lines")?.references, []);
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Lines")?.references, ["shop.catalog.Line"]);
     assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.State")?.references, ["shop.catalog.Line"]);
-    assert.strictEqual(REAL_MODEL.edges.length, 7);
+    assert.strictEqual(REAL_MODEL.edges.length, 8);
     assert.ok(REAL_MODEL.edges.some((e) => e.from === "shop.orders.Order" && e.to === "shop.orders.Order"));
   });
 
@@ -280,30 +278,8 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
   });
 });
 
-describe("the newer answer, with why a type is at the boundary (#238)", () => {
-  const newer = modelOf(REAL_NEWER);
-
-  it("reads the same types and boundary marks as the older answer: the new fields are ignored for now", () => {
-    assert.deepStrictEqual([...newer.types.keys()], [...REAL_MODEL.types.keys()]);
-    for (const [id, t] of newer.types) {
-      assert.deepStrictEqual(t.boundary, REAL_MODEL.types.get(id)?.boundary, id);
-    }
-  });
-
-  it("reads the references the newer server also resolves for a refined type, on top of the older ones", () => {
-    // `Lines = List[Line] where MaxLength(50)` references Line only in the newer answer.
-    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.Lines")?.references, []);
-    assert.deepStrictEqual(newer.types.get("shop.orders.Lines")?.references, ["shop.catalog.Line"]);
-    for (const e of REAL_MODEL.edges) assert.ok(newer.edges.some((n) => n.from === e.from && n.to === e.to), `${e.from} -> ${e.to}`);
-  });
-
-  it("leaves nothing out", () => {
-    const r = parseTypeModel(REAL_NEWER);
-    assert.ok(r.ok);
-    assert.deepStrictEqual(r.notes, { skipped: 0, duplicates: 0, truncated: 0, droppedReferences: 0 });
-  });
-
-  it("does not let the new fields change the marks, and malformed ones are ignored too", () => {
+describe("why a type is at the boundary (#238)", () => {
+  it("ignores the provenance fields for the marks, and malformed ones too", () => {
     const t = modelOf(answer(entry("a.B", { boundary: { wire: true, locked: "event", store: [], lockedBy: "nonsense", wireRoots: [null, 3] } }))).types.get("a.B")!;
     assert.deepStrictEqual(t.boundary, { wire: true, locked: "event", store: [] });
   });

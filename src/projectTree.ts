@@ -538,8 +538,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
 
   private async migrationChildren(root: vscode.Uri): Promise<Node[]> {
     // The classes waiting on a step come first, from the compiler's own contract
-    // diff. The driver follows them: a driver before bynk-lang/bynk#5010 refuses while
-    // the project has errors (shown as its message); a newer one reports, with the
+    // diff. The driver follows them: it reports (bynk-lang/bynk#5010, v0.904.0) with the
     // errors listed after its classes.
     const pending: Node[] = (await pendingClasses(this.stepHost(), root)).map((p) => ({
       type: "migrationPending",
@@ -561,7 +560,7 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
     const classes: Node[] = state.classes
       .filter((status) => !waiting.has(status.class))
       .map((status): Node => ({ type: "migrationClass", root, status }));
-    // The project's other errors, which a driver since bynk-lang/bynk#5010 lists with the classes.
+    // The project's other errors, which the driver lists with the classes.
     const errors: Node[] = (state.errors ?? []).map((e): Node => ({ type: "message", label: errorText(e) }));
     if (pending.length === 0 && classes.length === 0 && errors.length === 0) return [{ type: "message", label: "No agent classes recorded" }];
     return [...pending, ...classes, ...errors];

@@ -129,15 +129,15 @@ describe("toolAssetName", () => {
 
 describe("isBelowMinVersion", () => {
   it("is true only for a server older than the minimum", () => {
-    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.902.17", "v0.902.18"), true);
-    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.902.18", "v0.902.18"), false);
-    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.903.0", "v0.902.18"), false);
-    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.99.0", "v0.902.18"), true);
+    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.909.0", "v0.909.1"), true);
+    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.909.1", "v0.909.1"), false);
+    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.910.0", "v0.909.1"), false);
+    assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.99.0", "v0.909.1"), true);
   });
 
   it("does not flag a version it cannot read", () => {
-    assert.strictEqual(isBelowMinVersion("", "v0.902.18"), false);
-    assert.strictEqual(isBelowMinVersion("bynkc-lsp dev", "v0.902.18"), false);
+    assert.strictEqual(isBelowMinVersion("", "v0.909.1"), false);
+    assert.strictEqual(isBelowMinVersion("bynkc-lsp dev", "v0.909.1"), false);
     assert.strictEqual(isBelowMinVersion("bynkc-lsp 0.1.0", "not a version"), false);
   });
 });
@@ -165,7 +165,7 @@ describe("the manifest's server versions", () => {
 
 describe("tooOldServerPrompt", () => {
   const prompt = (source: Parameters<typeof tooOldServerPrompt>[0]) =>
-    tooOldServerPrompt(source, "/usr/bin/bynkc-lsp", "bynkc-lsp 0.1.0", "v0.902.18");
+    tooOldServerPrompt(source, "/usr/bin/bynkc-lsp", "bynkc-lsp 0.1.0", "v0.909.1");
 
   it("sends a setting-pinned server to the setting", () => {
     assert.strictEqual(prompt("setting").action, "Open Settings");
@@ -185,7 +185,7 @@ describe("tooOldServerPrompt", () => {
   });
 
   it("states the version it needs", () => {
-    assert.ok(prompt("path").message.includes("v0.902.18"));
+    assert.ok(prompt("path").message.includes("v0.909.1"));
   });
 
   it("says plainly that a newer bynk is needed, and how to update", () => {

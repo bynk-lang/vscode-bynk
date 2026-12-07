@@ -12,7 +12,7 @@ classDiagram
     value: T
   }
   class c3["shop.orders.CartChanged"] {
-    <<record · wire · locked: event>>
+    <<event · wire · locked: event>>
     order: Order
   }
   class c4["shop.orders.Lines"] {
@@ -43,9 +43,10 @@ classDiagram
     <<record>>
     n: Int
   }
-  c3 --> c5
-  c5 --> c0
-  c5 --> c2
-  c5 --> c4
-  c5 --> c6
-  c7 --> c0
+  c3 --> c5 : order∶ 1
+  c4 --> c0
+  c5 --> c6 : id∶ 1
+  c5 --> c4 : lines∶ 1
+  c5 --> c2 : box∶ 1
+  c5 --> c0 : box∶ 1 of Box
+  c7 --> c0 : line∶ 1

@@ -27,7 +27,12 @@ import {
   typedConfirmation,
 } from "../../src/migrationsCore";
 
-const FIXTURE = fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures/migrate-status.json"), "utf8");
+/** The pinned driver's report: classes with `pending`, and `errors`. */
+const PENDING_FIXTURE = fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures/migrate-status.json"), "utf8");
+/** The same report with nothing pending and no errors: what a project that builds reports. */
+const FIXTURE = JSON.stringify({
+  classes: (JSON.parse(PENDING_FIXTURE).classes as Record<string, unknown>[]).map(({ pending: _pending, ...c }) => c),
+});
 
 describe("parseMigrateStatus", () => {
   it("reads the pinned report", () => {
@@ -60,9 +65,7 @@ describe("parseMigrateStatus", () => {
   });
 });
 
-const PENDING_FIXTURE = fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures/migrate-status.pending.json"), "utf8");
-
-describe("parseMigrateReport: the pinned (older) shape", () => {
+describe("parseMigrateReport: a report with nothing pending and no errors", () => {
   it("has no pending change and no errors", () => {
     const report = parseMigrateReport(FIXTURE);
     assert.deepStrictEqual(report.errors, []);

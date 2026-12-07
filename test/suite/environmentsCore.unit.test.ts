@@ -25,7 +25,7 @@ import type { CdService } from "../../src/webview/contractDiffTypes";
 
 const fixture = (name: string) => fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures", name), "utf8");
 const LOCK = fixture("deploy.lock");
-const CLASSES = parseMigrateStatus(fixture("migrate-status.json"));
+const CLASSES = parseMigrateStatus(fixture("migrate-status.json")).map(({ pending: _pending, ...c }) => c);
 
 const row = (over: Partial<CdService>): CdService => ({
   environment: "default",
@@ -313,7 +313,7 @@ describe("Worker groups in the Environments view (#182)", () => {
 
   it("counts a group member's agent classes as deployed where the group's Worker is", () => {
     // `bynk migrate status` keys deployment by the dashed context, which is no group's Worker.
-    const classes = parseMigrateStatus(fixture("migrate-status.json")).slice(0, 1).map((c) => ({ ...c, class: "shop.orders.Cart", deployedTo: [] as string[] }));
+    const classes = CLASSES.slice(0, 1).map((c) => ({ ...c, class: "shop.orders.Cart", deployedTo: [] as string[] }));
     const [env] = tree({ migrations: { kind: "status", classes } });
     const migrations = env.children.find((c) => c.data.kind === "migrations");
     assert.deepStrictEqual(migrations?.children.map((c) => c.label), ["shop.orders.Cart"]);

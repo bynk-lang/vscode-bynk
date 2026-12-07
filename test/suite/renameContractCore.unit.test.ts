@@ -829,12 +829,12 @@ describe("renameContractCore: a record field through its carriers (#227, bynk-la
     assert.deepStrictEqual(fieldOffer(f, true, ins), { ok: true });
   });
 
-  it("a record no locked entry reaches (null) or a server that does not answer by position: warn-only, never a clause", () => {
+  it("a record no locked entry reaches (null) or a server that answers nothing by position: warn-only, never a clause", () => {
     assert.strictEqual(classify(note, null, { status: "ok", boundary: { wire: false, store: [] } }).kind, "plain");
     const wire = asField(classify(sku, null, { status: "ok", boundary: { wire: true, store: [] } }));
     assert.strictEqual(wire.lockRecordsField, false);
     const offer = fieldOffer(wire, true, ins);
-    assert.ok(!offer.ok && /no locked event or agent carries this type, or the server needs a newer bynk/.test(offer.reason) && /#4981/.test(offer.reason), JSON.stringify(offer));
+    assert.ok(!offer.ok && /no locked event or agent carries this type/.test(offer.reason), JSON.stringify(offer));
     assert.deepStrictEqual(modalSpec(wire, offer, "stock")!.items.map((i) => i.title), ["Cancel", "Rename anyway"]);
   });
 });

@@ -30,7 +30,9 @@ const fixture = (name: string) => fs.readFileSync(path.resolve(__dirname, "../..
 const PLAN = parseDeployPlan(fixture("deploy-plan.json"));
 const REFUSAL = fixture("deploy-plan-agent-move.stderr.txt");
 const LOCK = fixture("deploy.lock");
-const CLASSES = parseMigrateStatus(fixture("migrate-status.json"));
+const REPORT = parseMigrateReport(fixture("migrate-status.json"));
+// The report's classes with their pending change dropped: nothing waiting on a step.
+const CLASSES = REPORT.classes.map(({ pending: _pending, ...c }) => c);
 
 const service = (over: Partial<CdService>): CdService => ({
   environment: "staging",
@@ -187,7 +189,7 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(check(none, "migrations").status, "unavailable");
     });
     it("warns for a pending state change and the report's errors, when the driver gives them", () => {
-      const report = parseMigrateReport(fixture("migrate-status.pending.json"));
+      const report = REPORT;
       // Order is deployed nowhere, yet its pending change still blocks a build.
       const r = evaluateReadiness(
         input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: report.classes, errors: report.errors } }),
@@ -201,7 +203,7 @@ describe("deploy readiness core (#221)", () => {
       assert.strictEqual(c.fix?.target, "migrations");
     });
     it("does not hide a pending change in another context behind the deploy's target", () => {
-      const report = parseMigrateReport(fixture("migrate-status.pending.json"));
+      const report = REPORT;
       const r = evaluateReadiness(
         input({ environment: "prod", target: { environment: "prod", context: "shop.other" }, migrations: { kind: "status", classes: report.classes } }),
       );
@@ -215,8 +217,8 @@ describe("deploy readiness core (#221)", () => {
       );
       assert.strictEqual(check(errorsOnly, "migrations").status, "warn");
       assert.deepStrictEqual(check(errorsOnly, "migrations").details, ["bynk.x: boom"]);
-      // The pinned (older) report: no `pending`, no `errors`.
-      assert.strictEqual(CLASSES.every((c) => c.pending === undefined), true);
+      // A report with nothing pending and no `errors`.
+      assert.strictEqual(CLASSES.every((c) => !("pending" in c)), true);
       const r = evaluateReadiness(input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: CLASSES } }));
       assert.strictEqual(check(r, "migrations").status, "pass");
     });

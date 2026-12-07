@@ -326,7 +326,7 @@ export function recordFieldRecorded(a: LockedSymbolAnswer | null): boolean {
  *  lock says nothing about this record). The carriers the server lists are
  *  evidence of a contract position of their own, so they also stand when
  *  `typeModel` cannot say. A server that answers nothing by position for a record
- *  field (before bynk-lang/bynk#4981) leaves the field warn-only. */
+ *  field leaves the field warn-only. */
 function classifyRecordField(
   syntax: Extract<DeclSyntax, { kind: "recordField" }>,
   input: ClassifyInput,
@@ -461,15 +461,15 @@ export function replacesOffer(ctx: RenameContext, fieldReplacesFlag?: boolean): 
 
 /** Why a field the lock does not record gets no clause. For a record field the
  *  server's carriers say which entry is the problem; with no carriers the server
- *  either found no locked entry that carries the record, or it is older than
- *  bynk-lang/bynk#4981 and does not answer by position for a record field. */
+ *  either found no locked entry that carries the record, or did not answer by
+ *  position for a record field. */
 export function unrecordedReason(ctx: Extract<RenameContext, { kind: "field" }>): string {
   if (!ctx.recordDecl) return "bynk.schema.lock does not record this field.";
   if (ctx.lockUnread === "absent") return "There is no bynk.schema.lock to check this field against.";
   if (ctx.lockUnread === "unreadable") return "bynk.schema.lock does not parse, so it cannot say whether it records this field.";
   const carriers = ctx.carriers ?? [];
   if (carriers.length === 0) {
-    return "The language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server needs a newer bynk to say (bynk-lang/bynk#4981).";
+    return "The language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server could not say.";
   }
   const blocked = carriers.filter((c) => !c.replaceable);
   if (blocked.length > 0) {

@@ -198,33 +198,6 @@ export const GOLDEN_FIXTURES = {
 };
 
 /**
- * Golden outputs that changed shape keep one fixture per shape, and a contract
- * is compared with the fixture of its own shape, exactly: the check is not
- * loosened, it is told which copy applies. `migrateStatus` gained `pending` (per
- * class) and `errors` in bynk-lang/bynk#5010; `bynkServerVersion`'s contract
- * still has the old shape, the nightly run against bynk main has the new one.
- */
-export const GOLDEN_SHAPES = {
-  migrateStatus: {
-    /** Whether `golden` is the shape with `pending` / `errors`. */
-    isNewer: (golden) =>
-      golden !== null &&
-      typeof golden === "object" &&
-      ("errors" in golden || (Array.isArray(golden.classes) && golden.classes.some((c) => c && typeof c === "object" && "pending" in c))),
-    newerFixture: "test/fixtures/migrate-status.pending.json",
-  },
-};
-
-/** The fixture file answering to each `contract.goldens` key, for that contract's shape. */
-export function goldenFixtureFiles(contract) {
-  const files = { ...GOLDEN_FIXTURES };
-  for (const [key, shape] of Object.entries(GOLDEN_SHAPES)) {
-    if (contract?.goldens && key in contract.goldens && shape.isNewer(contract.goldens[key])) files[key] = shape.newerFixture;
-  }
-  return files;
-}
-
-/**
  * What differs between the contract's goldens and `fixtures` (key -> parsed
  * fixture). `null` when the contract predates the section (an older pinned
  * release): nothing can be checked, and the caller should say so. Compared as
@@ -233,12 +206,11 @@ export function goldenFixtureFiles(contract) {
 export function goldenMismatches(contract, fixtures) {
   if (!contract.goldens) return null;
   const out = [];
-  const files = goldenFixtureFiles(contract);
   for (const key of Object.keys(GOLDEN_FIXTURES)) {
     if (!(key in contract.goldens)) out.push(`the contract has no \`goldens.${key}\``);
     else if (!isDeepStrictEqual(contract.goldens[key], fixtures[key]))
       out.push(
-        `${files[key]} differs from the compiler's golden \`${key}\` output.\n` +
+        `${GOLDEN_FIXTURES[key]} differs from the compiler's golden \`${key}\` output.\n` +
           "  Refresh the fixture from the contract's `goldens`, and update whatever reads the new shape.",
       );
   }
