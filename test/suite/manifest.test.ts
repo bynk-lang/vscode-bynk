@@ -92,6 +92,13 @@ describe("Bynk manifest — UI surface (slice 5)", () => {
     assert.strictEqual(doctor?.when, "!isWeb && !virtualWorkspace", "bynk.doctor is gated only off the web");
   });
 
+  it("offers Show Domain Model on the web and on local folders, not on a desktop virtual folder (#327)", () => {
+    const { menus } = contributes();
+    const when = "editorLangId == bynk && (isWeb || !virtualWorkspace)";
+    assert.strictEqual(menus.commandPalette.find((m) => m.command === "bynk.showDomainModel")?.when, when);
+    assert.strictEqual(menus["editor/context"].find((m) => m.command === "bynk.showDomainModel")?.when, when);
+  });
+
   it("offers run/debug from the editor title and context menus", () => {
     const { menus } = contributes();
     for (const where of ["editor/title/run", "editor/context"]) {

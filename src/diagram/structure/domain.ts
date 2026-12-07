@@ -23,6 +23,8 @@ export interface DomainOptions {
   /** Every unit that holds a type is open and cannot be folded: a filtered view shows what matched,
    *  not a row of closed groups. */
   fixedOpen?: boolean;
+  /** Each box offers Show Impact (the ↗ link). Off where the host has no Impact view (the web). Default on. */
+  impact?: boolean;
 }
 
 export const ids = {
@@ -148,7 +150,7 @@ export function accessibleName(type: DomainType): string {
   return parts.join(", ");
 }
 
-function typeNode(type: DomainType): StructNode {
+function typeNode(type: DomainType, impact: boolean): StructNode {
   const marks = marksOf(type);
   return {
     ref: { id: ids.type(type.id), loc: loc(type) },
@@ -165,7 +167,7 @@ function typeNode(type: DomainType): StructNode {
     ...(marks.length > 0 ? { boundaryMarks: marks.map((mark) => mark.kind) } : {}),
     note: noteOf(type),
     // Every box offers its impact (#146): the ↗ link, and I on the selected box.
-    opens: type.loc !== null,
+    opens: impact && type.loc !== null,
     openLabel: "Show the impact of",
     ariaLabel: accessibleName(type),
   };
@@ -243,7 +245,7 @@ export function toDomainDiagram(model: DomainModel, opts: DomainOptions): Struct
       name: unit,
       stereotype: model.unitKinds.get(unit) ?? null,
       detail: unitDetail(types),
-      children: expanded ? types.map(typeNode) : [],
+      children: expanded ? types.map((t) => typeNode(t, opts.impact !== false)) : [],
       expandable: types.length > 0 && !opts.fixedOpen,
       expanded,
       cycle: false,

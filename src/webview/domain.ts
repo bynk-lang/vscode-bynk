@@ -95,6 +95,8 @@ let visibleUnits: ReadonlySet<string> = new Set();
 let listMode = false;
 /** Sources by IR id for the current drawing, refilled on each render. */
 const locs = new Map<string, ArchLoc>();
+/** Whether the host has Show Impact (the web build has not): the controls for it are not drawn. */
+let impactOn = true;
 
 const above = document.createElement("div");
 const empty = document.createElement("p");
@@ -119,6 +121,7 @@ const filtersActive = (v: ViewState): boolean => v.focus !== null || v.boundaryO
 
 /** Ask the host for Show Impact (#146) on the type declared at `loc`. */
 function showImpact(loc: ArchLoc): void {
+  if (!impactOn) return;
   const start: Position = loc.range.start;
   post({ type: "showImpact", uri: loc.uri, position: { line: start.line, character: start.character } });
 }
@@ -187,7 +190,13 @@ function legend(): HTMLElement {
     list.append(li);
   }
   box.append(list);
-  box.append(paragraph("With a type selected, press F to show only its neighbourhood (Escape leaves it) or I to show its impact; or use the ↗ on its box."));
+  box.append(
+    paragraph(
+      impactOn
+        ? "With a type selected, press F to show only its neighbourhood (Escape leaves it) or I to show its impact; or use the ↗ on its box."
+        : "With a type selected, press F to show only its neighbourhood (Escape leaves it).",
+    ),
+  );
   return box;
 }
 
@@ -352,9 +361,12 @@ function listItem(type: ListType): HTMLLIElement {
     const loc = type.loc;
     const open = button("Open declaration", () => reveal(loc));
     open.setAttribute("aria-label", `Open the declaration of ${type.name}`);
-    const impact = button("Show impact", () => showImpact(loc));
-    impact.setAttribute("aria-label", `Show the impact of ${type.name}`);
-    li.append(open, impact);
+    li.append(open);
+    if (impactOn) {
+      const impact = button("Show impact", () => showImpact(loc));
+      impact.setAttribute("aria-label", `Show the impact of ${type.name}`);
+      li.append(impact);
+    }
   }
   return li;
 }
@@ -390,7 +402,9 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     showBanner(root, next.message);
     return;
   }
-  const parsed = parseTypeModel(next.answer);
+  impactOn = next.impact !== false;
+  impactButton.hidden = !impactOn;
+  const parsed = parseTypeModel(next.answer, next.schemes);
   if (!parsed.ok) {
     showBanner(root, `The server's type model could not be read: ${parsed.error}.`);
     return;
@@ -490,7 +504,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
 
   let diagram;
   try {
-    diagram = toDomainDiagram(filtered, { expanded, fixedOpen: open });
+    diagram = toDomainDiagram(filtered, { expanded, fixedOpen: open, impact: impactOn });
     const scene = await layoutStructure(diagram, measurerFor(font), { direction: "DOWN" });
     drawing = drawStructure(scene, { title: "Domain model", fontFamily: font });
   } catch (err) {
@@ -528,7 +542,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
       if ((e.key === "f" || e.key === "F") && typeOfRef(focusedRef(viewport.element))) {
         e.preventDefault();
         focusSelected();
-      } else if ((e.key === "i" || e.key === "I") && typeOfRef(focusedRef(viewport.element))) {
+      } else if (impactOn && (e.key === "i" || e.key === "I") && typeOfRef(focusedRef(viewport.element))) {
         e.preventDefault();
         impactSelected();
       } else if (e.key === "Escape" && view.focus) {

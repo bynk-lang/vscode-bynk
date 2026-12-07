@@ -729,6 +729,23 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.deepStrictEqual(dom.posted.slice(-1)[0], { type: "showImpact", uri: order.uri, position: order.range.start });
   });
 
+  it("offers no Show Impact where the host has none (the web, #327): no link, button, key or list entry, and the legend says so", async () => {
+    await start({ kind: "answer", answer: REAL, impact: false });
+    await openOrders();
+    assert.ok(!q('[data-bynk-ref="t:shop.orders.Order.open"]'), "no ↗ link");
+    assert.ok((dom.document.getElementById("bynk-impact-selected") as HTMLButtonElement).hidden, "the button is hidden");
+    assert.ok(!/impact/i.test(q(".bynk-legend")?.textContent ?? "") && !/impact/i.test(dom.root.textContent?.match(/With a type selected[^.]*\./)?.[0] ?? ""), "the legend does not mention it");
+    const box = q('[data-bynk-ref="t:shop.orders.Order"]') as SVGElement;
+    box.focus();
+    dom.posted.length = 0;
+    key(box, "i");
+    assert.deepStrictEqual(dom.posted, [], "the I key asks for nothing");
+    press("bynk-list-toggle");
+    await until(() => q(".bynk-list"));
+    assert.ok(!dom.root.querySelector('[aria-label="Show the impact of Order"]'), "no list button");
+    assert.ok(dom.root.querySelector('[aria-label="Open the declaration of Order"]'), "the declaration still opens");
+  });
+
   it("the list is a way out of the cap: offered with the question, and it draws nothing slow", async () => {
     const many = Array.from({ length: TYPE_CAP + 5 }, (_, i) => entry(`big.T${String(i).padStart(4, "0")}`));
     await start({ kind: "answer", answer: answer(...many) });

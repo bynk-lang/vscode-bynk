@@ -69,6 +69,8 @@ export interface WasmServerHost {
 }
 
 export interface WasmServer {
+  /** A custom request to the worker (`bynk/typeModel`, #327). */
+  request(method: string, params: unknown): Promise<unknown>;
   stop(): Promise<void>;
 }
 
@@ -316,5 +318,5 @@ export async function startWasmServer(
   await lc.start();
   updateMode();
   await reloadProjects();
-  return { stop: () => lc.stop() };
+  return { request: (method, params) => lc.sendRequest(method, params), stop: () => lc.stop() };
 }

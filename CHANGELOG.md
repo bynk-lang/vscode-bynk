@@ -14,6 +14,7 @@ version).
 
 ### Added
 
+- **Show Domain Model works in the web editor (#327).** vscode.dev and github.dev draw the class diagram of a project's types from the WebAssembly compiler, which exports the type model since bynk v0.909.1 (bynk-lang/bynk#5088). It redraws on a save or **Refresh**. There is no **Show Impact** link there, and the `locked` mark is absent, as the web build does not read `bynk.schema.lock`. A build whose compiler lacks the export says it needs a newer bynk. It stays hidden on a desktop virtual folder.
 - **`bynk_get_architecture` takes `context` and `event` (#344).** Pass `context` (a unit name) to list each of that context's handlers' capability uses and the suites that stub them, or `event` (`Pinged` or `owner.Pinged`) to list every emitter and subscriber with its delivery, as `bynk mcp` does (bynk-lang/bynk#3605). With either, the answer also summarises the project's events and each context's uses, as counts and names. An unknown name is refused with the names the project has, and a language server whose model carries no uses or events says it needs a newer bynk. A call with neither is unchanged. `npm run check:contract` now holds this tool's input schema to the contract too.
 
 ### Changed

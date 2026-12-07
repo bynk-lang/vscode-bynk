@@ -21,7 +21,7 @@ The architecture map shows how *units* relate; the component view shows how one 
 - G4. Safe by construction: the webview untrusted, every name (which is user source text) reaching the page and the Mermaid text as data.
 - G5. Usable on a large project: it opens fast, folded, and never draws a thousand boxes unasked.
 
-**Out of scope**: editing types from the diagram; a diagram of *values* or of the runtime; types of packages the project does not declare (the server does not report them, 2.2); a diff between revisions (the engine has a `diff` mark, but there is no type model at another revision); the web build (question 9).
+**Out of scope**: editing types from the diagram; a diagram of *values* or of the runtime; types of packages the project does not declare (the server does not report them, 2.2); a diff between revisions (the engine has a `diff` mark, but there is no type model at another revision); the web build was out of scope at first, and is served since #327 (question 9).
 
 ## 2. What the server provides
 
@@ -251,7 +251,7 @@ The cost is in layout and in the page, not in the request. The server walks ever
 
 - Desktop: the server is at least v0.902.18, so the request exists. The command still checks `experimental.typeModel === true` and, if it is not, shows "Show Domain Model needs a newer `bynk` (the type model arrived in v0.875.0)" with the existing update prompt. This is the issue's "Older servers" bullet, now a guard and not a design.
 - A request that errors shows the error text in the page's banner (as text, not HTML) and a Retry.
-- Web build: the browser worker has no `bynk/typeModel` request handler, so the command remains hidden by `!isWeb` until it does. **Checked in #327 against v0.902.18:** the web server answers by calling the wasm module's exports (`bynk_analyze`, `bynk_complete`, `bynk_hover`, `bynk_reference` and so on, plus their `_project` forms), and none of them yields a type model; the module's text does not mention it either (`node scripts/check-wasm-type-model.mjs`). The command stays hidden on the web; re-run the script after a pin bump. `domainModelCore.ts` stays free of Node and `vscode` so that a web build is cheap later.
+- Web build: the browser worker has no `bynk/typeModel` request handler, so the command remains hidden by `!isWeb` until it does. **Checked in #327 against v0.902.18:** the web server answers by calling the wasm module's exports (`bynk_analyze`, `bynk_complete`, `bynk_hover`, `bynk_reference` and so on, plus their `_project` forms), and none of them yields a type model; the module's text does not mention it either (`node scripts/check-wasm-type-model.mjs`). The command stayed hidden on the web until v0.909.1, whose module exports `bynk_type_model_project` (bynk-lang/bynk#5088): the wasm server answers `bynk/typeModel` from it (`src/web/server.ts`, `src/web/typeModelCore.ts`), the web panel is `src/web/domainModelWeb.ts`, and a module without the export answers MethodNotFound, which the page reads as "needs a newer bynk". The module names files by project-relative path; the worker puts the editor's URIs back. Not served on a desktop virtual folder: the command there routes through `registerLocalCommand`, and a second panel host would need the lazy wasm bundle's client. `domainModelCore.ts` stays free of Node and `vscode` so that a web build is cheap later.
 
 ## 5. Accessibility
 
@@ -338,7 +338,7 @@ Support for per-field targets, event flags and unit kinds is implemented. The fi
 6. **Refresh.** (a) Re-ask on open, on Refresh and debounced on the committed round, keeping view state. (b) On open and Refresh only. **Recommend (a)**; the request is read-only and cheap, and the rename classifier already calls it per rename.
 7. **The unit's kind.** The response has none. (a) Wait for an upstream field (F3) and draw units without a stereotype meanwhile. (b) Join with `bynk/architectureModel` by unit name now. **Recommend (a).**
 8. **UML detail.** Edge style for "has": (a) a plain open arrow, "association"; (b) an aggregation diamond (`o--`). The server knows nothing about ownership, so a diamond would assert more than it says. **Recommend (a).**
-9. **Web build.** (a) Not offered on web until the WASM server is shown to serve `bynk/typeModel`. (b) Offer it if the WASM server does. **Recommend (a)**, then revisit; the core stays Node-free.
+9. **Web build.** (a) Not offered on web until the WASM server is shown to serve `bynk/typeModel`. (b) Offer it if the WASM server does. **Done as (b) in #327**: v0.909.1's module serves it.
 10. **Show as list.** (a) A non-visual list view in slice 4 (cheap from the core, the large-project fallback). (b) A follow-up. (c) Rely on the Project view and Documentation view for non-visual access. **Recommend (a).**
 11. **Naming and placement.** "Show Domain Model" per the issue, in the `Bynk` category, with a type-scoped variant from the editor context menu and a link from the architecture map's title bar. The toolbar link is implemented.
 12. **Soft cap.** Prompt above a node-count threshold chosen from the slice 2 measurement, rather than a fixed number now. OK?
