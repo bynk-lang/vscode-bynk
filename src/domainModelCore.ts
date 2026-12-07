@@ -165,11 +165,19 @@ function isPosition(v: unknown): v is Position {
   return isObj(v) && Number.isInteger(v.line) && Number.isInteger(v.character) && (v.line as number) >= 0 && (v.character as number) >= 0;
 }
 
-/** A `{ uri, range }` whose uri is a `file:` URI and whose range is two positions; else `null`. */
-export function parseLocation(v: unknown): Location | null {
+/** A place a click may open: a `file:` URI, or one in a scheme the host named (the web build's
+ *  files are `vscode-vfs:` and the like). The host checks the scheme again before it opens anything. */
+function isPlaceUri(uri: string, schemes: readonly string[]): boolean {
+  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(uri)?.[1]?.toLowerCase();
+  return scheme === "file" || (scheme !== undefined && schemes.some((s) => s.toLowerCase() === scheme));
+}
+
+/** A `{ uri, range }` whose uri is a `file:` URI (or in a scheme the host named) and whose range is
+ *  two positions; else `null`. */
+export function parseLocation(v: unknown, schemes: readonly string[] = []): Location | null {
   if (!isObj(v)) return null;
   const uri = str(v.uri);
-  if (!uri || !/^file:/i.test(uri)) return null;
+  if (!uri || !isPlaceUri(uri, schemes)) return null;
   const range = v.range;
   if (!isObj(range) || !isPosition(range.start) || !isPosition(range.end)) return null;
   const { start, end } = range;
@@ -226,7 +234,7 @@ interface Parsed {
   droppedRefs: number;
 }
 
-function parseType(v: unknown): Parsed | undefined {
+function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
   if (!isObj(v)) return undefined;
   const id = str(v.id);
   const unit = str(v.unit);
@@ -289,8 +297,8 @@ function parseType(v: unknown): Parsed | undefined {
       store: strings(boundary.store),
     },
     doc: doc && doc.trim() ? clip(doc) : null,
-    loc: parseLocation(v.loc),
-    extent: parseLocation(v.extent),
+    loc: parseLocation(v.loc, schemes),
+    extent: parseLocation(v.extent, schemes),
   };
   return { type, refs, droppedRefs };
 }
@@ -299,7 +307,7 @@ function parseType(v: unknown): Parsed | undefined {
  *  something (an unknown `kind` becomes `other`, an unknown field is ignored) and strict
  *  where drawing needs it (a type with no id, unit and name is left out and counted). A
  *  `null` answer (no committed analysis round yet) is an error the caller shows as such. */
-export function parseTypeModel(raw: unknown): ParseResult {
+export function parseTypeModel(raw: unknown, schemes: readonly string[] = []): ParseResult {
   if (raw === null || raw === undefined) return { ok: false, error: "the server has not analysed the project yet" };
   if (!isObj(raw) || !Array.isArray(raw.types)) return { ok: false, error: "the server's type model has no `types` list" };
 
@@ -312,7 +320,7 @@ export function parseTypeModel(raw: unknown): ParseResult {
       notes.truncated++;
       continue;
     }
-    const parsed = parseType(item);
+    const parsed = parseType(item, schemes);
     if (!parsed) {
       notes.skipped++;
       continue;
@@ -384,6 +392,10 @@ function multiplicityText(value: string): string {
       return value;
   }
 }
+
+/** What the page says on the web, when the WebAssembly compiler in this build has no type model. */
+export const WEB_NEEDS_NEWER_BYNK =
+  "Show Domain Model needs a newer `bynk`: the WebAssembly compiler in this build of the extension does not serve the type model. Update the Bynk extension.";
 
 /** What the page says when the server cannot answer. */
 export const NEEDS_NEWER_SERVER =

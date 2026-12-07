@@ -96,6 +96,7 @@ export async function startNodeServer(
     starting = false;
   }
   return {
+    request: (method, params) => server.request(method, params),
     stop: async () => {
       stopping = true;
       try {

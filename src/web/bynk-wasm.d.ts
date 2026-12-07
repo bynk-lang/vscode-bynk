@@ -29,6 +29,8 @@ declare module "bynk-wasm" {
     offset: number,
     platform?: string | null,
   ): string;
+  /** The project's type model, as `bynk/typeModel` answers it, with project-relative `uri`s (v0.909.1; an older module lacks it). */
+  export function bynk_type_model_project(files_json: string, platform?: string | null): string;
   /** Instantiate the module from its bytes (or a URL / Response). */
   export default function init(input: {
     module_or_path: BufferSource | URL | string | Response | WebAssembly.Module;

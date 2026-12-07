@@ -1220,7 +1220,7 @@
         },
         {
           "command": "bynk.showDomainModel",
-          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace"
+          "when": "editorLangId == bynk && (isWeb || !virtualWorkspace)"
         },
         {
           "command": "bynk.showWireContract",
@@ -1516,7 +1516,7 @@
         },
         {
           "command": "bynk.showDomainModel",
-          "when": "editorLangId == bynk && !isWeb && !virtualWorkspace",
+          "when": "editorLangId == bynk && (isWeb || !virtualWorkspace)",
           "group": "bynk@2"
         },
         {

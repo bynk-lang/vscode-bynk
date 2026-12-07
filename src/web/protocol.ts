@@ -38,3 +38,7 @@ export interface ProjectFileParams {
   uri: string;
   text: string | null;
 }
+
+/** Client → worker request: the project's type model, the answer `bynk-lsp` gives to the same
+ *  name (#327). A worker whose wasm module has no type-model export answers `MethodNotFound`. */
+export const TYPE_MODEL = "bynk/typeModel";

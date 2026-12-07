@@ -18,6 +18,7 @@ import {
   type CompletionItem,
   type Diagnostic,
   type Hover,
+  ResponseError,
   type InitializeResult,
 } from "vscode-languageserver/browser";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -31,6 +32,7 @@ import initWasm, {
   bynk_complete_project,
   bynk_hover,
   bynk_hover_project,
+  bynk_type_model_project,
 } from "bynk-wasm";
 
 import {
@@ -42,10 +44,12 @@ import {
   type WasmDiagnostic,
 } from "./convert";
 import { LineIndex } from "./positions";
+import { askTypeModel, METHOD_NOT_FOUND } from "./typeModelCore";
 import { diagnosticsByPath, Project, projectFor } from "./project";
 import {
   PROJECT_FILE,
   PROJECTS,
+  TYPE_MODEL,
   WASM_TRAPPED,
   type InitializationOptions,
   type ProjectFileParams,
@@ -308,6 +312,26 @@ connection.onCompletion(async (params): Promise<CompletionItem[]> => {
     return bynk_complete(text, offset, PLATFORM);
   });
   return toLspCompletionItems(result.items) as CompletionItem[];
+});
+
+// #327: the type model for the domain model diagram. The request names a document; its project's
+// files go to the module, and the answer comes back with the editor's URIs. `null` for a file
+// outside every project (there is no project to draw). A module with no such export answers
+// MethodNotFound, which the client reads as "needs a newer bynk".
+connection.onRequest(TYPE_MODEL, async (params: { textDocument?: { uri?: string } }): Promise<unknown> => {
+  const uri = params?.textDocument?.uri;
+  const project = uri === undefined ? undefined : projectFor(projects.values(), uri);
+  if (!project) return null;
+  const { files, uris } = project.sources(openDocuments());
+  const json = JSON.stringify(files);
+  const outcome = await askTypeModel({
+    available: typeof bynk_type_model_project === "function",
+    call: () => wasm.call<unknown>(() => bynk_type_model_project(json, PLATFORM)),
+    uris,
+  });
+  if (outcome.kind === "unsupported") throw new ResponseError(METHOD_NOT_FOUND, "this bynk-wasm has no type model");
+  if (outcome.kind === "failed") throw new ResponseError(-32603, "the type model could not be computed");
+  return outcome.model;
 });
 
 documents.listen(connection);

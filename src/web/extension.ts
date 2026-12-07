@@ -11,7 +11,7 @@
 // unchanged, and inline doc rendering is client-only, so it is registered here
 // too. Everything that needs a process or a local filesystem (tests, debugging,
 // tasks, server download, the webview views that ask `bynk-lsp` custom
-// requests) is hidden by the manifest's `!isWeb` clauses.
+// requests, but for the domain model, which the wasm server answers) is hidden by the manifest's `!isWeb` clauses.
 
 import * as vscode from "vscode";
 import {
@@ -24,6 +24,7 @@ import { registerInlineDocRendering } from "../inlineDocRendering";
 import { registerNotebookSerializer } from "../notebookSerializer";
 import { registerPlaygroundCommands } from "../playgroundCommands";
 import { registerCoreLmTools } from "../lmToolsCore";
+import { registerWebDomainModel } from "./domainModelWeb";
 import { startWasmServer, type WasmServer } from "./wasmClient";
 
 let server: WasmServer | undefined;
@@ -44,6 +45,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // #2463 (DECISION D): the language-model tools that need only the VS Code
   // API; the rest ask `bynk-lsp` custom requests and are desktop-only.
   registerCoreLmTools(context);
+
+  // #327 (question 9): the domain model diagram, from the wasm server's `bynk/typeModel`.
+  context.subscriptions.push(registerWebDomainModel(context, () => server?.request.bind(server)));
 
   const serverMain = vscode.Uri.joinPath(context.extensionUri, "out/web/server.js");
   server = await startWasmServer(context.subscriptions, output, {

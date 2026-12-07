@@ -78,9 +78,29 @@ describe("Bynk web extension", () => {
   it("registers only the web commands", async () => {
     const commands = await vscode.commands.getCommands(true);
     ok(commands.includes("bynk.showServerOutput"), "bynk.showServerOutput is registered");
+    ok(commands.includes("bynk.showDomainModel"), "bynk.showDomainModel is registered (#327)");
     for (const nodeOnly of ["bynk.runTests", "bynk.debugTests", "bynk.downloadServer"]) {
       ok(!commands.includes(nodeOnly), `${nodeOnly} is not registered on the web`);
     }
+  });
+
+  it("answers Show Domain Model from the wasm module's type model (#327)", async () => {
+    const uri = fixture("src/commerce/orders.bynk").toString();
+    const payload = (await vscode.commands.executeCommand("bynk._domainModelPayload", uri)) as
+      | { kind: string; message?: string; answer?: { types?: { id: string; loc?: { uri: string } }[] }; schemes?: string[] }
+      | null;
+    ok(payload?.kind === "answer", `the module answers: ${JSON.stringify(payload)}`);
+    const types = payload.answer?.types ?? [];
+    ok(types.length > 0, "the project's declared types come back");
+    // A click opens the file, so a location is the editor's own URI for it, not a project path.
+    const located = types.find((t) => t.loc);
+    ok(located?.loc?.uri.startsWith(`${vscode.Uri.parse(uri).scheme}:`), `a location is a workspace URI: ${located?.loc?.uri}`);
+    ok(payload.schemes?.includes(vscode.Uri.parse(uri).scheme), "the page may open the workspace's scheme");
+  });
+
+  it("says nothing to draw for a file outside every project (#327)", async () => {
+    const payload = (await vscode.commands.executeCommand("bynk._domainModelPayload", "untitled:Untitled-1")) as { kind: string } | null;
+    ok(payload?.kind === "notice", `a notice, not a drawing: ${JSON.stringify(payload)}`);
   });
 
   it("reports a project file's errors without opening it (slice 2)", async () => {

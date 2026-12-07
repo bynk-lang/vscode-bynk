@@ -390,7 +390,7 @@ async function render(root: HTMLElement, next: DomainPayload | null): Promise<vo
     showBanner(root, next.message);
     return;
   }
-  const parsed = parseTypeModel(next.answer);
+  const parsed = parseTypeModel(next.answer, next.schemes);
   if (!parsed.ok) {
     showBanner(root, `The server's type model could not be read: ${parsed.error}.`);
     return;

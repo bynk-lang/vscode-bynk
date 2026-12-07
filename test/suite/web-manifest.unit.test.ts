@@ -14,6 +14,8 @@ const WEB_COMMANDS = new Set([
   // #2480: playground links need only the VS Code API.
   "bynk.copyPlaygroundLink",
   "bynk.openInPlayground",
+  // #327: the domain model, from the wasm server's `bynk/typeModel`.
+  "bynk.showDomainModel",
 ]);
 
 /** #2463: the language-model tools src/lmToolsCore.ts registers, which the web
