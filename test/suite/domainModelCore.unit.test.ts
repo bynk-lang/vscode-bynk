@@ -31,6 +31,7 @@ import {
   neighbourhood,
   parseLocation,
   parseTypeModel,
+  someOf,
   storeFieldLabel,
   viewFilter,
   viewState,
@@ -111,8 +112,13 @@ describe("parseTypeModel against the real answer (#220)", () => {
 
   it("boundary flags are closures: Line is wire, locked and stored by being inside Order; Unused is none", () => {
     const line = REAL_MODEL.types.get("shop.catalog.Line");
-    assert.deepStrictEqual(line?.boundary, { wire: true, locked: "event", store: ["shop.orders.Cart.order"] });
-    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.CartChanged")?.boundary, { wire: true, locked: "event", store: [] });
+    assert.deepStrictEqual(line?.boundary, {
+      wire: true, locked: "event", store: ["shop.orders.Cart.order"],
+      wireRoots: ["event shop.orders.CartChanged"], lockedBy: ["event shop.orders.CartChanged", "agent shop.orders.Cart"],
+    });
+    assert.deepStrictEqual(REAL_MODEL.types.get("shop.orders.CartChanged")?.boundary, {
+      wire: true, locked: "event", store: [], wireRoots: ["event shop.orders.CartChanged"], lockedBy: ["event shop.orders.CartChanged"],
+    });
     assert.deepStrictEqual(marksOf(REAL_MODEL.types.get("shop.orders.Unused")!), []);
     assert.deepStrictEqual(marksOf(REAL_MODEL.types.get("shop.orders.State")!), []);
   });
@@ -278,10 +284,26 @@ describe("parseTypeModel on hand-built answers (#220)", () => {
   });
 });
 
-describe("why a type is at the boundary (#238)", () => {
+describe("why a type is at the boundary (#238, #327)", () => {
+  it("reads who puts a type on the wire and who locks it, as words", () => {
+    const t = modelOf(answer(entry("a.B", { boundary: {
+      wire: true, locked: "agent", store: [],
+      wireRoots: [{ kind: "event", event: "a.Ev" }, { kind: "handler", context: "a", service: "Api", handler: "get" }],
+      lockedBy: [{ kind: "event", id: "a.Ev" }, { kind: "agent", id: "a.Ag" }],
+    } }))).types.get("a.B")!;
+    assert.deepStrictEqual(t.boundary.wireRoots, ["event a.Ev", "handler a.Api.get"]);
+    assert.deepStrictEqual(t.boundary.lockedBy, ["event a.Ev", "agent a.Ag"]);
+  });
+
   it("ignores the provenance fields for the marks, and malformed ones too", () => {
-    const t = modelOf(answer(entry("a.B", { boundary: { wire: true, locked: "event", store: [], lockedBy: "nonsense", wireRoots: [null, 3] } }))).types.get("a.B")!;
-    assert.deepStrictEqual(t.boundary, { wire: true, locked: "event", store: [] });
+    const t = modelOf(answer(entry("a.B", { boundary: { wire: true, locked: "event", store: [], lockedBy: "nonsense", wireRoots: [null, 3, { kind: "handler", context: "a" }, { kind: "other", event: "x" }] } }))).types.get("a.B")!;
+    assert.deepStrictEqual(t.boundary, { wire: true, locked: "event", store: [], wireRoots: [], lockedBy: [] });
+    assert.deepStrictEqual(marksOf(t).map((m) => m.text), ["wire", "locked: event"], "the marks do not depend on them");
+  });
+
+  it("bounds a long list of reasons", () => {
+    assert.strictEqual(someOf(["a", "b"]), "a, b");
+    assert.strictEqual(someOf(["a", "b", "c", "d", "e"]), "a, b, c and 2 more");
   });
 });
 

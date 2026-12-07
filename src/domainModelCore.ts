@@ -92,6 +92,11 @@ export interface Boundary {
   locked: string | null;
   /** The agent store field ids (`shop.orders.Cart.order`) that reach it. */
   store: string[];
+  /** Why it is on the wire, when the server says (bynk v0.908.10's `wireRoots`): `event shop.orders.CartChanged`
+   *  or `handler shop.orders.Cart.ping`, in the server's order. Empty when it does not say. */
+  wireRoots: string[];
+  /** The locked events and agents that reach it (`lockedBy`): `event shop.orders.CartChanged`. */
+  lockedBy: string[];
 }
 
 export interface DomainType {
@@ -227,6 +232,38 @@ function parseField(v: unknown): TypeField | undefined {
   };
 }
 
+/** `wireRoots` entries as words: an event by its id, a handler as `context.service.handler`. An entry
+ *  of a kind this version does not know, or without its names, is left out. */
+function wireRoots(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    if (!isObj(item) || out.length >= MAX_LIST) continue;
+    if (item.kind === "event" && str(item.event)) out.push(clip(`event ${str(item.event)}`));
+    else if (item.kind === "handler" && str(item.context) && str(item.service) && str(item.handler)) out.push(clip(`handler ${str(item.context)}.${str(item.service)}.${str(item.handler)}`));
+  }
+  return out;
+}
+
+/** `lockedBy` entries as words: `event <id>` or `agent <id>`. */
+function lockedBy(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v) {
+    if (!isObj(item) || out.length >= MAX_LIST) continue;
+    const kind = str(item.kind);
+    const id = str(item.id);
+    if ((kind === "event" || kind === "agent") && id) out.push(clip(`${kind} ${id}`));
+  }
+  return out;
+}
+
+/** A bounded "a, b and 2 more" for a provenance list. */
+export function someOf(items: readonly string[], shown = 3): string {
+  const head = items.slice(0, shown).join(", ");
+  return items.length > shown ? `${head} and ${items.length - shown} more` : head;
+}
+
 /** A type's generic parameters; anything that is not a `{ name, bounds }` entry is left out. */
 function parseTypeParams(v: unknown): TypeParam[] {
   if (!Array.isArray(v)) return [];
@@ -359,6 +396,8 @@ function parseType(v: unknown, schemes: readonly string[]): Parsed | undefined {
       wire: boundary.wire === true,
       locked: typeof boundary.locked === "string" ? clip(boundary.locked) : null,
       store: strings(boundary.store),
+      wireRoots: wireRoots(boundary.wireRoots),
+      lockedBy: lockedBy(boundary.lockedBy),
     },
     doc: doc && doc.trim() ? clip(doc) : null,
     loc: parseLocation(v.loc, schemes),
@@ -624,7 +663,7 @@ export function storeFieldLabel(id: string): string {
 
 /** The boundary marks of a type, in a fixed order (wire, locked, stored). Each is a
  *  closure over what the type contains, so a type nested in a wire type is `wire` too;
- *  the server does not say why (finding F5), so the text claims no more. */
+ *  where the server says why (`wireRoots`, `lockedBy`) the box's note and the list say so. */
 export function marksOf(type: DomainType): Mark[] {
   const marks: Mark[] = [];
   if (type.boundary.wire) marks.push({ kind: "wire", text: "wire", detail: [] });

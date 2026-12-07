@@ -13,7 +13,7 @@
 //
 // Pure: no DOM, no `vscode`.
 
-import { clip, marksOf, type DomainModel, type DomainType, type Range } from "../../domainModelCore";
+import { clip, marksOf, someOf, type DomainModel, type DomainType, type Range } from "../../domainModelCore";
 import type { ArchLoc } from "../../webview/architectureTypes";
 import type { StructDiagram, StructEdge, StructItem, StructNode, StructNodeKind } from "./ir";
 
@@ -137,8 +137,13 @@ function noteOf(type: DomainType): string {
   parts.push(type.id);
   for (const mark of marksOf(type)) {
     if (mark.kind === "stored") parts.push(`Stored in ${mark.detail.join(", ")}.`);
-    else if (mark.kind === "locked") parts.push(`Reached from a locked ${mark.detail[0] ?? "entry"}, so bynk.schema.lock pins it.`);
-    else parts.push("Reaches a wire contract, directly or through what it contains.");
+    else if (mark.kind === "locked") {
+      const by = type.boundary.lockedBy;
+      parts.push(by.length > 0 ? `Locked by ${someOf(by)}, so bynk.schema.lock pins it.` : `Reached from a locked ${mark.detail[0] ?? "entry"}, so bynk.schema.lock pins it.`);
+    } else {
+      const roots = type.boundary.wireRoots;
+      parts.push(roots.length > 0 ? `Reaches a wire contract through ${someOf(roots)}, directly or through what it contains.` : "Reaches a wire contract, directly or through what it contains.");
+    }
   }
   if (type.references.includes(type.id)) parts.push("References itself.");
   if (type.external.length > 0) parts.push(`Also mentions ${type.external.join(", ")}, which the project does not declare.`);
@@ -214,6 +219,14 @@ export interface ListUnit {
   types: ListType[];
 }
 
+/** A mark in the list view: its words, with why where the server says. */
+function markText(type: DomainType, mark: { kind: string; text: string; detail: string[] }): string {
+  if (mark.kind === "stored") return `stored in ${mark.detail.join(" and ")}`;
+  if (mark.kind === "wire" && type.boundary.wireRoots.length > 0) return `wire via ${someOf(type.boundary.wireRoots)}`;
+  if (mark.kind === "locked" && type.boundary.lockedBy.length > 0) return `locked by ${someOf(type.boundary.lockedBy)}`;
+  return mark.text;
+}
+
 /** A model as nested text, for a reader who cannot use the drawing and for a project too big to draw:
  *  every unit with its types, each with what it holds, where it stands at the boundary and what it
  *  mentions. Built from the same `DomainModel` (so the filters apply), in its order. */
@@ -224,7 +237,7 @@ export function listOf(model: DomainModel): ListUnit[] {
       id: type.id,
       name: displayName(type),
       kind: type.event ? "event" : type.kind === "other" ? (type.rawKind ?? "type") : KIND_WORD[type.kind],
-      marks: marksOf(type).map((m) => (m.kind === "stored" ? `stored in ${m.detail.join(" and ")}` : m.text)),
+      marks: marksOf(type).map((m) => markText(type, m)),
       lines: [...declarationLines(type), ...(type.moreMembers > 0 ? [`… and ${type.moreMembers} more`] : [])],
       mentions: type.references.filter((r) => r !== type.id).map((r) => (model.types.get(r)?.unit === type.unit ? (model.types.get(r)?.name ?? r) : r)),
       loc: type.loc,
