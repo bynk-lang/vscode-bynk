@@ -136,21 +136,9 @@ describe("wire contract classification (#154)", () => {
     }
   });
 
-  it("reads the response type from an older server that sends only a payload, and skips the boundary's own responses", () => {
-    const old = (ref: WcRef) => http(ref, [], [{ ...ok(200), payload: ref }]);
-    assert.strictEqual(verdict(old(INT), old(STR)).verdict, "breaking");
-    assert.strictEqual(verdict(old(INT), old(INT)).verdict, "compatible");
+  it("skips the boundary's own responses", () => {
     const implicit = (body: WcResponseBody | null): WcHttpResponse => ({ ...ok(400, "Bad", { kind: "BoundaryImplicit", why: "decode" }), body });
     assert.strictEqual(verdict(http(null, [], [implicit(null)]), http(null, [], [implicit({ kind: "Message" })])).verdict, "compatible");
-  });
-
-  it("infers an HTTP handler's response from a server that reports none (before v0.633.4)", () => {
-    // No `success`, `payload` or `body` anywhere: the response is the types the request does not reach.
-    const old = (fields: WcField[]) => handler({ envelope: keyed(["id", INT]), types: [record("Out", fields)] });
-    const gone = verdict(old([field("id", INT), field("n", STR)]), old([field("id", INT)]));
-    assert.strictEqual(gone.verdict, "breaking");
-    assert.deepStrictEqual(gone.reasons, ["response Out.n: is now required"]);
-    assert.strictEqual(verdict(old([field("id", INT)]), old([field("id", INT), field("n", STR)])).verdict, "compatible");
   });
 
   it("applies only the request side to a handler with no response", () => {

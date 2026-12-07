@@ -29,9 +29,8 @@
 // rules change, update the test it maps to here.
 //
 // The response side of an HTTP handler is the server's own: `bynk/wireContract`
-// carries the handler's `success` type (bynk#3609, v0.633.4), each response's
-// `payload` and, from v0.633.9 (bynk#3632), its `body` (a value, a message, a
-// redirect, raw bytes or a stream). Each response the two revisions share is
+// carries each response's `body` (a value, a message, a redirect, raw bytes or
+// a stream). Each response the two revisions share is
 // compared by that body, the later revision sending and the earlier caller
 // receiving, so a type used on both sides is checked in both directions.
 //
@@ -343,10 +342,7 @@ export function classifyWire(before: WcModel, after: WcModel): WireVerdict {
   // Response: the later callee sends, the earlier caller receives.
   const res = { sender: a, receiver: b, out: [] as string[], seen: new Set<string>() };
   if (before.kind.kind === "Http" && after.kind.kind === "Http") {
-    // A server before v0.633.4 (bynk#3609) reports no response shape, not even a
-    // `null` `success`: infer it as before, rather than compare nothing.
-    if (before.success !== undefined && after.success !== undefined) httpResponses(res, before, after);
-    else inferredResponse(res, before, after, b, a);
+    httpResponses(res, before, after);
   } else if (before.kind.kind === "Call" && after.kind.kind === "Call") inferredResponse(res, before, after, b, a);
   reasons.push(...res.out);
 
@@ -359,11 +355,9 @@ export function classifyWire(before: WcModel, after: WcModel): WireVerdict {
 
 const responseKey = (r: WcHttpResponse): string => `${r.status} ${r.variant}`;
 
-/** The body a response carries: the server's `body` (v0.633.9), or for a
- *  server that sends only `payload` (v0.633.4) a value body; `null` for none. */
+/** The body a response carries: the server's `body`; `null` for none. */
 export function responseBody(r: WcHttpResponse): WcResponseBody | null {
-  if (r.body !== undefined) return r.body;
-  return r.payload ? { kind: "Value", ref: r.payload } : null;
+  return r.body ?? null;
 }
 
 /** An HTTP handler's responses, compared by what the server says each body is.
@@ -457,16 +451,15 @@ export function wireCarries(model: WcModel, name: string): { request: boolean; r
   const is = (n: string): boolean => n === name || n.endsWith(`.${name}`);
   const request = [...side.closure(requestRefs(model.envelope)).types].some(is);
   let response = false;
-  if (model.kind.kind === "Http" && model.success !== undefined) {
+  if (model.kind.kind === "Http") {
     const refs: WcRef[] = model.success ? [model.success] : [];
     for (const r of model.responses) {
       const body = responseBody(r);
       if (body?.kind === "Value") refs.push(body.ref);
     }
     response = [...side.closure(refs).types].some(is);
-  } else if (model.kind.kind === "Call" || model.kind.kind === "Http") {
-    // An `on call` handler's response, or an HTTP handler's from a server before
-    // v0.633.4: the types the request does not reach.
+  } else if (model.kind.kind === "Call") {
+    // An `on call` handler's response: the types the request does not reach.
     response = !request && model.types.some((t) => is(t.name));
   }
   return { request, response };
