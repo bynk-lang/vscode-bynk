@@ -514,16 +514,63 @@ describe("contract-aware rename (#227)", () => {
         log: () => undefined,
       };
     }
-    async function storeRename(lock: string | null, deps: ReturnType<typeof client>, choose: string, src?: string) {
+    async function storeRename(lock: string | null, deps: ReturnType<typeof client>, choose: string, src?: string, serverAnnotation = false) {
       const { uri, doc } = await project({ lock, src });
       const at0 = at(doc, "owner:");
       const e = new vscode.WorkspaceEdit();
-      e.replace(uri, new vscode.Range(at0, at0.translate(0, 5)), "ownerName");
+      // `serverAnnotation`: the edit as a newer server sends it (bynk-lang/bynk#5003).
+      e.replace(uri, new vscode.Range(at0, at0.translate(0, 5)), "ownerName", serverAnnotation ? { label: "Lost stored value", needsConfirmation: true } : undefined);
       const stub = stubModal((titles) => titles.find((t) => t === choose));
       const live = new vscode.CancellationTokenSource();
       const edit = await provideContractAwareRename(deps, doc, at0, "ownerName", live.token, () => e);
-      return { doc, edit, stub };
+      return { doc, edit, stub, server: e };
     }
+    /** Whether any entry of the edit asks for confirmation. */
+    const asksConfirmation = (e: vscode.WorkspaceEdit) =>
+      ((e as unknown as { _allEntries(): { metadata?: { needsConfirmation?: boolean } }[] })._allEntries() ?? []).some((x) => x.metadata?.needsConfirmation === true);
+
+    // #298: the server's lost-value warning (a `needsConfirmation` annotation) is dropped only
+    // where the extension has put the question itself; everywhere else it stays as the safety net.
+    it("the server's lost-value annotation is dropped once the modal has been answered, so the user is asked once", async function () {
+      this.timeout(120_000);
+      const { edit, stub, server } = await storeRename(null, client({ lockedSymbol: true, fieldReplaces: true }, stored), "Rename anyway", undefined, true);
+      assert.strictEqual(stub.modals.length, 1);
+      assert.ok(asksConfirmation(server), "the faked server edit is annotated");
+      assert.ok(edit && edit.size > 0 && !asksConfirmation(edit), "the answered rename carries no second confirmation");
+    });
+
+    it("an edit holding a file operation goes on untouched after the modal, so nothing is dropped", async function () {
+      this.timeout(120_000);
+      const { uri, doc: d } = await project({});
+      const at0 = at(d, "owner:");
+      const e = new vscode.WorkspaceEdit();
+      e.replace(uri, new vscode.Range(at0, at0.translate(0, 5)), "ownerName", { label: "Lost stored value", needsConfirmation: true });
+      e.createFile(vscode.Uri.file(path.join(path.dirname(uri.fsPath), "extra.txt")), { ignoreIfExists: true });
+      stubModal((titles) => titles.find((t) => t === "Rename anyway"));
+      const live = new vscode.CancellationTokenSource();
+      const deps = client({ lockedSymbol: true, fieldReplaces: true }, stored);
+      const out = await provideContractAwareRename(deps, d, at0, "ownerName", live.token, () => e);
+      assert.strictEqual(out, e, "the server's edit, file operation included, is returned as it is");
+    });
+
+    it("the server's annotation stays on every path that raises no modal (classification failed or too slow, not advertised, no answer)", async function () {
+      this.timeout(180_000);
+      const failing = { client: () => ({ initializeResult: { capabilities: { experimental: { lockedSymbol: true } } }, sendRequest: async () => { throw new Error("boom"); } }) as never, hub: () => undefined, log: () => undefined };
+      const cases: [string, ReturnType<typeof client>][] = [
+        ["lockedSymbol request fails", failing as never],
+        ["lockedSymbol not advertised", client({}, stored)],
+        ["the server answers nothing for it", client({ lockedSymbol: true }, null)],
+        ["the 1.5 s classification budget runs out", { client: () => ({ initializeResult: { capabilities: { experimental: { lockedSymbol: true } } }, sendRequest: () => new Promise(() => undefined) }) as never, hub: () => undefined, log: () => undefined } as never],
+      ];
+      for (const [label, deps] of cases) {
+        const { edit, stub, server } = await storeRename(null, deps, "Cancel", undefined, true);
+        assert.strictEqual(edit, server, `${label}: the server's edit goes back as it is`);
+        assert.ok(edit && asksConfirmation(edit), `${label}: its warning is intact`);
+        assert.strictEqual(stub.modals.length, 0, `${label}: no modal`);
+        restoreModal();
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
+    });
 
     it("flag and recorded answer: offered, and the clause lands after the type", async function () {
       this.timeout(120_000);
