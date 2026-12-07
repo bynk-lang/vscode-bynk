@@ -469,7 +469,7 @@ export function unrecordedReason(ctx: Extract<RenameContext, { kind: "field" }>)
   if (ctx.lockUnread === "unreadable") return "bynk.schema.lock does not parse, so it cannot say whether it records this field.";
   const carriers = ctx.carriers ?? [];
   if (carriers.length === 0) {
-    return "The language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type.";
+    return "The language server did not say that bynk.schema.lock records this field: no locked event or agent carries this type, or the server could not say.";
   }
   const blocked = carriers.filter((c) => !c.replaceable);
   if (blocked.length > 0) {
