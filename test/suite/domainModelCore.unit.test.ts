@@ -302,7 +302,9 @@ describe("why a type is at the boundary (#238, #327)", () => {
   });
 
   it("bounds a long list of reasons", () => {
-    assert.strictEqual(someOf(["a", "b"]), "a, b");
+    assert.strictEqual(someOf(["a"]), "a");
+    assert.strictEqual(someOf(["a", "b"]), "a and b");
+    assert.strictEqual(someOf(["a", "b", "c"]), "a, b and c");
     assert.strictEqual(someOf(["a", "b", "c", "d", "e"]), "a, b, c and 2 more");
   });
 });
@@ -610,10 +612,12 @@ describe("the optional type-model fields of bynk v0.908.10 (#327)", () => {
       { name: "Money", package: "pay", unit: "pay.money" },
       { name: "Mystery", unresolved: true },
       { name: "Mystery", unresolved: true },
-      { name: "Clock", unit: "bynk.time" },
+      { name: "Clock", package: "bynk", unit: "bynk.time" },
+      { name: "Plain", package: "tools", unit: "util" },
+      { name: "Bare", package: "tools" },
       { unit: "no.name" },
     ] })));
-    assert.deepStrictEqual(m.types.get("a.E")!.external, ["pay.pay.money.Money", "Mystery (unresolved)", "bynk.time.Clock"]);
+    assert.deepStrictEqual(m.types.get("a.E")!.external, ["pay.money.Money", "Mystery (unresolved)", "bynk.time.Clock", "util.Plain (package tools)", "Bare (package tools)"]);
   });
 
   it("counts the types the server left out, and says nothing when there were none", () => {

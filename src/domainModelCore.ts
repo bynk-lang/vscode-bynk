@@ -258,10 +258,11 @@ function lockedBy(v: unknown): string[] {
   return out;
 }
 
-/** A bounded "a, b and 2 more" for a provenance list. */
+/** A bounded, readable list of provenance reasons: "a", "a and b", "a, b and c", "a, b, c and 2 more". */
 export function someOf(items: readonly string[], shown = 3): string {
-  const head = items.slice(0, shown).join(", ");
-  return items.length > shown ? `${head} and ${items.length - shown} more` : head;
+  const head = items.slice(0, shown);
+  if (items.length > shown) return `${head.join(", ")} and ${items.length - shown} more`;
+  return head.length > 1 ? `${head.slice(0, -1).join(", ")} and ${head[head.length - 1]}` : head.join("");
 }
 
 /** A type's generic parameters; anything that is not a `{ name, bounds }` entry is left out. */
@@ -285,8 +286,12 @@ function parseExternal(v: unknown): string[] {
     if (!isObj(item) || out.length >= MAX_LIST) continue;
     const name = str(item.name);
     if (!name) continue;
-    const where = [str(item.package), str(item.unit)].filter((p): p is string => !!p).join(".");
-    const text = clip(`${where ? `${where}.` : ""}${name}${item.unresolved === true ? " (unresolved)" : ""}`);
+    const unit = str(item.unit);
+    const pkg = str(item.package);
+    // `unit` is the unit's full name (`pay.money`, `bynk.time`), so the package is added only where it is
+    // not already the front of it.
+    const inPackage = pkg && !(unit && unit.startsWith(`${pkg}.`)) ? ` (package ${pkg})` : "";
+    const text = clip(`${unit ? `${unit}.` : ""}${name}${inPackage}${item.unresolved === true ? " (unresolved)" : ""}`);
     if (!out.includes(text)) out.push(text);
   }
   return out;

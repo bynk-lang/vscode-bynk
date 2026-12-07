@@ -116,7 +116,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     assert.deepStrictEqual(order.boundaryMarks, ["wire", "locked", "stored"]);
     assert.match(order.note!, /Stored in Cart\.order\./);
     assert.match(order.note!, /Reaches a wire contract through event shop\.orders\.CartChanged/);
-    assert.match(order.note!, /Locked by event shop\.orders\.CartChanged, agent shop\.orders\.Cart, so bynk\.schema\.lock pins it/);
+    assert.match(order.note!, /Locked by event shop\.orders\.CartChanged and agent shop\.orders\.Cart, so bynk\.schema\.lock pins it/);
     const bare = modelOf(answer(entry("a.W", { boundary: { wire: true, locked: "event", store: [] } })));
     assert.match(node(toDomainDiagram(bare, open("a")), "t:a.W")!.note!, /Reaches a wire contract, directly[\s\S]*Reached from a locked event/, "a server that does not say why gets the plain sentences");
     const unused = node(d, "t:shop.orders.Unused")!;
@@ -151,6 +151,11 @@ describe("the domain model as a structure diagram (#220)", () => {
     const d = toDomainDiagram(m, open("a"));
     assert.deepStrictEqual(["t:a.Box", "t:a.Cache", "t:a.Plain"].map((id) => node(d, id)!.name), ["Box[T]", "Cache[K: Hash + Eq, V]", "Plain"]);
     assert.match(node(d, "t:a.Cache")!.ariaLabel ?? "", /^Cache\[K: Hash \+ Eq, V\], record in a/);
+  });
+
+  it("shows an inline refinement on a variant's payload field too", () => {
+    const m = modelOf(answer(entry("a.S", { kind: "sum", variants: [{ name: "Some", fields: [{ name: "lines", type: "List[Line]", default: false, where: ["MaxLength(9)"] }, { name: "n", type: "Int", default: false }] }, { name: "None", fields: [] }] })));
+    assert.deepStrictEqual(node(toDomainDiagram(m, open("a")), "t:a.S")!.items!.map((i) => i.text), ["Some(lines: List[Line] where MaxLength(9), n: Int)", "None"]);
   });
 
   it("shows an inline field refinement on its line, one predicate per entry", () => {
@@ -246,7 +251,7 @@ describe("the domain model as a structure diagram (#220)", () => {
     const list = listOf(REAL_MODEL);
     assert.deepStrictEqual(list.map((u) => [u.unit, u.types.length]), [["shop.catalog", 1], ["shop.orders", 9]]);
     const order = list[1].types.find((t) => t.name === "Order")!;
-    assert.deepStrictEqual([order.kind, order.marks, order.lines], ["record", ["wire via event shop.orders.CartChanged", "locked by event shop.orders.CartChanged, agent shop.orders.Cart", "stored in Cart.order"], ["id: OrderId", "lines: Lines", "next: Option[Order]", "box: Box[Line]"]]);
+    assert.deepStrictEqual([order.kind, order.marks, order.lines], ["record", ["wire via event shop.orders.CartChanged", "locked by event shop.orders.CartChanged and agent shop.orders.Cart", "stored in Cart.order"], ["id: OrderId", "lines: Lines", "next: Option[Order]", "box: Box[Line]"]]);
     assert.deepStrictEqual(order.mentions, ["shop.catalog.Line", "Box", "Lines", "OrderId"], "its own unit by name, another by id, and not itself");
     assert.strictEqual(order.loc?.uri, "file:///PROJECT/src/shop/orders.bynk");
     assert.deepStrictEqual(listOf(modelOf({ types: [entry("a.B")], units: ["a", "empty"] })).map((u) => u.types.length), [1, 0]);
@@ -748,7 +753,7 @@ describe("the domain model page (jsdom, #220)", function () {
     assert.deepStrictEqual([...dom.root.querySelectorAll(".bynk-list h3")].map((h) => h.textContent), ["shop.catalog: 1 type", "shop.orders: 9 types"]);
     assert.ok(dom.root.textContent?.includes("lines: Lines"));
     assert.ok(dom.root.textContent?.includes("Mentions: shop.catalog.Line, Box, Lines, OrderId."));
-    assert.ok(dom.root.textContent?.includes("wire via event shop.orders.CartChanged, locked by event shop.orders.CartChanged, agent shop.orders.Cart, stored in Cart.order"));
+    assert.ok(dom.root.textContent?.includes("wire via event shop.orders.CartChanged, locked by event shop.orders.CartChanged and agent shop.orders.Cart, stored in Cart.order"));
     assert.ok(!q("svg.bynk-struct"), "no drawing meanwhile");
     assert.strictEqual(dom.document.querySelectorAll(".bynk-minimap").length, 0);
     press("bynk-filter-boundary");

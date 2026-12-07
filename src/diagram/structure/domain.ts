@@ -94,7 +94,7 @@ export function declarationLines(type: DomainType): string[] {
     case "record":
       return type.fields.map(fieldLine);
     case "sum":
-      return type.variants.map((v) => (v.fields.length > 0 ? `${v.name}(${v.fields.map((f) => `${f.name}: ${f.type}`).join(", ")})` : v.name));
+      return type.variants.map((v) => (v.fields.length > 0 ? `${v.name}(${v.fields.map((f) => fieldLine({ ...f, default: false })).join(", ")})` : v.name));
     case "alias":
       return type.refines ? [`= ${type.refines.base}`] : [];
     case "refined":
