@@ -53,6 +53,24 @@ describe("Bynk language-model tools (#2463)", () => {
   const workspace = path.resolve(__dirname, "../../../test/fixtures/workspace");
   const broken = path.join(workspace, "src", "lm_broken.bynk");
   const service = path.join(workspace, "src", "lm_service.bynk");
+  // An event with an emitter and a subscriber, in two units (a unit's path names it).
+  const eventDir = path.join(workspace, "src", "fixture");
+  const emitter = path.join(eventDir, "arch_emit.bynk");
+  const listener = path.join(eventDir, "arch_listen.bynk");
+  const emitterSource =
+    "context fixture.arch_emit\n\nconsumes bynk { Events }\nexports transparent { Pinged }\n\n" +
+    "event Pinged = { n: Int }\n\n" +
+    "service api from http by Visitor given Events {\n" +
+    '  on POST("/ping") () -> Effect[HttpResult[String]] {\n' +
+    "    let _ <- Events.emit[Pinged](Pinged { n: 7 })\n" +
+    '    Created("sent")\n' +
+    "  }\n" +
+    "}\n";
+  const listenerSource =
+    "context fixture.arch_listen\n\nconsumes fixture.arch_emit\n\n" +
+    "service OnPing from Events(Pinged) {\n" +
+    "  on event(e: Pinged) -> Effect[()] { () }\n" +
+    "}\n";
   const serviceSource =
     "context fixture.lm_service\n\n" +
     "type Qty = Int where Positive\n\n" +
@@ -66,6 +84,9 @@ describe("Bynk language-model tools (#2463)", () => {
     this.timeout(120_000);
     fs.writeFileSync(broken, "commons fixture.lm_broken\n\nfn f(u: Usr) -> Int {\n  1\n}\n");
     fs.writeFileSync(service, serviceSource);
+    fs.mkdirSync(eventDir, { recursive: true });
+    fs.writeFileSync(emitter, emitterSource);
+    fs.writeFileSync(listener, listenerSource);
     const ext = vscode.extensions.getExtension(EXT_ID);
     assert.ok(ext, `extension ${EXT_ID} is installed`);
     await ext.activate();
@@ -77,6 +98,7 @@ describe("Bynk language-model tools (#2463)", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     fs.rmSync(broken, { force: true });
     fs.rmSync(service, { force: true });
+    fs.rmSync(eventDir, { recursive: true, force: true });
   });
 
   it("registers every tool, tagged `bynk`", () => {
@@ -143,12 +165,22 @@ describe("Bynk language-model tools (#2463)", () => {
     const file = "src/lm_service.bynk";
     await invokeUntil("bynk_get_architecture", { file }, (t) => t.includes("`fixture.lm_service`"));
     // `context` expands that unit; an unknown one is refused with the known names.
-    const ctx = await invoke("bynk_get_architecture", { file, context: "fixture.lm_service" });
-    assert.ok(ctx.includes("`fixture.lm_service`"), ctx);
+    const ctx = await invokeUntil("bynk_get_architecture", { file, context: "fixture.arch_emit" }, (t) =>
+      t.includes("`Events`"),
+    );
+    assert.match(ctx, /- uses 1: `Events` across 1 handler\(s\)/, ctx);
+    assert.match(ctx, /  - `api\.[^`]+` \(src\/fixture\/arch_emit\.bynk:\d+:\d+\)\n    - `Events`/, ctx);
     assert.ok(!ctx.includes("needs a newer bynk"), ctx);
     const noCtx = await invoke("bynk_get_architecture", { file, context: "no.such_unit" });
     assert.match(noCtx, /No context or adapter named `no\.such_unit`\. Known: .*fixture\.lm_service/);
-    // `event` is answered, or refused with the events the project has.
+    // `event` lists the emitters and subscribers of one event, bare or qualified.
+    for (const event of ["Pinged", "fixture.arch_emit.Pinged"]) {
+      const text = await invokeUntil("bynk_get_architecture", { file, event }, (t) => t.includes("emitted by"));
+      assert.match(text, /- event `fixture\.arch_emit\.Pinged`: 1 emitter\(s\)/, text);
+      assert.match(text, /  - emitted by `api\.[^`]+` in `fixture\.arch_emit` \(src\/fixture\/arch_emit\.bynk:/, text);
+      assert.match(text, /  - subscribed by `OnPing\.[^`]+` in `fixture\.arch_listen`, delivery all \(src\/fixture\/arch_listen\.bynk:/, text);
+    }
+    // An unknown event is refused with the events the project has.
     const noEvent = await invoke("bynk_get_architecture", { file, event: "NoSuchEvent" });
     assert.match(noEvent, /No event named `NoSuchEvent`\. Known: /);
   });
