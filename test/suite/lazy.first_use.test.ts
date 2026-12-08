@@ -83,7 +83,7 @@ describe("lazily loaded features, first use (#326)", () => {
   it("the Project view's body is not in extension.js, and the view asking for its children is what loads it (#333)", async function () {
     this.timeout(60_000);
     // A string only the body holds: the view, its badge and the provider that loads the body are the eager shell.
-    const marker = "bynk migrate status failed";
+    const marker = "could not find the agent";
     const out = path.resolve(__dirname, "../../../out");
     assert.ok(!fs.readFileSync(path.join(out, "extension.js"), "utf8").includes(marker), "extension.js carries the project tree body");
     assert.ok(fs.readFileSync(path.join(out, "features", "projectTree.js"), "utf8").includes(marker), "features/projectTree.js holds the body");
