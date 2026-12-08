@@ -1,7 +1,8 @@
-// bynk-lang/bynk#5157: the test `seed` statement (`seed Orders(…) raw "…" at 5 { … }`). `seed`,
-// `raw` and `at` are CONTEXTUAL: keywords only where the statement puts them, ordinary names
-// everywhere else (`let seed = 7`, `seed.next()`, `f(raw)`, `at + 1`). The three rules are the
-// ones `@bynk-lang/site-theme` 0.4.6 added to its grammar, kept identical so the Book and the
+// bynk-lang/bynk#5157: the test `seed` statement, in one of two forms:
+// `seed Orders(…) raw "…"` or `seed Orders(…) at 5 { … }` (`raw` and `at` are alternatives).
+// `seed`, `raw` and `at` are CONTEXTUAL: keywords only where the statement puts them, ordinary
+// names everywhere else (`let seed = 7`, `seed.next()`, `f(raw)`, `at + 1`). The three rules are
+// the ones `@bynk-lang/site-theme` 0.4.6 added to its grammar, kept identical so the Book and the
 // editor colour the same words. As with by-contextual-grammar.unit.test.ts there is no tokenizer
 // harness, so this pins the rules' regexes.
 
@@ -72,7 +73,7 @@ describe("the test `seed` statement's words", () => {
     for (const line of [
       "seed Orders(1) raw \"x\"",
       "seed Orders(1) raw",
-      "seed Orders(1)   raw   \"x\" at 5 {",
+      "seed Orders(1)   raw   \"x\"",
     ]) {
       it(line, () => assert.deepStrictEqual(hits(RAW, line), ["raw"]));
     }
@@ -99,9 +100,6 @@ describe("the test `seed` statement's words", () => {
       "f(at)",
       "seed Orders(1) at x",
       "seed Orders(1) attach 5",
-      // The rule is local to the `)`: an `at` after `raw "…"` is not straight after it (as in
-      // site-theme 0.4.6, which these rules mirror).
-      "seed Orders(1) raw \"x\" at 5",
     ]) {
       it(`not in: ${line}`, () => assert.deepStrictEqual(hits(AT, line), []));
     }
