@@ -260,6 +260,27 @@
           "match": "(?<=\\bon\\s)event\\b"
         },
         {
+          "comment": "(bynk-lang/bynk#5157) `seed` is a keyword only as the first word of a line, before an instance (which may be qualified) and its `(`: the test `seed` statement. `let seed = 7`, `seed.next()` and `f(seed)` keep it a name. Identical to `@bynk-lang/site-theme`'s rule.",
+          "match": "^\\s*(seed)\\b(?=\\s+[A-Za-z_][A-Za-z0-9_.]*\\s*\\()",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
+          "comment": "(bynk-lang/bynk#5157) `raw` is a keyword only straight after the seed instance's closing `)`, before a string or the end of the line. `f(raw)` and `let raw = 1` keep it a name. Identical to `@bynk-lang/site-theme`'s rule.",
+          "match": "(?<=\\))\\s+(raw)\\b(?=\\s*(?:\"|$))",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
+          "comment": "(bynk-lang/bynk#5157) `at` is a keyword only straight after the seed instance's closing `)`, before an integer and `{` or the end of the line. `at + 1` and `let at = 3` keep it a name. Identical to `@bynk-lang/site-theme`'s rule.",
+          "match": "(?<=\\))\\s+(at)\\b(?=\\s+[0-9]+\\s*(?:\\{|$))",
+          "captures": {
+            "1": { "name": "keyword.control.bynk" }
+          }
+        },
+        {
           "comment": "A unit keyword in the first column is always a unit header: no expression starts there.",
           "name": "keyword.declaration.bynk",
           "match": "^(commons|context|adapter|suite)\\b"
