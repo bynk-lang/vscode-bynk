@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
 
+import { coreEntrySource, mergeUsage, missingFromCore, probeFeatureImports } from "./core-exports.mjs";
 import { lazyFeatures } from "./lazy-features.mjs";
 import { onDemandBundles } from "./server-bundles.mjs";
 import { webviewEntries } from "./webview-entries.mjs";
@@ -153,26 +154,47 @@ async function sharedWithCore() {
   return [...shared].sort();
 }
 
-/** The core's entry: `extension.ts` plus, as `__bynkCore`, every module a feature shares with it. */
-function coreEntry(shared) {
-  const names = shared.map((_, i) => `m${i}`);
+/**
+ * What each feature takes from the shared modules, by name (`scripts/core-exports.mjs`): the core exports those
+ * names and no others, so the rest of a shared module is tree-shaken. Worked out from the feature's own
+ * source, never listed by hand. Throws (failing the build) on a default import of a shared module.
+ */
+async function sharedUsage(shared) {
+  const perFeature = new Map();
+  for (const { name, entry, conditions } of featureBundles) {
+    perFeature.set(name, await probeFeatureImports({ ...nodeOptions, ...(conditions && { conditions }), entryPoints: [entry], outfile: `out/features/${name}.js` }, shared, rel));
+  }
+  return { perFeature, usage: mergeUsage(perFeature.values()) };
+}
+
+/** The core's entry: `extension.ts` plus, as `__bynkCore`, the names the features take from the modules they share with it. */
+function coreEntry(shared, usage) {
   const pkgs = corePackageNames.map((name, i) => ({ name, id: `p${i}` }));
   return {
     name: "bynk-core-entry",
     setup(build) {
       build.onResolve({ filter: /^bynk-core-entry$/ }, () => ({ path: "bynk-core-entry", namespace: "bynk-core-entry" }));
-      build.onLoad({ filter: /.*/, namespace: "bynk-core-entry" }, () => ({
-        resolveDir: root,
-        loader: "js",
-        contents: [
-          'export * from "./src/extension.ts";',
-          ...shared.map((file, i) => `import * as ${names[i]} from ${JSON.stringify("./" + file)};`),
-          `export const __bynkCore = { ${shared.map((file, i) => `${JSON.stringify(file)}: ${names[i]}`).join(", ")} };`,
-          // Packages a feature takes from the core by name (`corePackages` in `server-bundles.mjs`).
-          ...pkgs.map(({ name, id }) => `import * as ${id} from ${JSON.stringify(name)};`),
-          `export const __bynkPackages = { ${pkgs.map(({ name, id }) => `${JSON.stringify(name)}: ${id}`).join(", ")} };`,
-        ].join("\n"),
-      }));
+      build.onLoad({ filter: /.*/, namespace: "bynk-core-entry" }, () => ({ resolveDir: root, loader: "js", contents: coreEntrySource(shared, usage, pkgs) }));
+    },
+  };
+}
+
+/**
+ * `--watch` only: `shared` and the core's exports are fixed at start-up, but a feature is rebuilt when it changes
+ * and may then take a name the core was built without, which would fail when the feature is first used. After
+ * each rebuild, read what the feature takes again and fail the build if the core does not export a name of it.
+ * A one-shot build reads the same sources `sharedUsage` just read, so it cannot differ and does not run this.
+ */
+function checkCoreNames({ name, entry, conditions }, usage) {
+  return {
+    name: "bynk-check-core-names",
+    setup(build) {
+      build.onEnd(async (result) => {
+        if (result.errors.length > 0) return;
+        const used = await probeFeatureImports({ ...nodeOptions, ...(conditions && { conditions }), entryPoints: [entry], outfile: `out/features/${name}.js` }, shared, rel);
+        const problems = missingFromCore(name, used, usage);
+        if (problems.length > 0) throw new Error(problems.join("\n")); // a thrown error fails the build; one pushed to `result.errors` does not
+      });
     },
   };
 }
@@ -210,6 +232,7 @@ function fromCore(shared, packages = {}) {
 // In `--watch` this is worked out once, at startup: a module that becomes shared later is copied into
 // the feature bundle (and the check above does not run again) until watch is restarted.
 const shared = await sharedWithCore();
+const { usage: coreUsage } = await sharedUsage(shared);
 // The packages the core holds that a feature takes from it by name. Sharing a package is safe only when
 // its `module.exports` is an object (the core exports it wrapped for ESM, which breaks a function).
 const corePackageNames = [...new Set(featureBundles.flatMap((f) => Object.values(f.corePackages ?? {})))].sort();
@@ -308,16 +331,16 @@ const builds = [
     ...nodeOptions,
     entryPoints: ["bynk-core-entry"],
     outfile: "out/extension.js",
-    plugins: [coreEntry(shared)],
+    plugins: [coreEntry(shared, coreUsage)],
     ...(writeCoreMeta && { metafile: true }),
   },
-  ...featureBundles.map(({ name, entry, conditions, corePackages }) => ({
+  ...featureBundles.map((feature) => ({
     ...nodeOptions,
-    ...(conditions && { conditions }),
-    entryPoints: [entry],
-    outfile: `out/features/${name}.js`,
+    ...(feature.conditions && { conditions: feature.conditions }),
+    entryPoints: [feature.entry],
+    outfile: `out/features/${feature.name}.js`,
     external: ["vscode", "../extension.js"],
-    plugins: [fromCore(shared, corePackages)],
+    plugins: [fromCore(shared, feature.corePackages), ...(watch ? [checkCoreNames(feature, coreUsage)] : [])],
   })),
   ...views.map(({ entry, name }) => ({
     ...pageOptions(entry, name),
