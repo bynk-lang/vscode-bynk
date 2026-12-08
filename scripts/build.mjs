@@ -156,6 +156,7 @@ async function sharedWithCore() {
 /** The core's entry: `extension.ts` plus, as `__bynkCore`, every module a feature shares with it. */
 function coreEntry(shared) {
   const names = shared.map((_, i) => `m${i}`);
+  const pkgs = corePackageNames.map((name, i) => ({ name, id: `p${i}` }));
   return {
     name: "bynk-core-entry",
     setup(build) {
@@ -167,18 +168,31 @@ function coreEntry(shared) {
           'export * from "./src/extension.ts";',
           ...shared.map((file, i) => `import * as ${names[i]} from ${JSON.stringify("./" + file)};`),
           `export const __bynkCore = { ${shared.map((file, i) => `${JSON.stringify(file)}: ${names[i]}`).join(", ")} };`,
+          // Packages a feature takes from the core by name (`corePackages` in `server-bundles.mjs`).
+          ...pkgs.map(({ name, id }) => `import * as ${id} from ${JSON.stringify(name)};`),
+          `export const __bynkPackages = { ${pkgs.map(({ name, id }) => `${JSON.stringify(name)}: ${id}`).join(", ")} };`,
         ].join("\n"),
       }));
     },
   };
 }
 
-/** In a feature bundle, an import of a shared module is the core's instance of it. */
-function fromCore(shared) {
+/** In a feature bundle, an import of a shared module is the core's instance of it, and an import of
+ *  a package named in `packages` (specifier to the core's package) is the core's copy of that package. */
+function fromCore(shared, packages = {}) {
   const set = new Set(shared);
   return {
     name: "bynk-from-core",
     setup(build) {
+      build.onResolve({ filter: /.*/ }, (args) => {
+        const from = packages[args.path];
+        if (from === undefined || args.kind === "entry-point") return undefined;
+        return { path: from, namespace: "bynk-core-package" };
+      });
+      build.onLoad({ filter: /.*/, namespace: "bynk-core-package" }, (args) => ({
+        loader: "js",
+        contents: `module.exports = require("../extension.js").__bynkPackages[${JSON.stringify(args.path)}];`,
+      }));
       build.onResolve({ filter: /.*/ }, async (args) => {
         if (args.pluginData?.fromCore || args.kind === "entry-point" || args.namespace !== "file") return undefined;
         const resolved = await build.resolve(args.path, { importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, kind: args.kind, pluginData: { fromCore: true } });
@@ -196,6 +210,9 @@ function fromCore(shared) {
 // In `--watch` this is worked out once, at startup: a module that becomes shared later is copied into
 // the feature bundle (and the check above does not run again) until watch is restarted.
 const shared = await sharedWithCore();
+// The packages the core holds that a feature takes from it by name. Sharing a package is safe only when
+// its `module.exports` is an object (the core exports it wrapped for ESM, which breaks a function).
+const corePackageNames = [...new Set(featureBundles.flatMap((f) => Object.values(f.corePackages ?? {})))].sort();
 
 const pageOptions = (entry, name) => ({
   ...common,
@@ -294,13 +311,13 @@ const builds = [
     plugins: [coreEntry(shared)],
     ...(writeCoreMeta && { metafile: true }),
   },
-  ...featureBundles.map(({ name, entry, conditions }) => ({
+  ...featureBundles.map(({ name, entry, conditions, corePackages }) => ({
     ...nodeOptions,
     ...(conditions && { conditions }),
     entryPoints: [entry],
     outfile: `out/features/${name}.js`,
     external: ["vscode", "../extension.js"],
-    plugins: [fromCore(shared)],
+    plugins: [fromCore(shared, corePackages)],
   })),
   ...views.map(({ entry, name }) => ({
     ...pageOptions(entry, name),

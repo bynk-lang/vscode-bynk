@@ -89,6 +89,9 @@ jobs:
           key: contract-${{ runner.os }}-${{ hashFiles('package.json') }}
       - name: Stage the pinned release's server and toolchain
         run: npm run fetch:toolchain
+      # The host test of the virtual folder's server (#333) runs the real worker, which needs `out/web/`.
+      - name: Build the web bundles and stage the pinned bynk-wasm module
+        run: npm run fetch:wasm && npm run build:web
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vscode-test

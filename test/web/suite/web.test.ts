@@ -337,6 +337,19 @@ describe("Bynk web extension", () => {
       page("reference/agents.md", "# Agents\n\n## Erasing an instance {#erase}\n\n`self.erase()` deletes the state of one agent instance.");
     const realFetch = globalThis.fetch;
     const requested: string[] = [];
+    // The extension host's `fetch` is shared with the editor's own code: the built-in file system
+    // provider for the mounted folder reads it with `fetch(new Request(".../mount/src/commerce?stat"))`
+    // whenever a stat is pending, so a stub that took every call saw those too (and failed the
+    // "once" count, depending on timing). A stub answers only the hosted Book; anything else goes through.
+    const HOSTED = "https://bynk-lang.org/llms-full.txt";
+    const stubBook = (answer: () => Promise<Response>): void => {
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url !== HOSTED) return realFetch(input, init);
+        requested.push(url);
+        return answer();
+      }) as typeof fetch;
+    };
 
     const invoke = async (input: object): Promise<string> => {
       const result = await vscode.lm.invokeTool("bynk_search_book", { input, toolInvocationToken: undefined });
@@ -345,6 +358,7 @@ describe("Bynk web extension", () => {
 
     afterEach(() => {
       globalThis.fetch = realFetch;
+      requested.length = 0;
     });
 
     it("is registered and listed on the web", () => {
@@ -355,9 +369,9 @@ describe("Bynk web extension", () => {
     });
 
     it("fails closed when the hosted Book cannot be reached, and does not keep the failure", async () => {
-      globalThis.fetch = (async () => {
+      stubBook(async () => {
         throw new TypeError("Failed to fetch");
-      }) as typeof fetch;
+      });
       let message = "";
       try {
         await invoke({ query: "erase" });
@@ -368,11 +382,9 @@ describe("Bynk web extension", () => {
     });
 
     it("refuses a bad input with its own error, even when the Book cannot be reached", async () => {
-      let fetched = false;
-      globalThis.fetch = (async () => {
-        fetched = true;
+      stubBook(async () => {
         throw new TypeError("Failed to fetch");
-      }) as typeof fetch;
+      });
       let message = "";
       try {
         await invoke({ query: "a", section: "b#c" });
@@ -380,20 +392,17 @@ describe("Bynk web extension", () => {
         message = e instanceof Error ? e.message : String(e);
       }
       ok(/not both/.test(message), `the input's own error: ${message}`);
-      ok(!fetched, "nothing was fetched");
+      ok(requested.length === 0, "nothing was fetched");
     });
 
     it("answers a query from the hosted Book, once for the session", async () => {
-      globalThis.fetch = (async (url: unknown) => {
-        requested.push(String(url));
-        return new Response(BOOK, { status: 200 });
-      }) as typeof fetch;
+      stubBook(async () => new Response(BOOK, { status: 200 }));
       const text = await invoke({ query: "erase" });
       ok(text.includes("Erasing an instance"), `the section is found: ${text}`);
       ok(text.includes("follows the latest bynk, not the version you run"), `says which Book it is: ${text}`);
       ok(text.includes("v0.909.1"), `names the Book version: ${text}`);
       await invoke({ query: "agent" });
-      ok(requested.length === 1 && requested[0] === "https://bynk-lang.org/llms-full.txt", `one fetch of the one URL: ${requested.join(",")}`);
+      ok(requested.length === 1 && requested[0] === HOSTED, `one fetch of the one URL: ${requested.join(",")}`);
     });
 
     it("lists titles, then fetches the section by its id", async () => {
