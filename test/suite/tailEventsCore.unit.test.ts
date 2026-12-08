@@ -290,3 +290,51 @@ describe("parseTailEvent: what is kept of an exception (P4, P6)", () => {
     assert.ok(e?.event === "request" && e.trace.fault && !e.trace.fault.message.includes("a@b.example"));
   });
 });
+
+describe("parseTailEvent: a message that is a stack frame (#357, bynk-lang/bynk#5185)", () => {
+  const FRAME = "    at fault (../../__bynk_runtime/errors.ts:123:13)";
+  const exc = (line: string, messages?: "redacted" | "hidden") => {
+    const e = parse(line, messages);
+    assert.ok(e?.event === "exception");
+    return e;
+  };
+  it("treats the v0.909.1 shape as no message and puts the frame first", () => {
+    const e = exc(ex({ message: FRAME, frames: ["at http_POST (src/a.bynk:10:1)"] }));
+    assert.strictEqual(e.message, "");
+    assert.strictEqual(e.noMessage, true);
+    assert.deepStrictEqual(e.frames, ["at fault (../../__bynk_runtime/errors.ts:123:13)", "at http_POST (src/a.bynk:10:1)"]);
+  });
+  it("accepts a bare file:line:col frame", () => {
+    const e = exc(ex({ message: "at index.js:9:9" }));
+    assert.strictEqual(e.message, "");
+    assert.deepStrictEqual(e.frames, ["at index.js:9:9"]);
+  });
+  it("leaves normal messages alone, multi-line ones included", () => {
+    assert.strictEqual(exc(ex({ message: "boom", frames: ["at f (src/a.bynk:1:1)"] })).message, "boom");
+    const multi = exc(ex({ message: "boom\n    at fault (a.ts:1:1)" }));
+    assert.ok(multi.message.startsWith("boom"));
+    assert.strictEqual(multi.noMessage, undefined);
+    assert.deepStrictEqual(multi.frames, []);
+  });
+  it("keeps 'at capacity' and other prose as messages", () => {
+    for (const m of ["at capacity", "at the limit (see docs)", "at 5 o'clock", "at 10:30", "at most 3 retries for alice@example.com (attempt:3)", "at f (a.ts:1)", "at f (a:1:2)"]) {
+      const e = exc(ex({ message: m, frames: ["at f (src/a.bynk:1:1)"] }));
+      assert.ok(e.message.startsWith(m.slice(0, 8)) && !e.message.includes("alice@example.com"));
+      assert.strictEqual(e.noMessage, undefined);
+      assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
+    }
+  });
+  it("leaves hidden mode as before: no message, frames as sent", () => {
+    const e = exc(ex({ message: undefined, frames: ["at f (src/a.bynk:1:1)"] }), "hidden");
+    assert.strictEqual(e.message, "");
+    assert.strictEqual(e.noMessage, undefined);
+    assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
+    assert.strictEqual(exc(ex({ message: "boom" }), "hidden").message, "");
+  });
+  it("shows nothing for a frame-shaped message in hidden mode", () => {
+    const e = exc(ex({ message: FRAME, frames: ["at f (src/a.bynk:1:1)"] }), "hidden");
+    assert.strictEqual(e.message, "");
+    assert.strictEqual(e.noMessage, undefined);
+    assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
+  });
+});

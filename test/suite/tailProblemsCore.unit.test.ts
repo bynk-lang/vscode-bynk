@@ -327,6 +327,16 @@ describe("buildErrorTree (test 9: plain text, and where a click goes)", () => {
     assert.match(group.a11y, /^Error, 1 time, last seen 1 min ago, Worker shop-orders, staging$/);
   });
 
+  it("labels an occurrence whose message was a stack frame '(no message)', not the group's name", () => {
+    const groups = new ErrorGroups();
+    groups.add("staging", exception({ message: "", noMessage: true }), NOW);
+    const group = buildErrorTree(groups, NOW, rootOf)[0].children[0].children[0];
+    const occ = group.children[0];
+    assert.strictEqual(occ.label, "(no message)");
+    assert.notStrictEqual(occ.label, group.label);
+    assert.ok(!occ.a11y.endsWith(`: ${group.label}`));
+  });
+
   it("is empty when nothing is held", () => {
     assert.deepStrictEqual(buildErrorTree(new ErrorGroups(), NOW, rootOf), []);
   });
