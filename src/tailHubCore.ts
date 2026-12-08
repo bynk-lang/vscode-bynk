@@ -363,7 +363,7 @@ export class TailHubCore {
     for (const g of this.groups.all()) errors += g.count;
     const sum = (f: (s: SessionInfo) => number) => sessions.reduce((a, s) => a + f(s), 0);
     const live = sessions.filter((s) => s.state !== "stopped");
-    const named = (s: SessionInfo) => (s.workers.length > 0 ? s.workers.filter((w) => w.endedCode === undefined).length : (s.contexts?.length ?? 1));
+    const named = (s: SessionInfo) => (neverStarted(s) ? 0 : s.workers.length > 0 ? s.workers.filter((w) => w.endedCode === undefined).length : (s.contexts?.length ?? 1));
     const key = (s: SessionInfo, worker: string) => `${s.environment}/${worker}`;
     return {
       sessions,
@@ -569,8 +569,12 @@ export function consentText(input: ConsentInput): { message: string; detail: str
 /** The status bar's text and tooltip (4.3): present exactly while a session exists, so its presence
  *  answers "is this streaming?". */
 export function describeStatus(s: HubSummary, fmt: (ms: number) => string = defaultTime): { text: string; tooltip: string; warn: boolean } {
-  const live = s.sessions.filter((x) => x.state !== "stopped");
+  const all = s.sessions.filter((x) => x.state !== "stopped");
+  // A run that failed before any `tail_started` watched no Worker: it is not counted, and not "read from".
+  const unstarted = all.filter(neverStarted);
+  const live = all.filter((x) => !neverStarted(x));
   const envs = [...new Set(live.map((x) => x.environment))];
+  const failedToStart = unstarted.map((x) => `Did not start watching ${x.environment}${x.reason ? `: ${x.reason.replace(/\.$/, "")}` : ""}.`);
   const worst = (state: SessionInfo["state"]) => live.filter((x) => x.state === state);
   let detail = "";
   const failed = worst("failed");
@@ -583,6 +587,10 @@ export function describeStatus(s: HubSummary, fmt: (ms: number) => string = defa
   const dropped = s.oversized + s.overQueue > 0;
   const where = envs.length === 1 ? envs[0] : `${envs.length} environments`;
   const overloaded = s.overloaded.length > 0;
+  if (live.length === 0) {
+    const where = [...new Set(unstarted.map((x) => x.environment))];
+    return { text: `$(broadcast) Production: ${where.length === 1 ? where[0] : `${where.length} environments`} · failed to start`, tooltip: [...failedToStart, "Nothing is being read."].join("\n"), warn: true };
+  }
   const text = `$(broadcast) Production: ${where} · ${s.workers} Worker${s.workers === 1 ? "" : "s"} · ${detail}`;
   const idle = s.idleMinutes > 0 ? `stops after ${s.idleMinutes} minutes idle` : "no idle stop";
   const lines = [`Reading exceptions and sampled request traces from ${envs.join(", ")} through \`bynk tail\`; kept in memory only; ${idle}.`, ...workerLines(live)];
@@ -593,9 +601,15 @@ export function describeStatus(s: HubSummary, fmt: (ms: number) => string = defa
     lines.push(`The checkout is not the build last deployed for ${s.mappingDiffers.join(", ")}: lines may not match the deployed code.`);
   }
   if (dropped) lines.push(`Dropped here: ${s.oversized} oversized, ${s.overQueue} over the queue.`);
+  lines.push(...failedToStart);
   const ended = live.flatMap((x) => x.workers.filter((w) => w.endedCode !== undefined).map((w) => w.worker));
   if (ended.length > 0) lines.push(`Its tail ended for ${ended.join(", ")}.`);
-  return { text, tooltip: lines.join("\n"), warn: failed.length + reconnecting.length > 0 || dropped || overloaded || ended.length > 0 };
+  return { text, tooltip: lines.join("\n"), warn: failed.length + reconnecting.length + unstarted.length > 0 || dropped || overloaded || ended.length > 0 };
+}
+
+/** A run that failed before `tail_started`: it watched no Worker. */
+function neverStarted(x: SessionInfo): boolean {
+  return x.state === "failed" && x.workers.length === 0;
 }
 
 /** The Workers a watch reads, as bynk named them on `tail_started`: environment and deployed script (#5047). */
