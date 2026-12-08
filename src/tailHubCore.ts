@@ -18,12 +18,14 @@ import { resolveScope, type WorkerGroup } from "./workerGroups";
 
 // -- Overlapping runs (bynk-lang/bynk#5112) --
 
-/** The first `bynk` whose `bynk tail` builds each run into a directory of its own
- *  (`.bynk/tail/run-<pid>-<n>/`, bynk-lang/bynk#5112). Before it every run rebuilt `.bynk/tail` under
+/** The `bynk` from which `bynk tail` builds each run into a directory of its own
+ *  (`.bynk/tail/run-<pid>-<n>/`, bynk-lang/bynk#5112). Before #5112 every run rebuilt `.bynk/tail` under
  *  another, so a second run on a project degraded the first one's frame mapping and the hub allowed one
- *  run per project. A `bynk` built from `main` between the change and this release reports an older
- *  version, and is treated as older: the restriction stays, which is the safe side. */
-export const TAIL_OWN_BUILD_DIR_MIN_VERSION = "0.909.12";
+ *  run per project. This is the version `main` had reached when the lift was made, not the first release
+ *  with #5112 (v0.909.12 may be released with it): a threshold above both is safe whichever release is cut,
+ *  at the cost that a user on an earlier release that has #5112 keeps the restriction. A `bynk` built from
+ *  `main` between the change and a release reports an older version too, and also keeps it. */
+export const TAIL_OWN_BUILD_DIR_MIN_VERSION = "0.915.0";
 
 /** Whether two `bynk tail` runs on one project may overlap, from what `bynk --version` printed
  *  (`undefined` when it could not be run). An older or unreadable version keeps the restriction: an

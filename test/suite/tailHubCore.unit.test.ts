@@ -125,17 +125,19 @@ describe("resolveWatchContext (Worker groups)", () => {
 });
 
 describe("runsMayOverlap", () => {
-  it("is the first bynk whose `bynk tail` gives each run a build directory of its own (bynk-lang/bynk#5112): v0.909.12", () => {
-    assert.strictEqual(TAIL_OWN_BUILD_DIR_MIN_VERSION, "0.909.12");
+  it("is v0.915.0, a release that has bynk-lang/bynk#5112 (a build directory for each `bynk tail` run) whichever release is cut", () => {
+    assert.strictEqual(TAIL_OWN_BUILD_DIR_MIN_VERSION, "0.915.0");
   });
   it("allows overlapping runs from that version on, and not before", () => {
-    assert.strictEqual(runsMayOverlap("bynk 0.909.12"), true);
-    assert.strictEqual(runsMayOverlap("bynk 0.909.13\n"), true);
-    assert.strictEqual(runsMayOverlap("bynk 0.910.0"), true);
+    assert.strictEqual(runsMayOverlap("bynk 0.915.0"), true);
+    assert.strictEqual(runsMayOverlap("bynk 0.915.1\n"), true);
+    assert.strictEqual(runsMayOverlap("bynk 0.916.0"), true);
     assert.strictEqual(runsMayOverlap("bynk 1.0.0"), true);
     // v0.909.1 is the latest release before #5112, and a build off main between the two reports it too.
+    // v0.909.12 may be released with #5112 in it, but the lift does not depend on that: it waits for 0.915.0.
     assert.strictEqual(runsMayOverlap("bynk 0.909.1"), false);
-    assert.strictEqual(runsMayOverlap("bynk 0.909.11"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.909.12"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.914.99"), false);
     assert.strictEqual(runsMayOverlap("bynk 0.902.18"), false);
     assert.strictEqual(runsMayOverlap("bynk 0.9.99"), false);
   });
@@ -313,6 +315,8 @@ describe("TailHubCore against the stand-in bynk", function () {
     await until(() => (fs.existsSync(logFile) ? runArgv().length : 0), (n) => n === 2, "both bynk tail processes to start");
     assert.strictEqual(runArgv().length, 2, "two bynk tail processes");
     assert.deepStrictEqual(hub.environments().sort(), ["production", "staging"]);
+    // The status bar already says "n environments" where several are watched (it has since two projects could be).
+    assert.match(describeStatus(hub.summary()).text, /2 environments/);
     // The same environment twice would read the same Workers twice and take a second live-log slot each.
     const again = watch(hub, "staging", "shop.pay");
     assert.ok(!again.ok && /staging is already being watched/.test(again.reason) && /live-log/.test(again.reason), JSON.stringify(again));

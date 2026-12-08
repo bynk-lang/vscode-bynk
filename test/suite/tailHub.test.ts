@@ -180,7 +180,7 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
   });
 
   it("watches two environments of one project at once on a bynk that gives each run its own build directory (bynk-lang/bynk#5112)", async () => {
-    process.env.BYNK_FAKE_VERSION = "0.909.12";
+    process.env.BYNK_FAKE_VERSION = "0.915.0";
     try {
       await vscode.commands.executeCommand("bynk.production.watch", WATCH);
       await waitFor(summary, (s) => s.sessions.length === 1, "the first watch", 30_000);
