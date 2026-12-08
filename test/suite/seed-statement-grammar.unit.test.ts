@@ -26,7 +26,7 @@ const grammar = JSON.parse(
 const keywords = grammar.repository["keywords"].patterns ?? [];
 
 const SEED = String.raw`^\s*(seed)\b(?=\s+[A-Za-z_][A-Za-z0-9_.]*\s*\()`;
-const RAW = String.raw`(?<=\))\s+(raw)\b(?=\s*(?:"|$))`;
+const RAW = String.raw`(?<=\))\s+(raw)\b(?=\s*(?:r#*"|"|$))`;
 const AT = String.raw`(?<=\))\s+(at)\b(?=\s+[0-9]+\s*(?:\{|$))`;
 
 const rule = (re: string) => keywords.find((r) => r.match === re);
@@ -74,6 +74,10 @@ describe("the test `seed` statement's words", () => {
       "seed Orders(1) raw \"x\"",
       "seed Orders(1) raw",
       "seed Orders(1)   raw   \"x\"",
+      // A raw string literal payload (`r"…"`, `r#"…"#`, `r"""json`): JSON is full of quotes.
+      'seed Orders(1) raw r"{\\"id\\":1}"',
+      'seed Orders(1) raw r#"{"id":1}"#',
+      'seed Orders(1) raw r"""json',
     ]) {
       it(line, () => assert.deepStrictEqual(hits(RAW, line), ["raw"]));
     }

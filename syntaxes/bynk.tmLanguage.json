@@ -267,8 +267,8 @@
           }
         },
         {
-          "comment": "(bynk-lang/bynk#5157) `raw` is a keyword only straight after the seed instance's closing `)`, before a string or the end of the line. `f(raw)` and `let raw = 1` keep it a name. Identical to `@bynk-lang/site-theme`'s rule.",
-          "match": "(?<=\\))\\s+(raw)\\b(?=\\s*(?:\"|$))",
+          "comment": "(bynk-lang/bynk#5157) `raw` is a keyword only straight after the seed instance's closing `)`, before a string (plain, or raw: `r\"`, `r#\"`, `r\"\"\"`) or the end of the line. `f(raw)` and `let raw = 1` keep it a name. Identical to `@bynk-lang/site-theme`'s rule.",
+          "match": "(?<=\\))\\s+(raw)\\b(?=\\s*(?:r#*\"|\"|$))",
           "captures": {
             "1": { "name": "keyword.control.bynk" }
           }
