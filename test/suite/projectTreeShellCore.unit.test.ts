@@ -3,7 +3,7 @@
 
 import * as assert from "assert";
 
-import { DeferredTree, LOCKED_SHAPE_SCHEME, refreshNeedsBody } from "../../src/projectTreeShellCore";
+import { DeferredTree, LOCKED_SHAPE_SCHEME } from "../../src/projectTreeShellCore";
 
 interface Body {
   getChildren(node?: string): string[];
@@ -67,16 +67,6 @@ describe("DeferredTree (#333 slice 2)", () => {
   it("is empty when the loader says it loaded but never bound a body", async () => {
     const tree = new DeferredTree<string, string>(async () => true, () => "placeholder");
     assert.deepStrictEqual(await tree.children(), []);
-  });
-});
-
-describe("refreshNeedsBody (#333 slice 2)", () => {
-  it("loads a body that is not loaded, only where a schema lock exists", () => {
-    assert.strictEqual(refreshNeedsBody({ bound: false, hasSchemaLock: true }), true);
-    assert.strictEqual(refreshNeedsBody({ bound: false, hasSchemaLock: false }), false);
-  });
-  it("has nothing to load once the body is loaded", () => {
-    assert.strictEqual(refreshNeedsBody({ bound: true, hasSchemaLock: true }), false);
   });
 });
 

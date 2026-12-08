@@ -22,8 +22,7 @@
 //   projectTree        the `bynk.project` view, its badge, the manifest watcher, the stored-shape
 //                      document scheme and the State Migrations commands (`projectTreeShell.ts`).
 //                      Its provider loads the body on the first `getChildren`: a view restored
-//                      visible loads it at start-up, one in a closed container never does. A
-//                      refresh loads it too, in a project with a schema lock (step announcements).
+//                      visible loads it at start-up, one in a closed container never does.
 //   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
 //                      documents, so the first one open loads it (already open ones at
 //                      activation too). Anything that needs the routes of a project
@@ -153,8 +152,9 @@ export function lazyProjectTree(context: vscode.ExtensionContext, hub: ViewRefre
     label: "Project view",
     commands: LAZY_COMMANDS.projectTree,
     register: (m) => {
-      // `shell` is set before anything can trigger the load: the proxies are inert until a command runs.
-      if (shell) shell.bind(m.registerProjectTree(context, hub, shell.view, log));
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("Project view shell not registered");
+      shell.bind(m.registerProjectTree(context, hub, shell.view, log));
     },
   });
   shell = registerProjectTreeShell(context, hub, approvals, () => feature.ensureLoaded());

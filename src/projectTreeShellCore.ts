@@ -48,11 +48,3 @@ export class DeferredTree<N, I> {
     return this.body ? this.body.getTreeItem(node) : this.placeholder();
   }
 }
-
-/** Whether a refresh the hub fired should load a body that is not loaded yet. The body
- *  announces a class's migration step being accepted or recorded on every refresh, with
- *  the State Migrations node open or not (#228); that needs the body, but only a project
- *  with a schema lock has anything to announce, so the first save elsewhere loads nothing. */
-export function refreshNeedsBody(state: { bound: boolean; hasSchemaLock: boolean }): boolean {
-  return !state.bound && state.hasSchemaLock;
-}

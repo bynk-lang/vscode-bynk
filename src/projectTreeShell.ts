@@ -13,7 +13,7 @@ import type { ApprovalState } from "./approveRequirements";
 import { registerMigrations, sharedMigrationsStore } from "./migrationsView";
 import type { ProjectNode, ProjectTreeProvider } from "./projectTree";
 import { clearProjectRoots } from "./projectRoots";
-import { DeferredTree, LOCKED_SHAPE_SCHEME, refreshNeedsBody } from "./projectTreeShellCore";
+import { DeferredTree, LOCKED_SHAPE_SCHEME } from "./projectTreeShellCore";
 import type { ViewRefresh } from "./viewRefresh";
 
 /** The provider VS Code calls; it answers from the body once that has loaded. */
@@ -22,7 +22,6 @@ export class ProjectTreeShell implements vscode.TreeDataProvider<ProjectNode>, v
   readonly onDidChangeTreeData = this.emitter.event;
   private readonly tree: DeferredTree<ProjectNode, vscode.TreeItem>;
   private sub: vscode.Disposable | undefined;
-  private body: ProjectTreeProvider | undefined;
   /** Set once the view exists; the body's `attach` follows its visibility. */
   view!: vscode.TreeView<unknown>;
 
@@ -32,18 +31,12 @@ export class ProjectTreeShell implements vscode.TreeDataProvider<ProjectNode>, v
 
   /** The body's registration hands its provider over: its repaints are the view's. */
   bind(body: ProjectTreeProvider): void {
-    this.body = body;
     this.tree.bind(body);
     this.sub = body.onDidChangeTreeData((e) => this.emitter.fire(e));
   }
 
   get isBound(): boolean {
     return this.tree.isBound;
-  }
-
-  /** Announce step changes (the body does this on each refresh once loaded). */
-  trackSteps(): Promise<void> {
-    return this.body?.trackSteps() ?? Promise.resolve();
   }
 
   getChildren(node?: ProjectNode): Promise<ProjectNode[]> {
@@ -98,35 +91,13 @@ export function registerProjectTreeShell(
   // outside the editor and respects `bynk.views.refresh`.
   const manifests = vscode.workspace.createFileSystemWatcher("**/bynk.toml");
 
-  // Whether a project here has a schema lock, asked once and kept (a new lock flips it).
-  const locks = vscode.workspace.createFileSystemWatcher("**/bynk.schema.lock");
-  let hasSchemaLock: boolean | undefined;
-  const lockSeen = (): Promise<boolean> =>
-    hasSchemaLock !== undefined
-      ? Promise.resolve(hasSchemaLock)
-      : Promise.resolve(vscode.workspace.findFiles("**/bynk.schema.lock", "**/node_modules/**", 1)).then(
-          (found) => (hasSchemaLock = found.length > 0),
-          () => false,
-        );
-
   context.subscriptions.push(
     shell,
     view,
     manifests,
-    locks,
-    locks.onDidCreate(() => (hasSchemaLock = true)),
     ...(approvals ? [approvals.onDidChange(badge)] : []),
     manifests.onDidCreate(clearProjectRoots),
     manifests.onDidDelete(clearProjectRoots),
-    // #228: the body announces a step being accepted or recorded on each refresh, the node
-    // open or not, so a refresh loads it, for a project with a lock to announce from.
-    hub.onDidRefresh(() => {
-      if (shell.isBound) return; // the body listens itself
-      void lockSeen().then((hasLock) => {
-        if (!refreshNeedsBody({ bound: shell.isBound, hasSchemaLock: hasLock })) return;
-        void ensure().then((ok) => (ok ? shell.trackSteps() : undefined));
-      });
-    }),
     registerLockedShapeProvider(),
   );
   return shell;
