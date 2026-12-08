@@ -350,6 +350,36 @@ describe("TailHubCore against the stand-in bynk", function () {
     await hub.stop();
   });
 
+  it("replaces a failed watch of the same environment even when the toolchain check changed between the two starts", async () => {
+    // The check of `bynk --version` is made at each start, so it can differ: a first one that timed out reads
+    // as an older bynk, a later one as a newer. A failed watch must still be found, and replaced, not listed
+    // beside the new run.
+    for (const [first, second] of [[false, true], [true, false]]) {
+      let overlap = first;
+      const hub = make("login", { overlappingRuns: () => overlap });
+      assert.ok(watch(hub, "staging").ok);
+      await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+      overlap = second;
+      assert.ok(watch(hub, "staging").ok, `restarted with overlap ${first} then ${second}`);
+      await until(() => hub.summary().sessions.map((x) => x.state), (st) => st.length >= 1 && st.every((x) => x === "failed"), "the second failure");
+      assert.strictEqual(hub.summary().sessions.length, 1, `the failed watch was replaced (overlap ${first} then ${second})`);
+      await hub.stop();
+    }
+  });
+
+  it("refuses a watch of another environment beside a failed one on an older bynk, and not on a newer, whichever check made the failed entry", async () => {
+    for (const [first, second] of [[false, false], [true, false]]) {
+      let overlap = first;
+      const hub = make("login", { overlappingRuns: () => overlap });
+      assert.ok(watch(hub, "staging").ok);
+      await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+      overlap = second;
+      const other = watch(hub, "production");
+      assert.ok(!other.ok && /failed watch of staging.*stop it first/.test(other.reason), `overlap ${first} then ${second}: ${JSON.stringify(other)}`);
+      await hub.stop();
+    }
+  });
+
   it("keeps one run per project on a bynk that predates per-run build directories, whatever the environment", async () => {
     const hub = make("events", { overlappingRuns: () => false });
     assert.ok(watch(hub, "staging").ok);
