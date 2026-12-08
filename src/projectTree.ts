@@ -9,8 +9,12 @@
 // plus a header scan of the `.bynk` files; declarations are fetched lazily
 // from document symbols when a unit expands. It refreshes on the live views'
 // trigger (#2093's `ViewRefresh`), only while visible.
+//
+// #333 slice 2: this module is the body, built as `out/features/projectTree.js` and
+// loaded the first time the view asks for its children (or a command of it runs).
+// What stays eager is `projectTreeShell.ts`: the `bynk.project` view, its badge and
+// the provider VS Code calls, which loads this on its first `getChildren`.
 
-import type { ApprovalState } from "./approveRequirements";
 import * as path from "path";
 
 import * as vscode from "vscode";
@@ -41,15 +45,17 @@ import {
   retirableSteps,
   type ClassStatus,
 } from "./migrationsCore";
-import { MigrationsStore, registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import { type PendingClass, pendingClasses, pendingLabel, registerLockedShapeProvider, runCompareShape, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
+import { type MigrationsStore, sharedMigrationsStore } from "./migrationsView";
+import { type PendingClass, pendingClasses, pendingLabel, runCompareShape, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
-import { clearProjectRoots, projectRootFor } from "./projectRoots";
+import { projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
 import { isHttpHandler } from "./sendRequest";
 import { inScope, mapLimit, ReloadQueue, type Scope } from "./refreshScope";
 import type { ViewRefresh } from "./viewRefresh";
 import type { ArchLoc } from "./webview/architectureTypes";
+
+export type ProjectNode = Node;
 
 type Node =
   | { type: "project"; root: vscode.Uri; groups: UnitGroup[] }
@@ -169,8 +175,14 @@ export class ProjectTreeProvider implements vscode.TreeDataProvider<Node>, vscod
     private readonly log?: (line: string) => void,
   ) {}
 
+  /** Look at every project's classes, so a state change is announced even while the
+   *  State Migrations node is collapsed (`trackSteps`). */
+  trackSteps(): Promise<void> {
+    return trackSteps(this.stepHost());
+  }
+
   /** Tie refreshes to the view's visibility. */
-  attach(view: vscode.TreeView<Node>): vscode.Disposable {
+  attach(view: vscode.TreeView<unknown>): vscode.Disposable {
     this.visible = () => view.visible;
     return view.onDidChangeVisibility((e) => {
       if (e.visible && this.dirty) void this.start();
@@ -694,66 +706,41 @@ async function readText(file: vscode.Uri): Promise<string> {
 type DeclNode = Extract<Node, { type: "decl" }>;
 type UnitNode = Extract<Node, { type: "unit" }>;
 
+/** The body's registration, run once when the bundle loads: the provider, its
+ *  subscriptions and its commands. The view, the badge and the manifest watcher
+ *  stay with the shell, which hands over the view it created. */
 export function registerProjectTree(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
-  approvals?: ApprovalState,
+  view: vscode.TreeView<unknown>,
   log?: (line: string) => void,
 ): ProjectTreeProvider {
-  // #2468: the State Migrations node's store and commands.
   const migrations = sharedMigrationsStore();
-  registerMigrations(context, migrations);
   const provider = new ProjectTreeProvider(hub, migrations, log);
-  const view = vscode.window.createTreeView("bynk.project", {
-    treeDataProvider: provider,
-    showCollapseAll: true,
-  });
-
-  // #2473: npm packages awaiting approval badge the view.
-  const badge = () => {
-    const value = approvals?.pendingCount() ?? 0;
-    view.badge =
-      value > 0
-        ? { value, tooltip: `${value} npm package${value === 1 ? "" : "s"} awaiting approval (Bynk: Review Pending npm Requirements)` }
-        : undefined;
-  };
-  badge();
-
-  // A manifest created or deleted moves project roots. The reload itself
-  // comes through the hub, which watches `.bynk`/`bynk.toml` changes made
-  // outside the editor and respects `bynk.views.refresh`.
-  const manifests = vscode.workspace.createFileSystemWatcher("**/bynk.toml");
 
   context.subscriptions.push(
     provider,
-    view,
     provider.attach(view),
     migrations.onDidChange(() => provider.refreshNode()),
     // #188: a coverage run landing, or Clear Model Coverage, repaints the marks.
     modelCoverage.onDidChange(() => provider.refreshNode()),
-    manifests,
-    ...(approvals ? [approvals.onDidChange(badge)] : []),
     // The live views' trigger (#2093): saves by default, `bynk.views.refresh`,
     // and changes made outside the editor.
     hub.onDidRefresh((keys) => provider.invalidate(keys)),
     // #228: a class's step being accepted, or recorded by a build, is announced once,
     // whether or not the State Migrations node is open. A refresh fires on a save and on
     // a change to `bynk.schema.lock`.
-    hub.onDidRefresh(() => void trackSteps(provider.stepHost())),
+    hub.onDidRefresh(() => void provider.trackSteps()),
     hub.onDidStartClient(() => {
       provider.resetRetries();
       provider.invalidate();
     }),
-    manifests.onDidCreate(clearProjectRoots),
-    manifests.onDidDelete(clearProjectRoots),
     registerLocalCommand("bynk.project.refresh", () => provider.reload(true)),
     registerLocalCommand("bynk.migrate.showAgentState", async (root: vscode.Uri, cls: string) => {
       const at = await provider.locateAgent(root, cls);
       if (at) return vscode.commands.executeCommand("bynk.showAgentState", at.uri, at.position);
       void vscode.window.showWarningMessage(`Bynk: could not find the agent \`${cls}\` in the project's sources.`);
     }),
-    // #228: the read-only documents of Compare Stored Shape.
-    registerLockedShapeProvider(),
     // #228: "Write Migration Step…", over the server's own code action.
     registerLocalCommand("bynk.migrate.writeStep", (arg?: unknown, cls?: unknown) => runWriteStep(provider.stepHost(), arg, cls)),
     // #228 slice 4: the stored shape beside the declared one (`bynk/agentShape`).

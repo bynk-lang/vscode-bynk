@@ -43,7 +43,7 @@ import { registerTestCodeLens } from "./testCodeLens";
 import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
 import { provideContractAwareRename } from "./renameContract";
-import { lazyDeploymentDiagram, lazyProductionWatch } from "./lazyFeatures";
+import { lazyDeploymentDiagram, lazyProductionWatch, lazyProjectTree } from "./lazyFeatures";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
@@ -61,7 +61,6 @@ import { registerWireContract } from "./wireContract";
 import { registerFeatures } from "./features";
 import { ViewRefresh } from "./viewRefresh";
 import { StartQueue } from "./startQueue";
-import { registerProjectTree } from "./projectTree";
 import { registerImpactView } from "./impactView";
 import { registerQueryView } from "./queryView";
 import { activeProjectRoot, watchProjectRoots } from "./projectRoots";
@@ -194,7 +193,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
   };
   // #2097: the Bynk activity-bar project tree — units, `consumes` edges and
   // declarations — on the same refresh hub and model cache as the views.
-  registerProjectTree(context, viewRefresh, approvals, (line) => output.appendLine(line));
+  lazyProjectTree(context, viewRefresh, approvals, (line) => output.appendLine(line));
   // #148: the Query view — events, capabilities, reachability and untested code.
   registerQueryView(context, viewRefresh);
   // #146: the Impact view — everything that depends on a type, event or service.

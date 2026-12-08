@@ -9,6 +9,7 @@ export const lazyFeatures = [
   { name: "notebook", entry: "src/notebook.ts" },
   { name: "openapi", entry: "src/openapi.ts" },
   { name: "productionWatch", entry: "src/tailHub.ts" },
+  { name: "projectTree", entry: "src/projectTree.ts" },
   { name: "revert", entry: "src/revert.ts" },
   { name: "scenario", entry: "src/scenario.ts" },
   { name: "testing", entry: "src/testingBody.ts" },

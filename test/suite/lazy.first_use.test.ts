@@ -80,6 +80,24 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.ok((await loaded()).includes("testing"), "the first command loaded the testing body");
   });
 
+  it("the Project view's body is not in extension.js, and the view asking for its children is what loads it (#333)", async function () {
+    this.timeout(60_000);
+    // A string only the body holds: the view, its badge and the provider that loads the body are the eager shell.
+    const marker = "could not find the agent";
+    const out = path.resolve(__dirname, "../../../out");
+    assert.ok(!fs.readFileSync(path.join(out, "extension.js"), "utf8").includes(marker), "extension.js carries the project tree body");
+    assert.ok(fs.readFileSync(path.join(out, "features", "projectTree.js"), "utf8").includes(marker), "features/projectTree.js holds the body");
+    // Activation registered the view and left it closed (the first test above saw no feature loaded).
+    assert.ok(!(await loaded()).includes("projectTree"), "the project tree body is not loaded yet");
+    // Showing the view makes VS Code call getChildren: the first call loads the body, as a view restored visible does at start-up.
+    await vscode.commands.executeCommand("bynk.project.focus");
+    await waitFor(loaded, (v): v is string[] => v.includes("projectTree"), "the project tree body to load", 30_000);
+    // It answers (a snapshot is a test seam of the body), and a command of the body runs.
+    const rows = await vscode.commands.executeCommand<unknown[]>("bynk._projectTreeSnapshot", 1, false);
+    assert.ok(Array.isArray(rows));
+    await vscode.commands.executeCommand("bynk.project.refresh");
+  });
+
   it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {
     this.timeout(180_000);
     assert.ok(!(await loaded()).includes("notebook"), "the notebook feature is not loaded yet");

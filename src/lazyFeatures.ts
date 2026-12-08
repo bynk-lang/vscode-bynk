@@ -19,6 +19,10 @@
 //                      which show an idle watch until the hub loads; the hub, its sessions, the
 //                      status bar item (it exists only while a session does) and the commands load
 //                      when a command runs.
+//   projectTree        the `bynk.project` view, its badge, the manifest watcher, the stored-shape
+//                      document scheme and the State Migrations commands (`projectTreeShell.ts`).
+//                      Its provider loads the body on the first `getChildren`: a view restored
+//                      visible loads it at start-up, one in a closed container never does.
 //   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
 //                      documents, so the first one open loads it (already open ones at
 //                      activation too). Anything that needs the routes of a project
@@ -35,6 +39,9 @@ import { chatUnavailableAnswer } from "./lazyFeatureCore";
 import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
+import type * as ProjectTree from "./projectTree";
+import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
+import type { ApprovalState } from "./approveRequirements";
 import type * as Revert from "./revert";
 import type * as TailHub from "./tailHub";
 import { registerProductionProblems } from "./tailProblems";
@@ -136,6 +143,21 @@ export function lazyRevert(context: vscode.ExtensionContext): void {
     commands: LAZY_COMMANDS.revert,
     register: (m) => m.registerRevert(context),
   });
+}
+
+export function lazyProjectTree(context: vscode.ExtensionContext, hub: ViewRefresh, approvals: ApprovalState | undefined, log: (line: string) => void): void {
+  let shell: ProjectTreeShell | undefined;
+  const feature = lazyFeature<typeof ProjectTree>(context, {
+    name: "projectTree",
+    label: "Project view",
+    commands: LAZY_COMMANDS.projectTree,
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("Project view shell not registered");
+      shell.bind(m.registerProjectTree(context, hub, shell.view, log));
+    },
+  });
+  shell = registerProjectTreeShell(context, hub, approvals, () => feature.ensureLoaded());
 }
 
 export function lazyProductionWatch(context: vscode.ExtensionContext): void {

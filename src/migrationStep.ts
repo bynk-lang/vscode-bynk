@@ -36,6 +36,7 @@ import {
 } from "./migrationStepCore";
 import { editSetAvoidsLocks } from "./renameContractCore";
 import { COMPARE_PICK, readNonAdditiveData, renameInsertion, renameOffer, renamePickItems, RENAME_PICK, STEP_PICK, type RenameOffer } from "./migrationRenameCore";
+import { LOCKED_SHAPE_SCHEME } from "./projectTreeShellCore";
 import { comparable, NEEDS_NEWER, readAgentShape, shapeDocument } from "./migrationShapeCore";
 import type { ViewRefresh } from "./viewRefresh";
 import type { CdChange } from "./webview/contractDiffTypes";
@@ -298,18 +299,10 @@ async function attempt(host: StepHost, root: vscode.Uri, located: LocatedAgent, 
   return applied ? { kind: "applied", from: pick.from } : { kind: "retry" };
 }
 
-/** The scheme of the read-only documents that show a class's stored and declared shapes
- *  (Compare Stored Shape). The document's text travels in the URI's query, so the provider
- *  holds no state and any copy of this module can open a document the registered provider
- *  serves. */
-export const LOCKED_SHAPE_SCHEME = "bynk-locked-shape";
-
-/** Serve those documents. Registered once with the project tree. */
-export function registerLockedShapeProvider(): vscode.Disposable {
-  return vscode.workspace.registerTextDocumentContentProvider(LOCKED_SHAPE_SCHEME, {
-    provideTextDocumentContent: (uri) => uri.query,
-  });
-}
+// The scheme is in `projectTreeShellCore.ts` and its provider in `projectTreeShell.ts` (eager, so a
+// restored tab of such a document is served before this module loads). The document's text
+// travels in the URI's query, so the provider holds no state.
+export { LOCKED_SHAPE_SCHEME };
 
 /** How long a command waits for the server's diagnostics on a file it has just opened
  *  (the server publishes for open documents), at most. */
