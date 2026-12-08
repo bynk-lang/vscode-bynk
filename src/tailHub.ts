@@ -12,7 +12,7 @@ import { bynkVersionOutput, findProjectRoot, projectContexts, spawnBynk } from "
 import type { RequestTrace } from "./requestTraceCore";
 import { clearProductionTraces, recordProductionTraces, setProductionInfoProvider } from "./requestTraces";
 import { readTraceSample, type Sampling, tracesPrecheck } from "./tailSamplingCore";
-import { pickEnvironment } from "./deploy";
+import { pickEnvironment } from "./pickEnvironment";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
 import type { ProductionErrorsUi } from "./tailProblems";

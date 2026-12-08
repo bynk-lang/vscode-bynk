@@ -12,6 +12,7 @@ import test from "node:test";
 import * as esbuild from "esbuild";
 
 import { checkEagerModules, checkWebShared, staleEagerEntries } from "./eager-check.mjs";
+import { coreKeeps, lazyFeatures } from "./lazy-features.mjs";
 
 const read = (p) => JSON.parse(fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8"));
 
@@ -104,4 +105,15 @@ test("the web build refuses a shared module that reaches lazyFeature, and one th
   assert.deepEqual(checkWebShared(meta("src/web/extension.ts", "src/inlineDoc.ts", "node_modules/x/y.js"), listed), []);
   assert.match(checkWebShared(meta("src/inlineDoc.ts", "src/lazyFeature.ts"), listed)[0], /must not import `lazyFeature`/);
   assert.match(checkWebShared(meta("src/inlineDoc.ts", "src/newShared.ts"), listed)[0], /src\/newShared\.ts is new in the web bundle/);
+});
+
+test("every module the core keeps for the lazy bodies exists, is allowed in the core, and is not itself a feature entry (#333, slice 3)", () => {
+  const list = read("scripts/eager-modules.json");
+  const entries = new Set(lazyFeatures.map((f) => f.entry));
+  for (const file of coreKeeps) {
+    assert.ok(fs.existsSync(new URL(`../${file}`, import.meta.url)), `${file} exists`);
+    assert.ok(list[file], `${file} is kept in the core, so scripts/eager-modules.json must say why`);
+    assert.ok(!entries.has(file), `${file} is a lazy feature's entry: it cannot also be the core's`);
+  }
+  assert.equal(new Set(coreKeeps).size, coreKeeps.length, "no module is listed twice");
 });

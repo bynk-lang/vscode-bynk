@@ -6,6 +6,10 @@
 // What each keeps eager, besides the proxies for its commands (`package.json`
 // contributions and `when` clauses are untouched):
 //   modelDiff          nothing else: three commands.
+//   deploy             the `bynk.environments` view (an `EnvironmentsShell`, loading the body on the first
+//                      `getChildren`) and the Worker size status bar item (in `workerSizes.ts`). The rest of
+//                      the deploy family (plan-first deploy, readiness, the Environments tree and commands,
+//                      the migrations sweep, Measure Worker Sizes) loads when a command runs or the view asks.
 //   deploymentDiagram  nothing else: one command and four test seams.
 //   notebook           the notebook serializer, so a `.bynknb` opens at once; the
 //                      kernel and the cell commands load when a notebook opens or a
@@ -32,7 +36,9 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import type * as ChatParticipant from "./chatParticipant";
+import type * as Deploy from "./deployBody";
 import type * as DeploymentDiagram from "./deploymentDiagram";
+import { type EnvironmentsShell, registerEnvironmentsShell } from "./environmentsShell";
 import { lazyFeature, loadedLazyFeatures, requireFeature } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
 import { chatUnavailableAnswer } from "./lazyFeatureCore";
@@ -40,6 +46,7 @@ import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
 import type * as ProjectTree from "./projectTree";
+import { SourceClock } from "./sourceClock";
 import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
 import type { ApprovalState } from "./approveRequirements";
 import type * as Revert from "./revert";
@@ -58,6 +65,29 @@ export function lazyModelDiff(context: vscode.ExtensionContext, hub: ViewRefresh
     commands: LAZY_COMMANDS.modelDiff,
     register: (m) => m.registerModelDiff(context, hub, client),
   });
+}
+
+export function lazyDeploy(
+  context: vscode.ExtensionContext,
+  approvals: ApprovalState,
+  hub: ViewRefresh,
+  client: () => LanguageClient | undefined,
+): void {
+  let shell: EnvironmentsShell | undefined;
+  // From activation, not from the body's load: a test run is stale if a source was saved after it began.
+  const sources = new SourceClock(hub);
+  context.subscriptions.push({ dispose: () => sources.dispose() });
+  const feature = lazyFeature<typeof Deploy>(context, {
+    name: "deploy",
+    label: "deploy",
+    commands: LAZY_COMMANDS.deploy,
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("Environments view shell not registered");
+      shell.bind(m.registerDeployBody(context, approvals, hub, client, shell.view, sources));
+    },
+  });
+  shell = registerEnvironmentsShell(context, () => feature.ensureLoaded());
 }
 
 export function lazyDeploymentDiagram(context: vscode.ExtensionContext, hub: ViewRefresh, client: () => LanguageClient | undefined): void {

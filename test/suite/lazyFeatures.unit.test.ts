@@ -179,6 +179,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
   /** The modules whose `register…` registers each feature's commands. */
   const SOURCES: Record<keyof typeof LAZY_COMMANDS, string[]> = {
     chatParticipant: ["src/chatParticipant.ts"],
+    deploy: ["src/deployBody.ts", "src/deploy.ts", "src/environmentsView.ts", "src/migrationsView.ts", "src/workerSizesMeasure.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
     productionWatch: ["src/tailHub.ts"],

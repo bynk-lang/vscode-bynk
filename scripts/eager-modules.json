@@ -111,6 +111,10 @@
     "kib": 1,
     "reason": "legacy: to be split (#333)"
   },
+  "src/deferredTreeProvider.ts": {
+    "kib": 1,
+    "reason": "the provider VS Code calls for the Project and Environments views; loads the body on the first getChildren (#333 slices 2 and 3)"
+  },
   "src/dependencies.ts": {
     "kib": 7,
     "reason": "legacy: to be split (#333)"
@@ -119,21 +123,9 @@
     "kib": 5,
     "reason": "legacy: to be split (#333)"
   },
-  "src/deploy.ts": {
-    "kib": 8,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/deployPlan.ts": {
-    "kib": 13,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/deployReadiness.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/deployReadinessCore.ts": {
-    "kib": 15,
-    "reason": "legacy: to be split (#333)"
+    "kib": 8,
+    "reason": "the plan, its argument lists and outcomes, shared by Revert, the deployment diagram, the production watch and the deploy body (coreKeeps, #333 slice 3)"
   },
   "src/devEvents.ts": {
     "kib": 5,
@@ -215,13 +207,9 @@
     "kib": 5,
     "reason": "legacy: to be split (#333)"
   },
-  "src/environmentsCore.ts": {
-    "kib": 7,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/environmentsView.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
+  "src/environmentsShell.ts": {
+    "kib": 1,
+    "reason": "the bynk.environments view and its provider (#333 slice 3)"
   },
   "src/escapeHtml.ts": {
     "kib": 1,
@@ -321,11 +309,11 @@
   },
   "src/migrationsCore.ts": {
     "kib": 6,
-    "reason": "legacy: to be split (#333)"
+    "reason": "pure logic of the migrations store (`bynk migrate status` outcomes) and the Project tree rows (shell 3)"
   },
-  "src/migrationsView.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
+  "src/migrationsStore.ts": {
+    "kib": 1,
+    "reason": "the `bynk migrate status` store the Project tree, the Environments view and readiness share across bundles (#333 slice 3)"
   },
   "src/modelCoverage.ts": {
     "kib": 2,
@@ -354,6 +342,18 @@
   "src/payloadHintsCore.ts": {
     "kib": 3,
     "reason": "hints read by hover and code lens providers (shell 5)"
+  },
+  "src/pickEnvironment.ts": {
+    "kib": 1,
+    "reason": "the environment picker the deployment diagram and the production watch share, kept in the core (coreKeeps, #333 slice 3)"
+  },
+  "src/planQueueCore.ts": {
+    "kib": 1,
+    "reason": "the plan queue and the lock echo, pure logic of the plan runner (coreKeeps, #333 slice 3)"
+  },
+  "src/planRunner.ts": {
+    "kib": 1,
+    "reason": "the one queue every plan and revert dry run goes through, shared by three bundles (coreKeeps, #333 slice 3)"
   },
   "src/platformLimits.ts": {
     "kib": 4,
@@ -503,6 +503,10 @@
     "kib": 7,
     "reason": "starts the language client (shell 1)"
   },
+  "src/sourceClock.ts": {
+    "kib": 1,
+    "reason": "when a source last changed, from activation, for the deploy readiness staleness check (#333 slice 3)"
+  },
   "src/startQueue.ts": {
     "kib": 1,
     "reason": "orders server start-ups (shell 1)"
@@ -541,7 +545,7 @@
   },
   "src/testResults.ts": {
     "kib": 1,
-    "reason": "test result state read by the controller (shell 5)"
+    "reason": "the last whole-project test run: the testing body records it, the deploy body reads it (coreKeeps, #333 slice 3)"
   },
   "src/testStream.ts": {
     "kib": 3,
@@ -629,10 +633,10 @@
   },
   "src/workerSizeCore.ts": {
     "kib": 6,
-    "reason": "legacy: to be split (#333)"
+    "reason": "pure logic of the size store and the status bar item (shell 3)"
   },
   "src/workerSizes.ts": {
-    "kib": 3,
-    "reason": "legacy: to be split (#333)"
+    "kib": 2,
+    "reason": "the size store and the Worker size status bar item, shown from workspace state at start-up (shell 3)"
   }
 }

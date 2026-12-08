@@ -1,5 +1,8 @@
 // #226: the vscode side of `workerSizeCore.ts`: the size history in workspace
-// state, the status bar item, and **Bynk: Measure Worker Sizes**.
+// state and the status bar item. **Bynk: Measure Worker Sizes** (`workerSizesMeasure.ts`) is the deploy
+// body's (#333 slice 3): this module is the shell, which stays in the core because the status bar item
+// shows the last measurement from workspace state at start-up, and the deployment diagram and the
+// Environments view read the store from separate bundles.
 //
 // The extension never measures a bundle (Wrangler bundles further, so the numbers
 // would be wrong) and never runs `bynk` for sizes on its own when a folder opens.
@@ -11,19 +14,12 @@
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
-import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
-import { reportBynkNotFound } from "./doctor";
 import type { DeployTarget, PlanRunOutcome } from "./deployPlan";
 import { sizesToRecord } from "./deployPlan";
 import {
-  budgetLine,
-  budgets,
-  parseBuildReport,
-  rejectsFormatFlag,
   readHistory,
   recordSnapshot,
   scopeKey,
-  SIZES_NEED_NEWER_BYNK,
   statusModel,
   type ScopeHistory,
   type SizeHistory,
@@ -36,7 +32,7 @@ export const MEASURE_COMMAND = "bynk.measureWorkerSizes";
 /** Module-wide, so a view registered before the store exists can still listen. */
 const changed = new vscode.EventEmitter<void>();
 
-class WorkerSizeStore implements vscode.Disposable {
+export class WorkerSizeStore implements vscode.Disposable {
   readonly onDidChange = changed.event;
 
   constructor(private readonly state: vscode.Memento) {}
@@ -84,6 +80,11 @@ export function sizesFor(root: vscode.Uri | undefined, environment: string): { h
   return history ? { history } : undefined;
 }
 
+/** The store `registerWorkerSizes` made, for the measure command (the deploy body). */
+export function workerSizeStore(): WorkerSizeStore | undefined {
+  return store;
+}
+
 export function onDidChangeWorkerSizes(listener: () => void): vscode.Disposable {
   return changed.event(listener);
 }
@@ -123,7 +124,6 @@ export function registerWorkerSizes(context: vscode.ExtensionContext): void {
     sizes,
     item,
     sizes.onDidChange(render),
-    registerLocalCommand(MEASURE_COMMAND, () => measure(sizes)),
     // Test seam (not contributed): what the status bar would show.
     registerLocalCommand("bynk._workerSizesSnapshot", () => {
       const latest = sizes.latest();
@@ -131,49 +131,4 @@ export function registerWorkerSizes(context: vscode.ExtensionContext): void {
     }),
   );
   render(); // from workspace state alone: nothing is run
-}
-
-/** Bynk: Measure Worker Sizes: an explicit `bynk build --target workers --format json`. */
-async function measure(sizes: WorkerSizeStore): Promise<void> {
-  if (!vscode.workspace.isTrusted) {
-    void vscode.window.showWarningMessage("Bynk: Worker sizes are measured by building the project, which a workspace you have not trusted may not do.");
-    return;
-  }
-  const root = await findProjectRoot();
-  if (!root) {
-    void vscode.window.showInformationMessage("Bynk: open a Bynk project (one with a bynk.toml) to measure its Workers.");
-    return;
-  }
-  let result;
-  try {
-    result = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: "Bynk: building to measure Worker sizes…", cancellable: true },
-      (_progress, token) => runBynk(["build", "--target", "workers", "--format", "json"], root.fsPath, token),
-    );
-  } catch (e) {
-    if (e instanceof BynkNotFoundError) await reportBynkNotFound();
-    else void vscode.window.showErrorMessage(`Bynk: could not measure Worker sizes: ${String(e)}`);
-    return;
-  }
-  if (result.code === null) return; // cancelled: the user asked for that
-  const parsed = result.code === 0 ? parseBuildReport(result.stdout) : undefined;
-  if (!parsed) {
-    if (rejectsFormatFlag(result.stderr)) {
-      void vscode.window.showInformationMessage(`Bynk: no Worker sizes: ${SIZES_NEED_NEWER_BYNK}.`);
-      return;
-    }
-    const first = (result.stderr || result.stdout).split("\n").find((l) => l.trim() !== "")?.trim() ?? "no reason given";
-    void vscode.window.showErrorMessage(`Bynk: the build failed, so no Worker sizes: ${first}`);
-    return;
-  }
-  if (parsed.kind === "none") {
-    void vscode.window.showInformationMessage(`Bynk: no Worker sizes: ${parsed.reason}.`);
-    return;
-  }
-  sizes.record(scopeKey(root.fsPath, "build"), parsed.workers);
-  const top = budgets(parsed.workers)[0];
-  const missing = parsed.unmeasured.length > 0 ? ` No size for ${parsed.unmeasured.join(", ")}.` : "";
-  const text = `Bynk: ${budgetLine(top)}.${missing}`;
-  if (top.state === "over") void vscode.window.showWarningMessage(`${text} Over the limit: Cloudflare refuses the Worker.`);
-  else void vscode.window.showInformationMessage(text);
 }

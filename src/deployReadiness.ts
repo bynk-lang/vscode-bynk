@@ -17,7 +17,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { BynkNotFoundError, runBynk, type BynkResult } from "./cli";
+import { BynkNotFoundError, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
 import { requestContractDiff } from "./contractDiff";
 import { deployArgs, type DeployTarget, type PlanOutcome, planOutcome } from "./deployPlan";
@@ -27,18 +27,18 @@ import {
   type FixTarget,
   gateFor,
   type Gate,
-  isOwnLockEvent,
   READINESS_CSS,
   ReadinessCache,
   type ReadinessInput,
   type ReadinessReport,
   renderReadinessHtml,
-  SerialQueue,
   verdictLine,
 } from "./deployReadinessCore";
-import { sharedMigrationsStore } from "./migrationsView";
+import { sharedMigrationsStore } from "./migrationsStore";
+import { isPlanLockEvent, runPlanReadOnly } from "./planRunner";
 import { lastTestRun } from "./testResults";
 import { recordPlanSizes } from "./workerSizes";
+import type { SourceClock } from "./sourceClock";
 import type { ViewRefresh } from "./viewRefresh";
 import { readWorkerGroups } from "./workerGroupsStore";
 
@@ -47,84 +47,6 @@ export interface ReadinessEntry {
   report: ReadinessReport;
   /** The dry run's outcome when it ran to the end; absent when it was cancelled. */
   plan?: PlanOutcome;
-}
-
-const SCHEMA_LOCK = "bynk.schema.lock";
-
-/** Every plan runs through here, one at a time (see `SerialQueue`). */
-const planQueue = new SerialQueue();
-let plansRunning = 0;
-let lastPlanEnded = 0;
-
-/** Run `task` when no plan is running, and let none start until it is done (#222):
- *  a real revert rewrites the ledger and may touch `bynk.schema.lock`, and a plan's
- *  snapshot must not be put back over it. */
-export function runExclusiveWithPlans<T>(task: () => Promise<T>): Promise<T> {
-  return planQueue.run(task);
-}
-
-/** Whether a change to `bynk.schema.lock` now is the echo of a plan run. */
-export function isPlanLockEvent(now = Date.now()): boolean {
-  return isOwnLockEvent(now, plansRunning > 0, lastPlanEnded);
-}
-
-/** Whether a terminal the extension opened to deploy or build is open: it may be
- *  rewriting the lock for real, and a stale snapshot must not be put over that. */
-function deployTerminalOpen(): boolean {
-  return vscode.window.terminals.some((t) => /^Bynk (Deploy|Dev)\b/.test(t.name));
-}
-
-/** Run the deploy plan (`bynk deploy --dry-run --format json`) and leave
- *  `bynk.schema.lock` as it found it. The driver records the build's schema there
- *  even on a dry run and even when it then refuses (bynk v0.639.1); a preview
- *  must not leave a committed file changed. */
-export function runPlanReadOnly(
-  root: vscode.Uri,
-  args: string[],
-  token?: vscode.CancellationToken,
-): Promise<BynkResult> {
-  return planQueue.run(async () => {
-    plansRunning++;
-    try {
-      return await runPlanOnce(root, args, token);
-    } finally {
-      plansRunning--;
-      lastPlanEnded = Date.now();
-    }
-  });
-}
-
-async function runPlanOnce(root: vscode.Uri, args: string[], token?: vscode.CancellationToken): Promise<BynkResult> {
-  const lock = vscode.Uri.joinPath(root, SCHEMA_LOCK);
-  let before: Uint8Array | undefined;
-  try {
-    before = await vscode.workspace.fs.readFile(lock);
-  } catch {
-    before = undefined; // none yet: there is nothing to put back
-  }
-  try {
-    return await runBynk(args, root.fsPath, token);
-  } finally {
-    try {
-      const after = await vscode.workspace.fs.readFile(lock).then(
-        (b) => b,
-        () => undefined,
-      );
-      // Byte for byte, and only a file that existed before: a lock the run
-      // creates is the driver's, and is left alone. Not while a deploy or dev
-      // terminal is open: it may have rewritten the lock for real, and the
-      // snapshot would undo that.
-      if (!deployTerminalOpen() && before !== undefined && (after === undefined || !sameBytes(before, after))) {
-        await vscode.workspace.fs.writeFile(lock, before);
-      }
-    } catch {
-      /* best effort: the lock is the driver's to rewrite on the next build */
-    }
-  }
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 interface PanelState {
@@ -140,13 +62,14 @@ export class DeployReadiness implements vscode.Disposable {
   private readonly running = new Map<string, Promise<ReadinessEntry | undefined>>();
   private panel: vscode.WebviewPanel | undefined;
   private state: PanelState | undefined;
-  private lastSourceChange = 0;
   private recheck: ReturnType<typeof setTimeout> | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
     private readonly hub: ViewRefresh,
     private readonly client: () => LanguageClient | undefined,
+    /** When a source last changed, counted from activation (the shell's: #333 slice 3). */
+    private readonly sources: SourceClock,
   ) {
     const invalidate = (): void => {
       this.cache.invalidate();
@@ -155,10 +78,7 @@ export class DeployReadiness implements vscode.Disposable {
     // A save of a `.bynk` file or the manifest, once per real change: the only
     // thing that makes the last test run stale.
     this.disposables.push(
-      hub.onDidChangeSource(() => {
-        this.lastSourceChange = Date.now();
-        invalidate();
-      }),
+      hub.onDidChangeSource(() => invalidate()),
     );
     // The locks the checks read: what is live changes after a deploy, and the
     // schema lock when `bynk check` or a build records a change. Neither is a
@@ -252,7 +172,7 @@ export class DeployReadiness implements vscode.Disposable {
       lock,
       groups,
       tests: run
-        ? { kind: "ran", passed: run.passed, failed: run.failed, skipped: run.skipped, stale: run.startedAt < this.lastSourceChange }
+        ? { kind: "ran", passed: run.passed, failed: run.failed, skipped: run.skipped, stale: run.startedAt < this.sources.lastChange }
         : { kind: "none" },
     };
     const entry: ReadinessEntry = {
