@@ -10,6 +10,7 @@ import {
   isSkippedDir,
   type ProjectFile,
   type ProjectSnapshot,
+  SCHEMA_LOCK,
 } from "./project";
 
 /**
@@ -38,15 +39,20 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
 }
 
 /**
- * The project rooted at `folder`, if it has a `bynk.toml`: that manifest and
- * every `.bynk` file below it, at project-relative paths. `undefined` when
+ * The project rooted at `folder`, if it has a `bynk.toml`: that manifest, its
+ * `bynk.schema.lock` when it has one, and every `.bynk` file below it, at
+ * project-relative paths. `undefined` when
  * there is no manifest or the tree is over `MAX_PROJECT_FILES`.
  */
 export async function loadProject(folder: vscode.Uri): Promise<ProjectSnapshot | undefined> {
   const manifest = vscode.Uri.joinPath(folder, "bynk.toml");
   if (!(await exists(manifest))) return undefined;
 
-  const found: { path: string; uri: vscode.Uri }[] = [{ path: "bynk.toml", uri: manifest }];
+  // The lock is read if it is there; `read` below drops a file that is not.
+  const found: { path: string; uri: vscode.Uri }[] = [
+    { path: "bynk.toml", uri: manifest },
+    { path: SCHEMA_LOCK, uri: vscode.Uri.joinPath(folder, SCHEMA_LOCK) },
+  ];
   let bynkFiles = 0;
   const walk = async (dir: vscode.Uri, rel: string): Promise<boolean> => {
     let entries: [string, vscode.FileType][];

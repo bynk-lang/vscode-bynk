@@ -8,6 +8,12 @@
 
 import type { WasmDiagnostic } from "./convert";
 
+/**
+ * The schema lock, at the project root. The analysis reads it from the files
+ * map when it is there (bynk-lang/bynk#5202); only the root's counts.
+ */
+export const SCHEMA_LOCK = "bynk.schema.lock";
+
 /** One file the client read: its project-relative path, its URI, its text. */
 export interface ProjectFile {
   path: string;
