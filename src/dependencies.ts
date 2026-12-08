@@ -7,13 +7,13 @@
 // - **Bynk: Publish…** runs `bynk publish --dry-run`, shows the package, version,
 //   registry and file list, and publishes only after a confirmation.
 //
+// This is the body, loaded on first use (#333, slice 7); the lens provider for `bynk.toml` and the
+// Project view's "open the manifest" command are `dependenciesShell.ts`, in the core.
+//
 // DECISION A: every registry query goes through the driver. DECISION B: the
 // lenses are on by default (`bynk.dependencies.upgradeLenses`), look a package
 // up at most once per session, and tolerate being offline (a failed lookup
 // shows nothing and is not retried). DECISION C: publish is plan-first.
-
-import * as fs from "node:fs";
-import * as path from "node:path";
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
@@ -23,11 +23,9 @@ import {
   addArgs,
   currentVersion,
   type DepRow,
-  depsArgs,
   fetchArgs,
   type ManifestDependency,
   pickableVersions,
-  parseDeps,
   parsePublishPlan,
   parseSearch,
   publishArgs,
@@ -42,45 +40,16 @@ import {
   upgradeTitle,
   validPackageName,
 } from "./dependenciesCore";
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import { isManifestPath } from "./manifestSchema";
-import { depsKey, statStamp } from "./refreshScope";
+import { loadDependencies } from "./dependenciesLoad";
+import { upgradeLensesEnabled } from "./dependenciesShell";
 
 let output: vscode.OutputChannel | undefined;
 
 function channel(): vscode.OutputChannel {
   output ??= vscode.window.createOutputChannel("Bynk Dependencies");
   return output;
-}
-
-/** `bynk deps` for the project at `root` (`fresh` skips the cache): `undefined` when the driver is
- *  missing or does not know the command (an older toolchain). Never throws. */
-export async function loadDependencies(root: string, fresh = false): Promise<DepRow[] | undefined> {
-  const key = depsKey(await stamp(path.join(root, "bynk.toml")), await stamp(path.join(root, "bynk.lock")));
-  const hit = depsCache.get(root);
-  if (!fresh && hit?.key === key) return hit.rows;
-  try {
-    const r = await runBynk(depsArgs(), root);
-    const rows = r.code === 0 ? parseDeps(r.stdout) : undefined;
-    // Only an answer is remembered: no driver, or one that doesn't know the
-    // command, is asked again next time.
-    if (rows) depsCache.set(root, { key, rows });
-    return rows;
-  } catch {
-    return undefined;
-  }
-}
-
-/** `bynk deps` answers by manifest directory, valid while neither the manifest
- *  nor the lock has changed (a save elsewhere in the project leaves it alone). */
-const depsCache = new Map<string, { key: string; rows: DepRow[] }>();
-
-async function stamp(file: string): Promise<string> {
-  try {
-    return statStamp(await fs.promises.stat(file));
-  } catch {
-    return statStamp(undefined);
-  }
 }
 
 /** One `bynk search` per package per session (DECISION B): a failure — offline,
@@ -131,28 +100,20 @@ async function searchPackage(pkg: string, root: string): Promise<SearchResult | 
   return r.code === 0 ? parseSearch(r.stdout) : undefined;
 }
 
-function enabled(): boolean {
-  return vscode.workspace.getConfiguration("bynk").get<boolean>("dependencies.upgradeLenses", true);
-}
-
 /** The directory holding `document`'s `bynk.toml`. */
 function manifestDir(document: vscode.TextDocument): string {
   return vscode.Uri.joinPath(document.uri, "..").fsPath;
 }
 
-class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disposable {
+export class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.emitter.event;
-  private readonly sub: vscode.Disposable;
   /** The locked versions `bynk deps` reported, by manifest directory. */
   private readonly locks = new Map<string, Promise<DepRow[] | undefined>>();
   private readonly pending = new Set<string>();
 
-  constructor(readonly cache: SearchCache) {
-    this.sub = vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("bynk.dependencies.upgradeLenses")) this.emitter.fire();
-    });
-  }
+  // The setting redraws the lenses from the shell's own listener (`dependenciesShell.ts`), so this has none.
+  constructor(readonly cache: SearchCache) {}
 
   /** Forget the locked versions (after an add, fetch or upgrade). */
   invalidate(): void {
@@ -161,7 +122,7 @@ class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disposable 
   }
 
   async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
-    if (!enabled() || !isManifestPath(document.fileName) || document.uri.scheme !== "file") return [];
+    if (!upgradeLensesEnabled() || !isManifestPath(document.fileName) || document.uri.scheme !== "file") return [];
     const dir = manifestDir(document);
     let rows = this.locks.get(dir);
     if (!rows) {
@@ -198,18 +159,18 @@ class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disposable 
   }
 
   dispose(): void {
-    this.sub.dispose();
     this.emitter.dispose();
   }
 }
 
-export function registerDependencies(context: vscode.ExtensionContext): SearchCache {
+/** The body (#333, slice 7): the commands, and the lens provider the shell registers for `bynk.toml`.
+ *  `bynk.dependencies.openManifest` is the shell's, so the Project view's row opens a manifest with no body. */
+export function registerDependencies(context: vscode.ExtensionContext): UpgradeLensProvider {
   const cache = new SearchCache();
   const lenses = new UpgradeLensProvider(cache);
   context.subscriptions.push(
     lenses,
     { dispose: () => output?.dispose() },
-    vscode.languages.registerCodeLensProvider({ pattern: "**/bynk.toml" }, lenses),
     registerLocalCommand("bynk.addDependency", (preset?: { package?: string }) =>
       addDependency(lenses, preset),
     ),
@@ -218,11 +179,8 @@ export function registerDependencies(context: vscode.ExtensionContext): SearchCa
     registerLocalCommand("bynk.dependencies.upgrade", (uri: string, dep: ManifestDependency, target: string) =>
       upgrade(lenses, uri, dep, target),
     ),
-    registerLocalCommand("bynk.dependencies.openManifest", async (root: vscode.Uri) => {
-      await vscode.commands.executeCommand("vscode.open", vscode.Uri.joinPath(root, "bynk.toml"));
-    }),
   );
-  return cache;
+  return lenses;
 }
 
 /** Report a failed `bynk` run in the output channel with a way to read it. */

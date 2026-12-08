@@ -26,22 +26,22 @@ import { registerApplyFixes } from "./applyFixes";
 import { registerCapabilityPath } from "./capabilityPath";
 import { registerClient } from "./client";
 import { registerClientCheck } from "./clientCheck";
-import { registerDependencies } from "./dependencies";
-import { registerDoctor } from "./doctor";
-import { registerEmittedOutput } from "./emittedOutput";
 import { registerExplainView } from "./explainView";
-import { registerFileDecorations } from "./fileDecorations";
 import { registerInlineDocRendering } from "./inlineDocRendering";
-import { registerLmTools } from "./lmTools";
 import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerReplacesSettled } from "./replacesSettled";
 import {
   lazyChatParticipant,
   lazyDebug,
+  lazyDependencies,
   lazyDeploy,
   lazyDevServer,
+  lazyDoctor,
   lazyEdgeCases,
+  lazyEmittedOutput,
+  lazyFileDecorations,
+  lazyLmTools,
   lazyModelDiff,
   lazyNotebook,
   lazyOpenapi,
@@ -87,28 +87,28 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // v0.72: one-click debugging through the JavaScript debugger (ADR 0104); the provider is a shell (#333, slice 4).
   ({ context, driverSupport }) => lazyDebug(context, driverSupport),
   // #2472: Add Dependency…, Fetch Dependencies, upgrade lenses, Publish….
-  ({ context }) => registerDependencies(context),
+  ({ context }) => lazyDependencies(context),
   // #2101: plan-first deploy; #150: the Environments view (deployed, drift and migrations per environment);
   // the State Migrations sweep and Measure Worker Sizes. The body loads on first use (#333, slice 3).
   ({ context, approvals, viewRefresh, client }) => lazyDeploy(context, approvals, viewRefresh, client),
   // #2094: run and manage `bynk dev`. The task provider is a shell; the body loads on first use (#333, slice 4).
   ({ context, approvals }) => lazyDevServer(context, approvals),
   // #2095: "Bynk: Doctor", offered by failures elsewhere, never run on activation.
-  ({ context }) => registerDoctor(context),
+  ({ context }) => lazyDoctor(context),
   // #229: "Generate Edge Cases…", boundary values for a route's refined inputs, as a notebook.
   ({ context, viewRefresh }) => lazyEdgeCases(context, viewRefresh),
   // #2471: "Show Compiled Output", highlighted both ways through the source map.
-  ({ context, viewRefresh }) => registerEmittedOutput(context, viewRefresh),
+  ({ context, viewRefresh }) => lazyEmittedOutput(context, viewRefresh),
   // #2098: "Explain Diagnostic Code…" and the server's "Explain …" quick fix.
   ({ context, client }) => registerExplainView(context, client),
   // #2478: Explorer badges for each file's context, tints for failed tests and breaks.
-  ({ context }) => registerFileDecorations(context),
+  ({ context }) => lazyFileDecorations(context),
   // #849: in-editor doc-comment rendering; client-side, works before the server is up.
   ({ context }) => registerInlineDocRendering(context),
   // #326: which lazily loaded features have loaded (a test seam).
   ({ context }) => registerLazySeam(context),
   // #2463: the toolchain's answers as language-model tools.
-  ({ context, client, viewRefresh }) => registerLmTools(context, client, viewRefresh),
+  ({ context, client, viewRefresh }) => lazyLmTools(context, client, viewRefresh),
   // #147: "Bynk: Compare Model with…", the model against a git revision.
   ({ context, client, viewRefresh }) => lazyModelDiff(context, viewRefresh, client),
   // #151: Bynk notebooks (`.bynknb`), cells run with `bynk eval`.

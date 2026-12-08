@@ -17,6 +17,7 @@ import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
 import { dirtyBuffers } from "./dirtyBuffers";
+import { EMITTED_SCHEME, SHOW_COMPILED_OUTPUT, type EmittedContent } from "./emittedOutputShell";
 import { buildModules, buildProjectModules } from "./emittedBuild";
 import {
   generatedRangeForSource,
@@ -28,8 +29,6 @@ import { projectRootFor } from "./projectRoots";
 import { groupByRoot } from "./refreshScope";
 import type { ViewRefresh } from "./viewRefresh";
 
-export const EMITTED_SCHEME = "bynk-emitted";
-export const SHOW_COMPILED_OUTPUT = "bynk.showCompiledOutput";
 
 /** How long to wait after the last edit before rebuilding. */
 export const EDIT_DEBOUNCE_MS = 500;
@@ -58,10 +57,13 @@ export function emittedUri(source: vscode.Uri, outputPath: string): vscode.Uri {
   });
 }
 
+/** The body (#333, slice 7), loaded the first time Show Compiled Output runs. It registers the command and
+ *  returns the content of its views; the `bynk-emitted:` provider is the shell's (`emittedOutputShell.ts`),
+ *  so a restored tab opens (empty, as it always did) with no body. */
 export function registerEmittedOutput(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
-): void {
+): EmittedContent {
   const views = new Map<string, View>();
   const changed = new vscode.EventEmitter<vscode.Uri>();
   const highlight = vscode.window.createTextEditorDecorationType({
@@ -100,11 +102,6 @@ export function registerEmittedOutput(
     );
     return result.ok ? result.files : result.message;
   }
-
-  const provider: vscode.TextDocumentContentProvider = {
-    onDidChange: changed.event,
-    provideTextDocumentContent: (uri) => views.get(uri.toString())?.file.text ?? "",
-  };
 
   function toRange(r: LineRange, doc: vscode.TextDocument): vscode.Range {
     const end = Math.min(r.end, doc.lineCount - 1);
@@ -255,7 +252,6 @@ export function registerEmittedOutput(
   context.subscriptions.push(
     highlight,
     changed,
-    vscode.workspace.registerTextDocumentContentProvider(EMITTED_SCHEME, provider),
     registerLocalCommand(SHOW_COMPILED_OUTPUT, show),
     vscode.window.onDidChangeTextEditorSelection((e) => syncFrom(e.textEditor)),
     // An edit to a source file moves the lines its view maps from, so the
@@ -282,4 +278,8 @@ export function registerEmittedOutput(
     }),
     { dispose: () => { clearTimeout(timer); for (const b of building.values()) b.cancel(); } },
   );
+  return {
+    onDidChange: changed.event,
+    text: (uri) => views.get(uri.toString())?.file.text ?? "",
+  };
 }

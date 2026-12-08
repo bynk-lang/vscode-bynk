@@ -41,9 +41,9 @@ import { registerModelCoverage } from "./modelCoverage";
 import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";
 import { provideCodeLenses } from "./codelens";
-import { provideContractAwareRename } from "./renameContract";
-import { lazyApprovals, lazyDeploymentDiagram, lazyLivePanels, lazyProductionWatch, lazyProjectTree, lazyQueryImpact } from "./lazyFeatures";
+import { lazyApprovals, lazyDeploymentDiagram, lazyLivePanels, lazyProductionWatch, lazyProjectTree, lazyQueryImpact, lazyRenameContract } from "./lazyFeatures";
 import { isLazyPanel } from "./livePanelsShell";
+import type { ProvideRename } from "./renameContractShell";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
@@ -71,6 +71,8 @@ let projectNameItem: vscode.StatusBarItem | undefined;
 let serverItem: vscode.StatusBarItem | undefined;
 /** #2093: the refresh hub shared by every model view (and their cache). */
 let viewRefresh: ViewRefresh | undefined;
+/** The contract-aware rename middleware (a shell; the body loads when a rename needs it), set by `activate`. */
+let renameMiddleware: ProvideRename | undefined;
 
 /**
  * #333: times `activateExtension`, logs `activated in N ms` to the Bynk LSP channel and exposes the
@@ -145,6 +147,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
   // Project view. Built before the feature table, whose `dev` and `deploy`
   // report their output to it.
   const approvals = lazyApprovals(context);
+  renameMiddleware = lazyRenameContract(context);
   // The features that need only the context, the hub, the client getter, the
   // output channel, the driver support or the approvals: see features.ts (add
   // new ones there, not here).
@@ -350,15 +353,13 @@ async function startServerNow(
       provideCodeLenses,
       // #227: a rename of a locked agent class, or of a stored, locked or wire
       // field, is put to the user; everything else is the server's edit as is.
-      provideRenameEdits: (document, position, newName, token, next) =>
-        provideContractAwareRename(
-          { client: () => client, hub: () => viewRefresh, log: (line) => output.appendLine(line) },
-          document,
-          position,
-          newName,
-          token,
-          () => next(document, position, newName, token),
-        ),
+      // The shell forwards an ordinary rename with nothing loaded (#333, slice 7).
+      provideRenameEdits: (document, position, newName, token, next) => {
+        const server = () => next(document, position, newName, token);
+        return renameMiddleware
+          ? renameMiddleware({ client: () => client, hub: () => viewRefresh, log: (line) => output.appendLine(line) }, document, position, newName, token, server)
+          : server();
+      },
       // #2093: every publish follows a committed analysis round — the moment
       // the model requests (served from that round) can see an edit. The
       // live views re-pull on it while a save/edit has them armed.

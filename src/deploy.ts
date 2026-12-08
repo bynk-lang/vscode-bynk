@@ -40,7 +40,7 @@ import { PLAN_CSS, renderPlanHtml } from "./deployPlanView";
 import { pickEnvironment } from "./pickEnvironment";
 import { runPlanReadOnly } from "./planRunner";
 import { recordPlanSizes } from "./workerSizes";
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import { bynkPath } from "./tasks";
 import { type ReadinessReport, verdictLine } from "./deployReadinessCore";
 import type { SourceClock } from "./sourceClock";

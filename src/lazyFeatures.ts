@@ -36,6 +36,21 @@
 //   refinedExplorer    the client capability and the hover middleware that trusts the "Try values…" link
 //                      (`refinedExplorerShell.ts`); the command and the panel load when it first runs.
 //   openapi, revert   nothing else: one command each.
+//   doctor             `offerDoctor` and `reportBynkNotFound` (`doctorShell.ts`), which other features call;
+//                      the checklist, its panel and `bynk.doctor` load when the command runs.
+//   dependencies       the upgrade lenses' provider for `bynk.toml` and the Project view's "open the manifest"
+//                      command (`dependenciesShell.ts`); it answers an empty list unless the lenses are on and the
+//                      file is a manifest. The commands load with the first one, or the first lens shown.
+//   emittedOutput      the `bynk-emitted:` document provider (`emittedOutputShell.ts`), so a restored tab opens;
+//                      the views, the compile and the highlighting load when Show Compiled Output runs.
+//   fileDecorations    the Explorer decoration provider (`fileDecorationsShell.ts`). It cannot answer without the
+//                      body's scan, so the first request VS Code makes (the Explorer's first paint) loads it.
+//   lmTools            the six desktop language model tools' registrations and their `prepareInvocation`
+//                      (`lmToolsShell.ts`); the first `invoke` loads what they do. The two core tools
+//                      (`lmToolsCore.ts`) are eager, since the web build has them too.
+//   renameContract     the rename middleware's shell (`renameContractShell.ts`): an ordinary rename is forwarded
+//                      to the server's edit with nothing loaded; one whose edit touches a line that could hold an
+//                      agent class or a field loads the body, which classifies it and may ask the user.
 //   productionWatch    the `bynk.production.watching` context key, and the Problems entries, the
 //                      code lens and the Production Errors tree (a contributed view and a provider),
 //                      which show an idle watch until the hub loads; the hub, its sessions, the
@@ -59,6 +74,18 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { type ApprovalsShell, registerApprovalsShell } from "./approvalsShell";
 import type * as Approvals from "./approveRequirements";
 import type * as ChatParticipant from "./chatParticipant";
+import type * as Dependencies from "./dependencies";
+import { registerDependenciesShell } from "./dependenciesShell";
+import type * as Doctor from "./doctor";
+import type * as EmittedOutput from "./emittedOutput";
+import { registerEmittedOutputShell } from "./emittedOutputShell";
+import type * as FileDecorations from "./fileDecorations";
+import { registerFileDecorationsShell } from "./fileDecorationsShell";
+import type * as LmTools from "./lmTools";
+import { type LmToolBodies, registerLmToolsShell } from "./lmToolsShell";
+import { registerCoreLmTools } from "./lmToolsCore";
+import type * as RenameContract from "./renameContract";
+import { type ProvideRename, type RenameBody, provideRename } from "./renameContractShell";
 import type * as EdgeCases from "./edgeCases";
 import type * as Deploy from "./deployBody";
 import type * as DeploymentDiagram from "./deploymentDiagram";
@@ -271,6 +298,98 @@ export function lazyRefinedExplorer(context: vscode.ExtensionContext, client: ()
     commands: LAZY_COMMANDS.refinedExplorer,
     register: (m) => m.registerRefinedExplorer(context, client),
   });
+}
+
+/** Bynk: Doctor (#333, slice 7). `offerDoctor` and `reportBynkNotFound` are the core's (`doctorShell.ts`); the checklist
+ *  and its panel load when the command runs. */
+export function lazyDoctor(context: vscode.ExtensionContext): void {
+  lazyFeature<typeof Doctor>(context, {
+    name: "doctor",
+    label: "Bynk Doctor",
+    commands: LAZY_COMMANDS.doctor,
+    register: (m) => m.registerDoctor(context),
+  });
+}
+
+/** Dependencies and the registry (#333, slice 7). The lens provider for `bynk.toml` and the command that opens a manifest
+ *  are the shell's (`dependenciesShell.ts`); Add Dependency, Fetch, Publish and the upgrade load the body, as does the
+ *  first manifest shown with the lenses on. */
+export function lazyDependencies(context: vscode.ExtensionContext): void {
+  let shell: ReturnType<typeof registerDependenciesShell> | undefined;
+  const feature = lazyFeature<typeof Dependencies>(context, {
+    name: "dependencies",
+    label: "dependencies",
+    commands: LAZY_COMMANDS.dependencies,
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("dependencies shell not registered");
+      shell.bind(m.registerDependencies(context));
+    },
+  });
+  shell = registerDependenciesShell(context, () => feature.ensureLoaded());
+}
+
+/** Show Compiled Output (#333, slice 7). The `bynk-emitted:` provider is the shell's (`emittedOutputShell.ts`); the views
+ *  load when the command runs. */
+export function lazyEmittedOutput(context: vscode.ExtensionContext, hub: ViewRefresh): void {
+  let shell: ReturnType<typeof registerEmittedOutputShell> | undefined;
+  lazyFeature<typeof EmittedOutput>(context, {
+    name: "emittedOutput",
+    label: "Show Compiled Output",
+    commands: LAZY_COMMANDS.emittedOutput,
+    register: (m) => {
+      if (!shell) throw new Error("compiled output shell not registered");
+      shell.bind(m.registerEmittedOutput(context, hub));
+    },
+  });
+  shell = registerEmittedOutputShell(context);
+}
+
+/** Explorer file decorations (#333, slice 7). The provider is the shell's (`fileDecorationsShell.ts`) and cannot answer
+ *  without the body's scan, so the first request VS Code makes loads the body; see there. */
+export function lazyFileDecorations(context: vscode.ExtensionContext): void {
+  let shell: ReturnType<typeof registerFileDecorationsShell> | undefined;
+  const feature = lazyFeature<typeof FileDecorations>(context, {
+    name: "fileDecorations",
+    label: "file decorations",
+    commands: LAZY_COMMANDS.fileDecorations,
+    register: (m) => {
+      if (!shell) throw new Error("file decorations shell not registered");
+      shell.bind(m.registerFileDecorations(context));
+    },
+  });
+  shell = registerFileDecorationsShell(context, () => feature.ensureLoaded());
+}
+
+/** The language model tools (#333, slice 7). The two the web build shares are registered here too, as before; the six that
+ *  need the language client or the CLI are registered by `lmToolsShell.ts` and load their body on the first `invoke`. */
+export function lazyLmTools(context: vscode.ExtensionContext, client: () => LanguageClient | undefined, hub: ViewRefresh): void {
+  registerCoreLmTools(context);
+  let tools: LmToolBodies | undefined;
+  const feature = lazyFeature<typeof LmTools>(context, {
+    name: "lmTools",
+    label: "language model tools",
+    commands: LAZY_COMMANDS.lmTools,
+    register: (m) => {
+      tools = m.createLmTools(client, hub);
+    },
+  });
+  registerLmToolsShell(context, async () => ((await feature.ensureLoaded()) ? tools : undefined));
+}
+
+/** The contract-aware rename (#333, slice 7): the language client's `provideRenameEdits` middleware, which forwards an
+ *  ordinary rename with nothing loaded (`renameContractShell.ts`). */
+export function lazyRenameContract(context: vscode.ExtensionContext): ProvideRename {
+  const feature = lazyFeature<typeof RenameContract>(context, {
+    name: "renameContract",
+    label: "contract-aware rename",
+    commands: LAZY_COMMANDS.renameContract,
+    // The module registers nothing: the shell calls it.
+    register: () => undefined,
+  });
+  const body = async (): Promise<RenameBody | undefined> =>
+    (await feature.ensureLoaded()) ? requireFeature<typeof RenameContract>("renameContract") : undefined;
+  return (...args) => provideRename(body, ...args);
 }
 
 /** Not in package.json: which lazy features have loaded, for the integration tests. */

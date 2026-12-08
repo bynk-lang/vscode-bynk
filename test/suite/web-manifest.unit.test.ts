@@ -33,6 +33,14 @@ const registeredTools = (file: string): string[] =>
   [...fs.readFileSync(path.resolve(__dirname, "../../../src", file), "utf8")
     .matchAll(/registerTool\("([a-z_]+)"/g)].map((m) => m[1]);
 
+/** The desktop tools `lmToolsShell.ts` registers (#333, slice 7): the names of its `LAZY_LM_TOOLS` list, which it registers one each. */
+const desktopTools = (): string[] => {
+  const text = fs.readFileSync(path.resolve(__dirname, "../../../src/lmToolsShell.ts"), "utf8");
+  const list = /LAZY_LM_TOOLS = \[([^\]]*)\]/.exec(text)?.[1] ?? "";
+  assert.ok(text.includes("vscode.lm.registerTool(name,"), "the shell registers each name in the list");
+  return [...list.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+};
+
 /**
  * Whether a `when` clause hides its item on the web: it carries `!isWeb`, or
  * it is `false` (hidden everywhere, like #2114's status-bar-only
@@ -134,16 +142,16 @@ describe("Bynk manifest — web extension (#2102)", () => {
     assert.deepStrictEqual(visibleOnWeb, [...WEB_LM_TOOLS].sort());
   });
 
-  it("registers the web book tool from the web entry only, and the desktop one from lmTools (#10)", () => {
+  it("registers the web book tool from the web entry only, and the desktop one from the lmTools shell (#10, #333)", () => {
     const web = fs.readFileSync(path.resolve(__dirname, "../../../src/web/extension.ts"), "utf8");
     assert.ok(web.includes("registerWebBookTool(context)"), "the web entry registers the book tool");
-    assert.deepStrictEqual(registeredTools("lmTools.ts").filter((n) => n === WEB_BOOK_TOOL), [WEB_BOOK_TOOL]);
+    assert.deepStrictEqual(desktopTools().filter((n) => n === WEB_BOOK_TOOL), [WEB_BOOK_TOOL]);
   });
 
   it("contributes exactly the language-model tools the extension registers (#2463)", () => {
     const contributed = (contributes.languageModelTools as { name: string }[]).map((t) => t.name).sort();
     // The book tool is registered twice, once by each entry (#10), so it is contributed once.
-    const registered = [...new Set([...registeredTools("lmToolsCore.ts"), ...registeredTools("lmTools.ts"), ...registeredTools("web/lmBookWeb.ts")])].sort();
+    const registered = [...new Set([...registeredTools("lmToolsCore.ts"), ...desktopTools(), ...registeredTools("web/lmBookWeb.ts")])].sort();
     assert.deepStrictEqual(contributed, registered);
   });
 

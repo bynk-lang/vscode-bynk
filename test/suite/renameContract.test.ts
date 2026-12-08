@@ -11,6 +11,7 @@ import * as path from "path";
 
 import * as vscode from "vscode";
 import { provideContractAwareRename } from "../../src/renameContract";
+import { provideRename } from "../../src/renameContractShell";
 import { waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
@@ -700,6 +701,38 @@ type = "String"
     assert.ok(edit && edit.size > 0);
     assert.strictEqual(stub.modals.length, 0, "no modal");
     assert.deepStrictEqual(stub.infos, []);
+  });
+
+  it("the shell loads the body only when the server's edit touches a candidate line, the current document read first (#333)", async function () {
+    this.timeout(180_000);
+    const { uri, doc } = await project({});
+    const range = (needle: string): vscode.Range => new vscode.Range(doc.positionAt(doc.getText().indexOf(needle)), doc.positionAt(doc.getText().indexOf(needle) + needle.length));
+    const run = async (needle: string): Promise<{ loads: number; out: vscode.WorkspaceEdit | null | undefined; edit: vscode.WorkspaceEdit }> => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(uri, range(needle), "renamed");
+      let loads = 0;
+      const deps = { client: () => undefined, hub: () => undefined, log: () => undefined };
+      const out = await provideRename(
+        async () => {
+          loads++;
+          return { provideContractAwareRename: async (_d, _doc, _p, _n, _t, next) => next() };
+        },
+        deps,
+        doc,
+        new vscode.Position(0, 0),
+        "renamed",
+        new vscode.CancellationTokenSource().token,
+        () => edit,
+      );
+      return { loads, out, edit };
+    };
+    const ordinary = await run("helper(x: Int)");
+    assert.strictEqual(ordinary.loads, 0, "a fn declaration line loads nothing");
+    assert.strictEqual(ordinary.out, ordinary.edit, "and the server's edit is returned as it is");
+    const field = await run("street");
+    assert.strictEqual(field.loads, 1, "a field declaration line loads the body");
+    const empty = await provideRename(async () => assert.fail("an empty edit loads nothing"), { client: () => undefined, hub: () => undefined, log: () => undefined }, doc, new vscode.Position(0, 0), "x", new vscode.CancellationTokenSource().token, () => new vscode.WorkspaceEdit());
+    assert.strictEqual(empty?.size, 0);
   });
 
   it("an unknown answer is the plain rename: lock absent and lock unreadable raise no modal", async function () {

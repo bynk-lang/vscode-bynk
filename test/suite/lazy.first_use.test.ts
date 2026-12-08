@@ -65,7 +65,9 @@ describe("lazily loaded features, first use (#326)", () => {
   });
 
   it("starts with no lazy feature loaded: activation loads none of them", async () => {
-    assert.deepStrictEqual(await loaded(), []);
+    // The file decorations load at the first request VS Code makes of its provider, which is the Explorer's first paint (#333, slice 7):
+    // whether that has come by now depends on the window, so it is the one feature this does not count.
+    assert.deepStrictEqual((await loaded()).filter((n) => n !== "fileDecorations"), []);
   });
 
   it("the Test Explorer's body is not in extension.js, and the first command that needs it loads it (#333)", async function () {
@@ -350,5 +352,143 @@ describe("lazily loaded features, first use (#326)", () => {
         await fake.restore(); // even when the clean-up fails, or the stand-in driver stays configured for the next run
       }
     }
+  });
+  // #333, slice 7: the remainder. Each of these is cold whatever ran before it in this file (nothing else here touches them), and
+  // each checks that first; run alone, they hold the same.
+  it("the doctor's body is not in extension.js, and `bynk.doctor` is what loads it; `offerDoctor` and `reportBynkNotFound` are the core's (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(60_000);
+    const marker = "Bynk: checking your setup";
+    assert.ok(!core().includes(marker), "extension.js carries the doctor body");
+    assert.ok(body("doctor").includes(marker), "features/doctor.js holds the doctor body");
+    assert.ok(core().includes("Install Toolchain"), "reportBynkNotFound stays in the core, for the commands that fail without a `bynk`");
+    assert.ok(!(await loaded()).includes("doctor"), "the doctor is not loaded yet");
+    const fake = await useFakeBynk();
+    try {
+      await vscode.commands.executeCommand("bynk.doctor", { only: "test" });
+      assert.ok((await loaded()).includes("doctor"), "the command loaded the doctor");
+      await waitFor(() => fake.read().some((e) => e.argv?.[0] === "doctor"), truthy, "the stand-in `bynk doctor` to run", 30_000);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await fake.restore();
+    }
+  });
+
+  it("Show Compiled Output's body is not in extension.js: a restored `bynk-emitted:` tab opens with no body, and the command is what loads it (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "this file emits no TypeScript module";
+    assert.ok(!core().includes(marker), "extension.js carries the compiled output body");
+    assert.ok(body("emittedOutput").includes(marker), "features/emittedOutput.js holds the body");
+    assert.ok(!(await loaded()).includes("emittedOutput"), "the compiled output is not loaded yet");
+    // VS Code asks the shell's provider for a restored tab: the document is empty, as a view's tab always was after a reload, and nothing loads.
+    const restored = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: "bynk-emitted", path: "/money.ts", query: "restored" }));
+    assert.strictEqual(restored.getText(), "");
+    assert.ok(!(await loaded()).includes("emittedOutput"), "opening a restored view did not load the body");
+    await vscode.commands.executeCommand("bynk.showCompiledOutput", vscode.Uri.file(path.join(dir, "src", "shop", "money.bynk")));
+    assert.ok((await loaded()).includes("emittedOutput"), "the command loaded the body");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  it("the dependencies' body is not in extension.js: with the lenses off a manifest loads nothing, and with them on it loads it (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "could not look up";
+    assert.ok(!core().includes(marker), "extension.js carries the dependencies body");
+    assert.ok(body("dependencies").includes(marker), "features/dependencies.js holds the body");
+    assert.ok(!(await loaded()).includes("dependencies"), "the dependencies are not loaded yet");
+    // A `.bynk` file is not under the provider's pattern, and the lenses off answer an empty list with no body.
+    const config = vscode.workspace.getConfiguration("bynk");
+    const manifest = vscode.Uri.file(path.join(dir, "bynk.toml"));
+    // The lens command needs the document's model, which opening it makes; with no editor shown, nothing asks the provider by itself.
+    await vscode.workspace.openTextDocument(manifest);
+    try {
+      await config.update("dependencies.upgradeLenses", false, vscode.ConfigurationTarget.Global);
+      const off = (await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", manifest)) ?? [];
+      assert.deepStrictEqual(off.filter((l) => l.command?.command === "bynk.dependencies.upgrade"), []);
+      assert.ok(!(await loaded()).includes("dependencies"), "with the lenses off a manifest loads nothing");
+    } finally {
+      await config.update("dependencies.upgradeLenses", undefined, vscode.ConfigurationTarget.Global);
+    }
+    // On again: the manifest's lenses are the body's.
+    await vscode.commands.executeCommand("vscode.executeCodeLensProvider", manifest);
+    await waitFor(loaded, (v): v is string[] => v.includes("dependencies"), "the dependencies to load", 30_000);
+    // The Project view's row opens a manifest with the shell's own command.
+    await vscode.commands.executeCommand("bynk.dependencies.openManifest", vscode.Uri.file(dir));
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  it("the language model tools' body is not in extension.js: the tools are registered with no body, and the first invoke loads it (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "Pass `context` or `event` to expand just one.";
+    assert.ok(!core().includes(marker), "extension.js carries the language model tools body");
+    assert.ok(body("lmTools").includes(marker), "features/lmTools.js holds the body");
+    assert.ok(!(await loaded()).includes("lmTools"), "the language model tools are not loaded yet");
+    const names = vscode.lm.tools.filter((t) => t.tags.includes("bynk")).map((t) => t.name);
+    for (const name of ["bynk_explain_diagnostic", "bynk_get_documentation", "bynk_get_architecture", "bynk_get_wire_contract", "bynk_check", "bynk_search_book"]) {
+      assert.ok(names.includes(name), `${name} is registered with no body`);
+    }
+    assert.ok(!(await loaded()).includes("lmTools"), "listing the tools loaded nothing");
+    // A cold invoke: the body loads, then answers (the toolchain's explanation, or an error an agent can relay).
+    const result = await vscode.lm
+      .invokeTool("bynk_explain_diagnostic", { input: { code: "bynk.resolve.unknown_type" }, toolInvocationToken: undefined })
+      .then(
+        (r) => r.content.filter((p): p is vscode.LanguageModelTextPart => p instanceof vscode.LanguageModelTextPart).map((p) => p.value).join(""),
+        (e) => String(e),
+      );
+    assert.ok((await loaded()).includes("lmTools"), "the first invoke loaded the body");
+    assert.ok(result.length > 0, "and the tool answered");
+    assert.ok(!result.includes("could not be loaded"), result);
+  });
+
+  it("the contract-aware rename's body is not in extension.js: an ordinary rename loads nothing, a field rename loads it (#333)", async function () {
+    this.timeout(180_000);
+    const marker = "the rename would edit a lock file, so it was cancelled";
+    assert.ok(!core().includes(marker), "extension.js carries the rename body");
+    assert.ok(body("renameContract").includes(marker), "features/renameContract.js holds the body");
+    assert.ok(!(await loaded()).includes("renameContract"), "the rename body is not loaded yet");
+    const workspace = path.resolve(__dirname, "../../../test/fixtures/workspace");
+    const proj = fs.realpathSync(fs.mkdtempSync(path.join(workspace, ".rn1-")));
+    try {
+      fs.mkdirSync(path.join(proj, "src", "shop"), { recursive: true });
+      fs.writeFileSync(path.join(proj, "bynk.toml"), '[project]\nname = "rn1"\n\n[paths]\ninclude = ["src"]\n');
+      const file = path.join(proj, "src", "shop", "rn.bynk");
+      fs.writeFileSync(
+        file,
+        "context shop\n\ntype Scratch = {\n  note: String,\n}\n\nfn helper(x: Int) -> Int {\n  x\n}\n\nfn twice(x: Int) -> Int {\n  helper(x) + helper(x)\n}\n",
+      );
+      const uri = vscode.Uri.file(file);
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc);
+      await waitFor(
+        () => vscode.commands.executeCommand<unknown>("vscode.executeDocumentSymbolProvider", uri),
+        (s) => Array.isArray(s) && s.length > 0,
+        "the server to analyse the project",
+        60_000,
+      );
+      const rename = (needle: string, to: string): Thenable<vscode.WorkspaceEdit | undefined> =>
+        vscode.commands.executeCommand<vscode.WorkspaceEdit>("vscode.executeDocumentRenameProvider", uri, doc.positionAt(doc.getText().indexOf(needle) + 1), to);
+      // A fn rename, with its use sites: the server's edit is returned as it is and the body is not loaded.
+      const ordinary = await waitFor(() => rename("helper", "assist"), (e): e is vscode.WorkspaceEdit => !!e && e.size > 0, "the server's rename of a fn", 60_000);
+      assert.ok(ordinary.size > 0);
+      assert.ok(!(await loaded()).includes("renameContract"), "an ordinary rename loaded nothing");
+      // A record field: the declaration line could be a contract-aware one, so the body loads and classifies it (no boundary, no lock: plain).
+      const field = await rename("note", "remark");
+      assert.ok(field && field.size > 0, "the server's edit comes back for a field on no boundary");
+      assert.ok((await loaded()).includes("renameContract"), "a field rename loaded the body");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
+  });
+
+  it("the file decorations' body is not in extension.js: the provider is registered with no body, and the first request VS Code makes loads it (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "Tests failed in the last run";
+    assert.ok(!core().includes(marker), "extension.js carries the file decorations body");
+    assert.ok(body("fileDecorations").includes(marker), "features/fileDecorations.js holds the body");
+    // The Explorer's first paint asks the provider on its own, so whether the body has loaded by now depends on the window: no claim is
+    // made about it here. The seam is the body's command, and asking it loads the body the same way a request does.
+    const snapshot = await vscode.commands.executeCommand<{ failed: boolean }>("bynk._fileDecoration", vscode.Uri.file(path.join(dir, "src", "shop", "money.bynk")).toString());
+    assert.ok((await loaded()).includes("fileDecorations"), "the body is loaded once it has answered");
+    assert.strictEqual(snapshot.failed, false);
   });
 });

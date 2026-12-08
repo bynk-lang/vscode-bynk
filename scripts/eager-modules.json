@@ -27,10 +27,6 @@
     "kib": 2,
     "reason": "architecture panel restore hook (shell 6)"
   },
-  "src/bookSearchCore.ts": {
-    "kib": 2,
-    "reason": "Book search used by a language model tool shell (shell 5)"
-  },
   "src/capabilityPath.ts": {
     "kib": 1,
     "reason": "capability checks for commands (shell 2)"
@@ -46,10 +42,6 @@
   "src/cliCore.ts": {
     "kib": 1,
     "reason": "pure logic of the CLI runner (shell 2)"
-  },
-  "src/cliView.ts": {
-    "kib": 1,
-    "reason": "action page host used by command proxies (shell 2)"
   },
   "src/client.ts": {
     "kib": 4,
@@ -99,13 +91,17 @@
     "kib": 1,
     "reason": "the provider VS Code calls for the Project and Environments views; loads the body on the first getChildren (#333 slices 2 and 3)"
   },
-  "src/dependencies.ts": {
-    "kib": 7,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/dependenciesCore.ts": {
     "kib": 5,
     "reason": "legacy: to be split (#333)"
+  },
+  "src/dependenciesLoad.ts": {
+    "kib": 1,
+    "reason": "`bynk deps` and its cache, which the Project view and the dependencies body both read; the core holds the one instance (coreKeeps, #333 slice 7)"
+  },
+  "src/dependenciesShell.ts": {
+    "kib": 1,
+    "reason": "the upgrade lenses' provider for bynk.toml and the Project view's open-manifest command (#333 slice 7)"
   },
   "src/deployPlan.ts": {
     "kib": 8,
@@ -135,17 +131,9 @@
     "kib": 2,
     "reason": "diagram panel host (shell 6)"
   },
-  "src/dirtyBuffers.ts": {
+  "src/doctorShell.ts": {
     "kib": 1,
-    "reason": "shared helper: unsaved buffers"
-  },
-  "src/doctor.ts": {
-    "kib": 3,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/doctorReport.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
+    "reason": "`offerDoctor` and `reportBynkNotFound`, which failing commands and tasks call without loading the doctor (#333 slice 7)"
   },
   "src/documentationView.ts": {
     "kib": 2,
@@ -163,21 +151,9 @@
     "kib": 1,
     "reason": "the opt-in Edge cases code lens, which runs the command and needs no body to be drawn (#333 slice 5)"
   },
-  "src/emittedBuild.ts": {
+  "src/emittedOutputShell.ts": {
     "kib": 1,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/emittedMap.ts": {
-    "kib": 2,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/emittedModules.ts": {
-    "kib": 1,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/emittedOutput.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the `bynk-emitted:` document provider, so a restored tab opens with no body (#333 slice 7)"
   },
   "src/environmentsShell.ts": {
     "kib": 1,
@@ -203,13 +179,13 @@
     "kib": 3,
     "reason": "legacy: to be split (#333)"
   },
-  "src/fileDecorations.ts": {
-    "kib": 7,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/fileDecorationsCore.ts": {
     "kib": 3,
     "reason": "legacy: to be split (#333)"
+  },
+  "src/fileDecorationsShell.ts": {
+    "kib": 1,
+    "reason": "the Explorer decoration provider, which loads the body on the first request (#333 slice 7)"
   },
   "src/inlineDoc.ts": {
     "kib": 2,
@@ -232,8 +208,8 @@
     "reason": "pure logic of the lazy-feature loader (shell 2)"
   },
   "src/lazyFeatures.ts": {
-    "kib": 5,
-    "reason": "lazy-feature stubs (shell 2); two more, Generate Edge Cases and the refined-type explorer, at #333 slice 5"
+    "kib": 6,
+    "reason": "lazy-feature stubs (shell 2); two more, Generate Edge Cases and the refined-type explorer, at #333 slice 5; six more at slice 7 (doctor, dependencies, compiled output, decorations, language model tools, rename)"
   },
   "src/ledgerDriftCore.ts": {
     "kib": 3,
@@ -251,21 +227,17 @@
     "kib": 1,
     "reason": "the restore hooks of the Send Request and agent state panels, and the Send request code lens (#333 slice 4)"
   },
-  "src/lmArchitectureInput.ts": {
-    "kib": 1,
-    "reason": "input of the on-demand architecture tool bundle"
-  },
   "src/lmRender.ts": {
     "kib": 5,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/lmTools.ts": {
-    "kib": 6,
     "reason": "legacy: to be split (#333)"
   },
   "src/lmToolsCore.ts": {
     "kib": 5,
     "reason": "legacy: to be split (#333)"
+  },
+  "src/lmToolsShell.ts": {
+    "kib": 2,
+    "reason": "the language model tools' registrations and `prepareInvocation`, which VS Code needs at activation (#333 slice 7)"
   },
   "src/manifestSchema.ts": {
     "kib": 1,
@@ -375,17 +347,13 @@
     "kib": 2,
     "reason": "view refresh scope (shell 4)"
   },
-  "src/renameContract.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
+  "src/renameContractShell.ts": {
+    "kib": 1,
+    "reason": "the contract-aware rename middleware on the language client's request path: forwards an ordinary rename, loads the body when the edit touches a candidate line (#333 slice 7)"
   },
-  "src/renameContractCore.ts": {
-    "kib": 8,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/renameContractPromptCore.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
+  "src/renameContractShellCore.ts": {
+    "kib": 1,
+    "reason": "the line prefilter the rename shell and the body share (#333 slice 7)"
   },
   "src/replacesSettled.ts": {
     "kib": 1,

@@ -12,7 +12,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { allowLocalWork, isAllVirtual } from "./virtualWorkspace";
 
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import { findExecutable } from "./procCore";
 import { managedBynkPath } from "./toolchain";
 

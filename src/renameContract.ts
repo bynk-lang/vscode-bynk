@@ -10,6 +10,9 @@
 // `renameContractPromptCore.ts`; this module reads documents, asks the server
 // what the lock records (`bynk/lockedSymbol`; it does not read the lock itself),
 // and edits.
+//
+// This is the body, loaded when a rename's edit touches a line that could hold such a declaration
+// (#333, slice 7); the middleware is `renameContractShell.ts`, which forwards every other rename.
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
@@ -44,6 +47,8 @@ import {
   type ModalSpec,
   type RenameChoice,
 } from "./renameContractPromptCore";
+import { CANDIDATE_LINE } from "./renameContractShellCore";
+import { textOf } from "./renameContractShell";
 import type { ViewRefresh } from "./viewRefresh";
 
 export interface RenameDeps {
@@ -62,21 +67,6 @@ interface Found {
   edit: vscode.TextEdit;
   syntax: Exclude<DeclSyntax, { kind: "other" }>;
 }
-
-async function textOf(uri: vscode.Uri): Promise<vscode.TextDocument | undefined> {
-  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
-  if (open) return open;
-  try {
-    return await vscode.workspace.openTextDocument(uri);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The line prefilter: only a line that could hold an agent class, a `store`
- *  field or a `name:` field is scanned, so a rename of a fn or a type does not
- *  scan every use site. */
-const CANDIDATE_LINE = /\bagent\s+[A-Za-z_]|^\s*(?:store\s+)?[A-Za-z_][A-Za-z0-9_]*\s*:/;
 
 /** The declaration among the server's edits (S: the one edit that lands in a
  *  declaration position; every use site shares it), current document first.

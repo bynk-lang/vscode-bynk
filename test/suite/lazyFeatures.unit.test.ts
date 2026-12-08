@@ -7,7 +7,7 @@ import * as path from "path";
 
 import { LAZY_COMMANDS } from "../../src/lazyCommands";
 import { projectRoutes, setRouteProvider, setScenarioLoader } from "../../src/routeProvider";
-import { type Disposable, LazyFeature, chatUnavailableAnswer, type LazyHost, type LazyStage, lazyFailureMessage } from "../../src/lazyFeatureCore";
+import { type Disposable, LazyFeature, chatUnavailableAnswer, lmToolUnavailableText, type LazyHost, type LazyStage, lazyFailureMessage } from "../../src/lazyFeatureCore";
 
 /** A command registry like VS Code's: a second registration of an id throws. */
 class Registry {
@@ -182,8 +182,15 @@ describe("the lazy features' stubs match their source (#326)", () => {
     chatParticipant: ["src/chatParticipant.ts"],
     deploy: ["src/deployBody.ts", "src/deploy.ts", "src/environmentsView.ts", "src/migrationsView.ts", "src/workerSizesMeasure.ts"],
     debug: ["src/debug.ts"],
+    dependencies: ["src/dependencies.ts"],
     devServer: ["src/devServer.ts"],
+    doctor: ["src/doctor.ts"],
     edgeCases: ["src/edgeCases.ts"],
+    // The command's id is a constant in the shell, which also holds the document provider.
+    emittedOutput: ["src/emittedOutput.ts", "src/emittedOutputShell.ts"],
+    fileDecorations: ["src/fileDecorations.ts"],
+    lmTools: ["src/lmTools.ts"],
+    renameContract: ["src/renameContract.ts"],
     livePanels: ["src/sendRequest.ts", "src/agentStateView.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
@@ -276,5 +283,14 @@ describe("the chat participant's failure answer (#326)", () => {
     assert.match(answer.markdown, /could not be loaded/);
     assert.ok(answer.markdown.endsWith("\n"));
     assert.strictEqual(answer.errorDetails.message, answer.markdown.trim());
+  });
+});
+
+describe("a language model tool whose body could not load (#333, slice 7)", () => {
+  it("answers with a result that names the tool and says what to do, in text an agent can relay", () => {
+    const text = lmToolUnavailableText("bynk_check");
+    assert.match(text, /`bynk_check` could not be loaded/);
+    assert.match(text, /error message in VS Code/);
+    assert.match(text, /Reload the window/);
   });
 });

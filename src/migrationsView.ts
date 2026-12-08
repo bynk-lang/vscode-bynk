@@ -18,7 +18,7 @@ import { findProjectRoot } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
 import { validContextName, validEnvironmentName } from "./deployPlan";
 import { PLAN_CSS } from "./deployPlanView";
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import {
   type ClassStatus,
   contextOf,

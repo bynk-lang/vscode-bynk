@@ -9,6 +9,10 @@
 // scoped with `--only` where the failing capability is known. When `bynk`
 // itself cannot be started the doctor cannot run either, so that case gets a
 // fixed message instead (`reportBynkNotFound`).
+//
+// This is the body, loaded on first use (#333, slice 7). What the rest of the
+// extension calls without a command, `offerDoctor` and `reportBynkNotFound`, is
+// `doctorShell.ts`, in the core.
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
@@ -16,11 +20,7 @@ import { registerLocalCommand } from "./virtualWorkspace";
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
 import { DOCTOR_CSS, DoctorReport, offeredCommands, parseDoctorReport, renderDoctorHtml } from "./doctorReport";
-import { bynkPath } from "./tasks";
-import { targetTriple, userSuppliedBynk } from "./server";
-
-/** A `bynk doctor --only` capability. */
-export type Capability = "compile" | "test" | "deploy" | "editor" | "build";
+import { reportBynkNotFound } from "./doctorShell";
 
 const CAPABILITIES: readonly string[] = ["compile", "test", "deploy", "editor", "build"];
 
@@ -32,33 +32,6 @@ export function registerDoctor(context: vscode.ExtensionContext): void {
       view.run(typeof args?.only === "string" && CAPABILITIES.includes(args.only) ? args.only : undefined),
     ),
   );
-}
-
-/** Show `message` as an error with a "Run Doctor" action, scoped to `only`. */
-export async function offerDoctor(message: string, only?: Capability): Promise<void> {
-  const choice = await vscode.window.showErrorMessage(message, "Run Doctor");
-  if (choice) await vscode.commands.executeCommand("bynk.doctor", only ? { only } : undefined);
-}
-
-/** The fixed message for a `bynk` that cannot be started at all, where the
- *  doctor (which runs through `bynk`) cannot help. */
-export async function reportBynkNotFound(detail?: string): Promise<void> {
-  const download = "Install Toolchain";
-  const install = "Install Guide";
-  const settings = "Open Settings";
-  const choice = await vscode.window.showErrorMessage(
-    `Bynk: could not run \`${bynkPath()}\`${detail ? ` (${detail})` : ""}. Install the Bynk toolchain, or point the \`bynk.bynkPath\` setting at the \`bynk\` executable.`,
-    ...(targetTriple() && !userSuppliedBynk() ? [download] : []),
-    install,
-    settings,
-  );
-  if (choice === download) {
-    void vscode.commands.executeCommand("bynk.installToolchain");
-  } else if (choice === install) {
-    void vscode.env.openExternal(vscode.Uri.parse("https://bynk-lang.org/book/introduction/install/"));
-  } else if (choice === settings) {
-    void vscode.commands.executeCommand("workbench.action.openSettings", "bynk.bynkPath");
-  }
 }
 
 /** The doctor's one panel and the report it shows. */
