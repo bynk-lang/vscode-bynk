@@ -17,14 +17,14 @@ All numbers are from `main` at `3f60cc7` (bynk v0.915.0 pin), esbuild 0.28, meas
   `vscode-languageserver-protocol` and `-types`, plus the `minimatch`/`semver` they drag in come to
   **~420 KiB**. It is needed at activation and cannot be made lazy. Our own code is **~533 KiB**, in
   162 modules. The budget fight is over that 533 KiB.
-- **~75% of the core never runs during activation** (about 740 of 966 KiB, measured with V8 coverage
-  against a stub host). Of our own code, **441 of 533 KiB** is idle at start-up. That is the
+- **~79% of the core never runs during activation** (about 763 of 966 KiB, measured with V8 coverage
+  against a stub host). Of our own code, **442 of 533 KiB** is idle at start-up. That is the
   addressable part.
-- **The "shared with a lazy feature" mechanism itself costs 78 KiB.** The core re-exports 50 modules
+- **The "shared with a lazy feature" mechanism itself costs 78 KiB** (core 968.7 against 890.3 without the entry; section 1.4 gives the 72 KiB of it that is unused exports of the 50 modules). The core re-exports 50 modules
   for the lazy bodies with `import * as`, which defeats tree-shaking of their unused exports. The core
   without that entry is 890.3 KiB, not 968.7.
 - **Two much larger duplicates sit outside `extension.js`**: `out/features/virtualServer.js` carries a
-  second copy of the language client (**~365 KiB**), and the eight diagram pages each bundle
+  second copy of the language client (404.5 KiB duplicated; **~365 KiB** would be saved once the bundle keeps only its own 45 KiB), and the eight diagram pages each bundle
   `src/diagram/*` (**~433 KiB** across the pages). Neither affects start-up, but together they are
   **~800 KiB (21%) of the desktop total**, which is the budget that is at 3836 of 3840.
 - Minifier settings have nothing left to give (measured, below). Dropping dependencies has little to
@@ -32,7 +32,7 @@ All numbers are from `main` at `3f60cc7` (bynk v0.915.0 pin), esbuild 0.28, meas
 - **Proposed targets:** `extension.js` about **700 KiB** (about 28% below today) with a **740 KiB**
   budget; desktop total about **3050 KiB** with a **3200 KiB** budget. Plus a CI check that makes any
   new eager module a visible, reviewed line, so the ceiling stops being hit by accident.
-- **Start-up time is not the main prize.** A cold `require()` of the minified core takes about 52 ms
+- **Start-up time is not the main prize.** A cold `require()` of the minified core takes about 54 ms
   against a stub host (median of 15 processes), roughly 5 ms per 100 KiB. Shrinking the core by 270 KiB
   is worth about 15 ms of parse time on this machine. The case for the work is budgets, package size
   and the cost of every future feature, not a start-up regression. Activation time still gets measured
@@ -141,23 +141,23 @@ lazy feature bundles duplicate only a few KiB of stubs, so nothing else is dupli
 
 `activate()` runs a stub `vscode` host, with V8 precise coverage over an unminified build. Section markers
 in esbuild's output give each module's bytes, and the executed fraction is scaled onto the minified
-sizes. Caveats: the language client is not started (no server), so the client's idle share is
-overstated, and a real session runs more than `activate()` does. It is an upper bound on what
+sizes. Caveats: the pass is the same on every machine, because the stub points `bynk.executablePath` at a path that does not exist, so no server is found, resolved or downloaded and the language client is not started, so the client's idle share is
+overstated, and a real session runs more than `activate()` does. Module idle shares in section 1.3 come from an earlier run of the same pass and differ by a few points. It is an upper bound on what
 start-up needs, not a measurement of a real host.
 
 | Group | Minified KiB | Never ran during activation |
 |---|---:|---:|
-| `src/` | 532.9 | **440.7** (83%) |
-| `vscode-languageclient` | 256.2 | 204.0 |
-| `vscode-jsonrpc` | 60.3 | 41.7 |
+| `src/` | 532.9 | **442.5** (83%) |
+| `vscode-languageclient` | 256.2 | 224.0 |
+| `vscode-jsonrpc` | 60.3 | 42.0 |
 | `vscode-languageserver-types` | 27.5 | 17.2 |
-| the rest | 89.2 | ~33 |
-| **Total** | **966.1** | **736.4** (76%) |
+| the rest | 89.2 | ~37.5 |
+| **Total** | **966.1** | **763.2** (79%) |
 
-The timing, in the same stub host: `require()` of the minified `extension.js` has a median of **52 ms**
-(range 47 to 69, 15 cold processes) and `activate()` runs in about 10 ms, because nearly everything it
+The timing, in the same stub host: `require()` of the minified `extension.js` has a median of **54 ms**
+(range 53 to 70, 15 cold processes) and `activate()` runs in about 15 ms, because nearly everything it
 does is registration. Parse cost is therefore roughly proportional to bytes and about 5 ms per 100 KiB;
-V8 pre-parses rather than compiles functions that never run, which is why 75% idle is cheaper than 75%
+V8 pre-parses rather than compiles functions that never run, which is why 79% idle is cheaper than 79%
 of the time.
 
 ### 1.7 What making a module lazy would save, upper bound

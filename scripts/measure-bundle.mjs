@@ -12,7 +12,7 @@
 // bundle, then reads them. Sizes are the minified output's `bytesInOutput` per input file, so they
 // are what the parser sees, not the source size. Nothing here is shipped or run by CI.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -25,7 +25,7 @@ const metaDir = path.join(os.tmpdir(), "bynk-bundle-meta");
 const childAt = process.argv.indexOf("--child-load");
 if (childAt > 0) {
   const file = path.resolve(process.argv[childAt + 1]);
-  const { vscode } = makeVscode(readFileSync(file, "utf8"));
+  const { vscode } = makeVscode();
   const Module = createRequire(import.meta.url)("node:module");
   const load = Module._load;
   Module._load = function (request, ...rest) {
@@ -40,6 +40,8 @@ const kib = (n) => (n / 1024).toFixed(1);
 const pad = (s, n) => String(s).padStart(n);
 
 if (!args.has("--reuse")) {
+  // Old metafiles of a renamed or removed bundle would be read as if they were current.
+  rmSync(metaDir, { recursive: true, force: true });
   execFileSync(process.execPath, ["scripts/build.mjs"], {
     cwd: root,
     env: { ...process.env, BYNK_METAFILE_DIR: metaDir },
@@ -66,7 +68,7 @@ function vscodeNames() {
 }
 
 /** A permissive stand-in for the `vscode` module, with the names `code` uses as real own keys. */
-function makeVscode(code) {
+function makeVscode() {
   const proxy = () => {
     const target = function () {};
     const p = new Proxy(target, {
@@ -81,7 +83,6 @@ function makeVscode(code) {
   // esbuild's `__toESM` copies the module's own keys, so the stub needs real own properties:
   // every `vscode.X` the bundle names, as a permissive proxy, under the few real values below.
   // The names come from the sources, so minified output (which renames the namespace) works too.
-  void code;
   const named = vscodeNames();
   const real = (overrides) => {
     const base = {};
@@ -93,7 +94,14 @@ function makeVscode(code) {
       workspaceFolders: [{ uri: { scheme: "file", fsPath: root, path: root, toString: () => `file://${root}` }, name: "ws", index: 0 }],
       textDocuments: [],
       notebookDocuments: [],
-      getConfiguration: () => ({ get: (_k, d) => d, has: () => false, inspect: () => undefined, update: async () => {} }),
+      getConfiguration: () => ({
+        // Never resolve or download a real `bynk-lsp`: an unresolvable explicit path makes
+        // `ensureServer` report "no server", so the pass is the same on every machine.
+        get: (k, d) => (k === "executablePath" ? path.join(root, "no-such-bynk-lsp") : d),
+        has: () => false,
+        inspect: () => undefined,
+        update: async () => {},
+      }),
       findFiles: async () => [],
       isTrusted: true,
     }),
@@ -287,16 +295,8 @@ async function measureActivation() {
   const code = readFileSync(outfile, "utf8");
   // Section markers, in order. A marker is a line comment at column 0 naming a source path.
   const marks = [...code.matchAll(/^\/\/ ((?:src|node_modules)\/[^\n]+)$/gm)].map((m) => ({ file: m[1], at: m.index }));
-  const owner = (offset) => {
-    let lo = 0, hi = marks.length - 1, best = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (marks[mid].at <= offset) { best = mid; lo = mid + 1; } else hi = mid - 1;
-    }
-    return best < 0 ? "(prelude)" : marks[best].file;
-  };
 
-  const { vscode, proxy } = makeVscode(code);
+  const { vscode, proxy } = makeVscode();
   const Module = createRequire(import.meta.url)("node:module");
   const load = Module._load;
   Module._load = function (request, ...rest) {
@@ -315,6 +315,7 @@ async function measureActivation() {
   const subscriptions = [];
   const store = () => ({ get: (_k, d) => d, update: async () => {}, keys: () => [], setKeysForSync() {} });
   let activateError;
+  let timer;
   try {
     await Promise.race([
       ext.activate({
@@ -331,11 +332,12 @@ async function measureActivation() {
         asAbsolutePath: (p) => path.join(root, p),
         extensionMode: 1,
       }),
-      new Promise((_, rej) => setTimeout(() => rej(new Error("activate() did not settle in 10 s")), 10_000)),
+      new Promise((_, rej) => (timer = setTimeout(() => rej(new Error("activate() did not settle in 10 s")), 10_000))),
     ]);
   } catch (e) {
     activateError = String(e?.stack ?? e).split("\n").slice(0, 4).join(" | ");
   }
+  clearTimeout(timer);
   const tAct = process.hrtime.bigint();
   await new Promise((r) => setTimeout(r, 300));
   const { result } = await post("Profiler.takePreciseCoverage");
@@ -359,7 +361,6 @@ async function measureActivation() {
     mods.set(marks[i].file, m);
   }
   const rows = [...mods].map(([file, v]) => ({ file, total: v.total, ran: v.ran, never: v.total - v.ran })).sort((a, b) => b.never - a.never);
-  void owner;
   // The unminified ranges scaled onto the minified bytes the budget counts: a module's minified
   // size times the fraction of it that never ran.
   const minified = report.bundles["extension.js"].modules;
@@ -450,3 +451,4 @@ if (report.activation) {
   for (const r of a.modules.filter((m) => m.file.startsWith("src/")).sort((x, y) => y.minified - x.minified).slice(0, TOP))
     console.log(`${pad(kib(r.minified), 9)} KiB  ${String(Math.round((100 * r.never) / r.total)).padStart(3)}% idle  ${r.file}`);
 }
+process.exit(0);
