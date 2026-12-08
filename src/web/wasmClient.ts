@@ -20,6 +20,7 @@ import {
   filesUnder,
   isWalkedPath,
   type ProjectSnapshot,
+  SCHEMA_LOCK,
 } from "./project";
 import {
   PROJECT_FILE,
@@ -252,7 +253,7 @@ export async function startWasmServer(
         output.warn(`${path}: project is at ${MAX_PROJECT_FILES} .bynk files; not adding it`);
         return;
       }
-    } else if (path !== "bynk.toml" && !bindings.get(root)?.has(path)) {
+    } else if (path !== "bynk.toml" && path !== SCHEMA_LOCK && !bindings.get(root)?.has(path)) {
       // Not a project file. A folder created or moved in may hold some, so
       // walk the projects again; anything else is ignored.
       if (!deleted && (await isDirectory(uri))) await reloadProjects();
@@ -282,10 +283,12 @@ export async function startWasmServer(
   };
   const bynkWatcher = vscode.workspace.createFileSystemWatcher("**/*.bynk");
   const manifestWatcher = vscode.workspace.createFileSystemWatcher("**/bynk.toml");
+  const lockWatcher = vscode.workspace.createFileSystemWatcher(`**/${SCHEMA_LOCK}`);
   const bindingWatcher = vscode.workspace.createFileSystemWatcher("**/*.{ts,mts,js,mjs}");
   subscriptions.push(
     bynkWatcher,
     manifestWatcher,
+    lockWatcher,
     bindingWatcher,
     bynkWatcher.onDidCreate((uri) => void fileChanged(uri, false)),
     bynkWatcher.onDidChange((uri) => void fileChanged(uri, false)),
@@ -293,6 +296,10 @@ export async function startWasmServer(
     bindingWatcher.onDidCreate((uri) => void fileChanged(uri, false)),
     bindingWatcher.onDidChange((uri) => void fileChanged(uri, false)),
     bindingWatcher.onDidDelete((uri) => void fileChanged(uri, true)),
+    // The lock changing re-runs the analysis, as an edit to a `.bynk` file does.
+    lockWatcher.onDidCreate((uri) => void fileChanged(uri, false)),
+    lockWatcher.onDidChange((uri) => void fileChanged(uri, false)),
+    lockWatcher.onDidDelete((uri) => void fileChanged(uri, true)),
     // A manifest appearing or going away changes which folders are projects.
     manifestWatcher.onDidCreate(() => void reloadProjects()),
     manifestWatcher.onDidDelete(() => void reloadProjects()),

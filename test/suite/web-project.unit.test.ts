@@ -14,6 +14,7 @@ import {
   isWalkedPath,
   Project,
   projectFor,
+  SCHEMA_LOCK,
 } from "../../src/web/project";
 
 const ROOT = "vscode-test-web://mount/proj";
@@ -73,6 +74,33 @@ describe("web Project", () => {
     p.update({ path: "src/b.bynk", uri: `${ROOT}/src/b.bynk`, text: "b" });
     p.update({ path: "src/a.bynk", uri: `${ROOT}/src/a.bynk`, text: null });
     assert.deepStrictEqual(Object.keys(p.sources([]).files).sort(), ["bynk.toml", "src/b.bynk"]);
+  });
+});
+
+describe("web Project and bynk.schema.lock", () => {
+  const LOCK_URI = `${ROOT}/bynk.schema.lock`;
+
+  it("names the lock at the project root", () => {
+    assert.strictEqual(SCHEMA_LOCK, "bynk.schema.lock");
+    assert.ok(isWalkedPath(SCHEMA_LOCK));
+  });
+
+  it("sends the lock when the project has one, and leaves it out when not", () => {
+    assert.ok(!(SCHEMA_LOCK in project().sources([]).files));
+    const p = project();
+    p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: "lock v1" });
+    const { files, uris } = p.sources([]);
+    assert.strictEqual(files[SCHEMA_LOCK], "lock v1");
+    assert.strictEqual(uris.get(SCHEMA_LOCK), LOCK_URI);
+  });
+
+  it("follows an edited, added or removed lock", () => {
+    const p = project();
+    p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: "lock v1" });
+    p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: "lock v2" });
+    assert.strictEqual(p.sources([]).files[SCHEMA_LOCK], "lock v2");
+    p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: null });
+    assert.ok(!(SCHEMA_LOCK in p.sources([]).files));
   });
 });
 
