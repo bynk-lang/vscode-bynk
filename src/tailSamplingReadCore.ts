@@ -1,7 +1,8 @@
-// #333, slice 8: reading the sampling a deployed Worker reports on `tail_started`, and the precheck before
-// tracing, the part of `tailSamplingCore.ts` that only the production watch body (`tailHub.ts`) uses.
-// `tailSamplingCore.ts` keeps the wording the pages and the environments view also show; this module is
-// bundled into `out/features/productionWatch.js` alone, so it stays out of `extension.js`. No `vscode` import.
+// #333, slice 8: reading the `trace_sample` that `bynk.toml` configures for an environment (lexically, from the
+// text of the manifest: the configured rate, not what a deployed Worker was built with, which `tailSamplingCore.ts`
+// words separately), and the precheck before tracing. The part of `tailSamplingCore.ts` that only the production
+// watch body (`tailHub.ts`) uses; this module is bundled into `out/features/productionWatch.js` alone, so it
+// stays out of `extension.js`. No `vscode` import.
 
 import { ratePhrase, type Sampling, type SamplingRead, type TracesPrecheck } from "./tailSamplingCore";
 

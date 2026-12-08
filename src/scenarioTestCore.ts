@@ -1,13 +1,36 @@
-// #333, slice 8: a request scenario promoted to a `system`-tier test suite, the part of the promotion that
-// only the scenario body (`scenario.ts`) uses (`promote`, `summarise` and what they alone call).
-// `scenarioPromoteCore.ts` keeps what Generate Edge Cases and the notebook also call (writing a call), which
-// the core holds for the bodies; this module is bundled into `out/features/scenario.js` alone, so it stays
-// out of `extension.js`. No `vscode` import: the unit tests compile against it.
+// #158: promote a request scenario (`.bynk-http`) to a `system`-tier test suite.
+// A dependency-free companion to `scenarioCore.ts` (no `vscode` import), so the
+// unit tests compile against it directly.
+//
+// What a `system` case can express (bynk v0.614.0, testing.md):
+//   - a call: `api.PUT("/items/:id", "abc", Item { name: "x", qty: 2 }) by Visitor`,
+//     the path being the route PATTERN and the arguments typed values, not JSON;
+//   - the outcome, typed by the handler: `let Created(item) <- … else { … }` binds
+//     the payload of a variant, which is how a value is carried between calls;
+//   - a status, only as the variant that carries it (`Created`, `NotFound`, …);
+//   - credentials as the case's `by <Actor>`, never a header (a literal
+//     `Authorization` is refused on purpose);
+//   - extra request headers as a trailing `RequestHeaders.of([...])`;
+//   - NOT response headers (`HttpResult` has only `withCookie`, `clearCookie` and
+//     `cookies()`), apart from a redirect's `Location`, which is the payload of
+//     `Found(url)` and its kin.
+//
+// Everything a scenario says that this cannot express is listed, never dropped
+// silently, and a step that cannot be a call is left out with the steps that read
+// it. The suite is a one-way copy.
+//
+// #333, slice 8: this is the part of the promotion that only the scenario body (`scenario.ts`) uses
+// (`promote`, `summarise` and what they alone call). `scenarioPromoteCore.ts` keeps what Generate Edge Cases
+// and the notebook also call, which the core holds for the bodies; this module is bundled into
+// `out/features/scenario.js` alone, so it stays out of `extension.js`.
 
 import { quote, HTTP_VARIANTS, hasControl, literal, type Payload, type PromoteRoute, type PromoteOptions, type Unsupported, type Promoted, type PromoteResult, type Lit, type LitEnv } from "./scenarioPromoteCore";
 import { findRefs, type Resolved, type Scenario, type Step, type Expectation, type PathSeg } from "./scenarioCore";
 import { checkResponsePath, fieldKind, parseRef, stepDependencies } from "./scenarioRunCore";
 import type { WcRef } from "./webview/wireContractTypes";
+
+// ---------------------------------------------------------------------------
+// Captures
 
 /** What a step's response can offer a later one. */
 interface Offer {
@@ -439,11 +462,3 @@ export function summarise(p: Promoted): string {
   }
   return lines.join("\n");
 }
-
-// ---------------------------------------------------------------------------
-// A typed call with placeholder arguments (#191)
-//
-// A notebook's handler cell starts from the same call a promoted scenario
-// writes (`api.PUT("/items/:id", "abc", Item { … }) by Visitor`), with sample
-// arguments of the right types instead of a scenario's values.
-

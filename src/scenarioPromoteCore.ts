@@ -1,23 +1,7 @@
-// #158: promote a request scenario (`.bynk-http`) to a `system`-tier test suite.
-// A dependency-free companion to `scenarioCore.ts` (no `vscode` import), so the
-// unit tests compile against it directly.
-//
-// What a `system` case can express (bynk v0.614.0, testing.md):
-//   - a call: `api.PUT("/items/:id", "abc", Item { name: "x", qty: 2 }) by Visitor`,
-//     the path being the route PATTERN and the arguments typed values, not JSON;
-//   - the outcome, typed by the handler: `let Created(item) <- … else { … }` binds
-//     the payload of a variant, which is how a value is carried between calls;
-//   - a status, only as the variant that carries it (`Created`, `NotFound`, …);
-//   - credentials as the case's `by <Actor>`, never a header (a literal
-//     `Authorization` is refused on purpose);
-//   - extra request headers as a trailing `RequestHeaders.of([...])`;
-//   - NOT response headers (`HttpResult` has only `withCookie`, `clearCookie` and
-//     `cookies()`), apart from a redirect's `Location`, which is the payload of
-//     `Found(url)` and its kin.
-//
-// Everything a scenario says that this cannot express is listed, never dropped
-// silently, and a step that cannot be a call is left out with the steps that read
-// it. The suite is a one-way copy.
+// #333, slice 8: what Generate Edge Cases and the notebook also call of a scenario's promotion to a
+// `system`-tier test (#158): the HttpResult table, the literal writer and the typed call a handler cell or
+// an edge case starts from. `scenarioTestCore.ts` holds the promotion itself (`promote`, `summarise`), which
+// only the scenario body uses and which `scenarioPromoteCore.ts` leaves out of the core. No `vscode` import.
 
 import { findRefs, type HandlerInfo, type RouteInfo, type Step } from "./scenarioCore";
 import type { WcRef } from "./webview/wireContractTypes";
@@ -233,7 +217,11 @@ function namedLit(value: unknown, name: string, env: LitEnv): Lit {
 }
 
 // ---------------------------------------------------------------------------
-// Captures
+// A typed call with placeholder arguments (#191)
+//
+// A notebook's handler cell starts from the same call a promoted scenario
+// writes (`api.PUT("/items/:id", "abc", Item { … }) by Visitor`), with sample
+// arguments of the right types instead of a scenario's values.
 
 type Sample = { value: unknown } | { why: string };
 
