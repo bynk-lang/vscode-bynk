@@ -85,6 +85,12 @@ const DESKTOP_BUDGETS = {
   "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 8 Dec 2026
   "elk.js": 1792 * 1024, // target: 1536 KiB budget at slice 11; 1461.4 KiB measured, 8 Dec 2026
   "extension.js": 970 * 1024, // target: ~700 KiB, budget 740 at slice 11; 968.7 KiB measured, 8 Dec 2026
+  // #333 slice 4: the measurement plus 5%, 8 Dec 2026.
+  "features/approvals.js": 12 * 1024, // target: stay under it; 10.9 KiB measured, 8 Dec 2026
+  "features/debug.js": 12 * 1024, // target: stay under it; 11.2 KiB measured, 8 Dec 2026
+  "features/devServer.js": 18 * 1024, // target: stay under it; 17.0 KiB measured, 8 Dec 2026
+  "features/livePanels.js": 20 * 1024, // target: stay under it; 18.8 KiB measured, 8 Dec 2026 (Send Request and the agent state view)
+  "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 8 Dec 2026
   "features/deploy.js": 56 * 1024, // target: stay under it; 52.7 KiB measured, 8 Dec 2026 (the measurement plus 5%)
   "features/productionWatch.js": 40 * 1024, // target: stay under it; 37.6 KiB measured, 8 Dec 2026
   "features/projectTree.js": 42 * 1024, // target: stay under it; 39.9 KiB measured, 8 Dec 2026 (the measurement plus 5%)

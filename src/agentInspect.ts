@@ -23,7 +23,7 @@ import {
   type AgentInstanceRef,
 } from "./agentInspectCore";
 import { BynkNotFoundError, runBynk } from "./cli";
-import { devServerRoot } from "./devServer";
+import { devServerRoot } from "./devServerShell";
 import type { AgentStateModel, InstanceMessage, LiveInstances } from "./webview/stateTypes";
 
 /** The refs of the last listing, per agent, so a page message names an

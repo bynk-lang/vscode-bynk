@@ -18,7 +18,7 @@
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import type { WorkerGroup } from "./contextNames";
 import type { LanguageClient } from "vscode-languageclient/node";
 

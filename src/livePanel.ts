@@ -68,6 +68,9 @@ type LiveMessage =
   | { type: "ready" };
 
 export interface LiveViewSpec<P> {
+  /** #333 slice 4: a lazy view's restore hook is registered by its shell (`livePanelsShell.ts`), which
+   *  loads the view before it restores, so the panel does not register a second serializer. */
+  externalSerializer?: boolean;
   viewType: string;
   /** "Show Sequence Diagram" — used in error and info messages. */
   commandLabel: string;
@@ -179,11 +182,15 @@ export class LivePanel<P> implements vscode.Disposable {
     });
     this.disposables.push(
       hub.onDidRefresh((keys) => this.onRefresh(keys)),
-      vscode.window.registerWebviewPanelSerializer(spec.viewType, {
-        deserializeWebviewPanel: (panel, state) => this.restore(panel, state),
-      }),
       vscode.workspace.onDidChangeTextDocument((e) => this.trackEdits(e)),
     );
+    if (!spec.externalSerializer) {
+      this.disposables.push(
+        vscode.window.registerWebviewPanelSerializer(spec.viewType, {
+          deserializeWebviewPanel: (panel, state) => this.restore(panel, state),
+        }),
+      );
+    }
     if (spec.followsCursor) {
       this.disposables.push(
         vscode.window.onDidChangeTextEditorSelection((e) => this.onSelection(e.textEditor)),

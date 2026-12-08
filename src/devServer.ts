@@ -10,6 +10,10 @@
 // the terminal; the controller adds a marker line per lifecycle step, which the
 // `$bynk-dev` problem matcher's background patterns key on.
 //
+// #333 slice 4: this is the body (`out/features/devServer.js`). What VS Code asks for at activation (the
+// task provider) and what other features read (the session's state) are `devServerShell.ts`; this module
+// hands the shell the running session through `bindDevServer`.
+//
 // A failing rebuild runs `bynk check . --format short` and puts its diagnostics
 // in Problems; the next good rebuild clears them. A dev debug session (`mode:
 // "dev"`) binds the same ports, so debug.ts asks before starting one while a
@@ -18,9 +22,9 @@
 import * as net from "node:net";
 import type { ChildProcess } from "node:child_process";
 import * as vscode from "vscode";
-import { allowLocalWork, isAllVirtual, registerLocalCommand } from "./virtualWorkspace";
+import { registerLocalCommand } from "./virtualWorkspace";
 
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import { MISSING_CWD } from "./procCore";
 import { bynkVersionOutput, findProjectRoot, projectContexts, runBynk, spawnBynk, stopTree } from "./cli";
 import { diagnosticPath, LineSplitter, parseShortDiagnostic, toTerminalText } from "./cliCore";
@@ -45,53 +49,32 @@ import { clearRequestTraces, recordRequestTrace } from "./requestTraces";
 import type { RequestTrace } from "./requestTraceCore";
 import { offerDoctor, reportBynkNotFound } from "./doctor";
 import { bynkPath } from "./tasks";
-
-const TASK_TYPE = "bynk";
-
-/** The `bynk` task definition (package.json `taskDefinitions`). */
-interface BynkTaskDefinition extends vscode.TaskDefinition {
-  command: "dev";
-  contexts?: string[];
-  basePort?: number;
-}
+import {
+  type BynkTaskDefinition,
+  bindDevServer,
+  devExecution,
+  devTask,
+  fireDevServerChanged,
+  messageTerminal,
+  TASK_TYPE,
+} from "./devServerShell";
 
 let controller: DevServerController | undefined;
 /** Whether the output channel has said that request traces need a newer `bynk`. */
 let noted = false;
-
-const stateChanged = new vscode.EventEmitter<void>();
-
-/** #67: the running session's state (its contexts' URLs), for the Send
- *  Request panel; `undefined` when no session runs. */
-export function devServerState(): DevState | undefined {
-  return controller?.running ? controller.state : undefined;
-}
-
-/** #145: the project the running session serves, where `bynk dev inspect`
- *  finds its `.bynk/dev/session.json`; `undefined` when no session runs. */
-export function devServerRoot(): vscode.Uri | undefined {
-  return controller?.running ? controller.sessionRoot : undefined;
-}
-
-/** Fires on every change to the dev session's state. */
-export const onDidChangeDevServer = stateChanged.event;
-
-/** Whether a `bynk dev` session is running (for DECISION C in debug.ts). */
-export function devServerRunning(): boolean {
-  return controller?.running ?? false;
-}
-
-/** Stop the running `bynk dev` session, resolving once it has exited. */
-export async function stopDevServer(): Promise<void> {
-  await controller?.stop();
-}
 
 export function registerDevServer(context: vscode.ExtensionContext, approvals: ApprovalState): void {
   controller = new DevServerController(approvals);
   const c = controller;
   context.subscriptions.push(
     c,
-    stateChanged,
+    bindDevServer({
+      running: () => c.running,
+      state: () => c.state,
+      root: () => c.sessionRoot,
+      stop: () => c.stop(),
+      createSession: (definition) => c.createSession(definition),
+    }),
     // #2474: the workers' logs.
     vscode.commands.registerCommand("bynk.showLogs", () => c.logs.show()),
     // With an argument, `{ minLevel, contexts? }` sets the filter directly (for
@@ -108,15 +91,6 @@ export function registerDevServer(context: vscode.ExtensionContext, approvals: A
     // Not in package.json: the lines the view shows now, for the integration
     // tests (an output channel cannot be read back).
     vscode.commands.registerCommand("bynk.logLines", () => c.logs.lines()),
-    vscode.tasks.registerTaskProvider(TASK_TYPE, {
-      provideTasks: () => (!isAllVirtual() ? [c.task({ type: TASK_TYPE, command: "dev" })] : []),
-      resolveTask: (task) =>
-        task.definition.type === TASK_TYPE &&
-        task.definition.command === "dev" &&
-        allowLocalWork(typeof task.scope === "object" ? task.scope.uri : undefined)
-          ? c.task(task.definition as BynkTaskDefinition)
-          : undefined,
-    }),
     registerLocalCommand("bynk.startDevServer", () => c.start()),
     vscode.commands.registerCommand("bynk.stopDevServer", () => c.stop()),
     registerLocalCommand("bynk.restartDevServer", () => c.restart()),
@@ -128,11 +102,9 @@ class DevServerController implements vscode.Disposable {
   /** The workers' logs, across sessions in this window (#2474). */
   readonly logs = new DevLogs();
   private session: DevSession | undefined;
-  private execution: vscode.TaskExecution | undefined;
   private lastDefinition: BynkTaskDefinition = { type: TASK_TYPE, command: "dev" };
   private readonly item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
   private readonly problems = vscode.languages.createDiagnosticCollection("bynk-dev");
-  private readonly subs: vscode.Disposable[] = [];
   /** Bumped per check run, so a stale `bynk check` cannot repopulate Problems
    *  after a later good rebuild cleared them. */
   private checkGeneration = 0;
@@ -140,14 +112,6 @@ class DevServerController implements vscode.Disposable {
   constructor(private readonly approvals: ApprovalState) {
     this.item.command = "bynk.devServerMenu";
     this.item.name = "Bynk Dev Server";
-    this.subs.push(
-      vscode.tasks.onDidStartTask((e) => {
-        if (isDevTask(e.execution.task)) this.execution = e.execution;
-      }),
-      vscode.tasks.onDidEndTask((e) => {
-        if (e.execution === this.execution) this.execution = undefined;
-      }),
-    );
   }
 
   get sessionRoot(): vscode.Uri | undefined {
@@ -162,25 +126,7 @@ class DevServerController implements vscode.Disposable {
     return this.session?.state;
   }
 
-  /** The `bynk: dev` task for a definition. Built from the same definition
-   *  object `resolveTask` is handed, as VS Code requires. */
-  task(definition: BynkTaskDefinition): vscode.Task {
-    const task = new vscode.Task(
-      definition,
-      vscode.TaskScope.Workspace,
-      "dev",
-      "bynk",
-      new vscode.CustomExecution(async (resolved) =>
-        this.createSession(resolved as BynkTaskDefinition),
-      ),
-      ["$bynk-dev"],
-    );
-    task.isBackground = true;
-    task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated };
-    return task;
-  }
-
-  private async createSession(definition: BynkTaskDefinition): Promise<vscode.Pseudoterminal> {
+  async createSession(definition: BynkTaskDefinition): Promise<vscode.Pseudoterminal> {
     if (this.running) {
       return messageTerminal(
         "A Bynk dev server is already running. Stop it (Bynk: Stop Dev Server) before starting another.",
@@ -287,7 +233,7 @@ class DevServerController implements vscode.Disposable {
   }
 
   private render(state: DevState): void {
-    stateChanged.fire();
+    fireDevServerChanged();
     if (state.phase === "stopped") {
       this.item.hide();
       return;
@@ -318,13 +264,13 @@ class DevServerController implements vscode.Disposable {
     if (contexts === undefined) return; // cancelled
     const definition: BynkTaskDefinition = { type: TASK_TYPE, command: "dev" };
     if (contexts.length > 0) definition.contexts = contexts;
-    await vscode.tasks.executeTask(this.task(definition));
+    await vscode.tasks.executeTask(devTask(definition));
   }
 
   async stop(): Promise<void> {
     const session = this.session;
     if (!session || session.exited) return;
-    const execution = this.execution;
+    const execution = devExecution();
     // Wait for VS Code to end the task too, so a restart's new task does not
     // meet the old one still marked active.
     const taskEnded = execution
@@ -346,7 +292,7 @@ class DevServerController implements vscode.Disposable {
   async restart(): Promise<void> {
     const definition = this.lastDefinition;
     await this.stop();
-    await vscode.tasks.executeTask(this.task(definition));
+    await vscode.tasks.executeTask(devTask(definition));
   }
 
   /** The status-bar quick pick: each context's URL (open, or copy), then the
@@ -395,12 +341,7 @@ class DevServerController implements vscode.Disposable {
     this.item.dispose();
     this.problems.dispose();
     this.logs.dispose();
-    this.subs.forEach((s) => s.dispose());
   }
-}
-
-function isDevTask(task: vscode.Task): boolean {
-  return task.definition.type === TASK_TYPE && task.definition.command === "dev";
 }
 
 /** One `bynk dev --format json` process, shown through a pseudoterminal. */
@@ -565,21 +506,6 @@ function portAnswers(port: number): Promise<boolean> {
     socket.once("connect", () => done(true));
     socket.once("error", () => done(false));
   });
-}
-
-/** A pseudoterminal that prints one message and ends, for a task that cannot run. */
-function messageTerminal(message: string): vscode.Pseudoterminal {
-  const write = new vscode.EventEmitter<string>();
-  const close = new vscode.EventEmitter<number>();
-  return {
-    onDidWrite: write.event,
-    onDidClose: close.event,
-    open: () => {
-      write.fire(toTerminalText(`${message}\n`));
-      close.fire(1);
-    },
-    close: () => undefined,
-  };
 }
 
 /** The Start quick pick: "All contexts" first, then each context the project's

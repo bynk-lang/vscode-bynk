@@ -10,10 +10,15 @@
 // `cliView.ts`, like the Doctor) approves per package (DECISION A); approve-all
 // is a secondary button that asks for an explicit confirmation first, because
 // approving runs someone else's code on the next `npm install`.
+//
+// #333 slice 4: this is the body (`out/features/approvals.js`), loaded when a command runs or a driver
+// reports an unapproved requirement. The pending count the Project view's badge reads, the event and
+// the failed-task cue are the shell's (`approvalsShell.ts`), which this hands the count back to.
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
+import type { ApprovalsBody, ApprovalsShell } from "./approvalsShell";
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
 import { reportBynkNotFound } from "./doctor";
@@ -30,35 +35,13 @@ import {
   pendingSignature,
   rememberApproved,
   renderApproveHtml,
-  reportsUnapproved,
 } from "./approveReport";
 
 const MEMORY_KEY = "bynk.approvedNpmRanges";
 
-/** What the editor shows pending requirements through. */
-export interface ApprovalState {
-  /** Fires when the pending count may have changed. */
-  readonly onDidChange: vscode.Event<void>;
-  /** The number of packages awaiting approval, per the last listing. */
-  pendingCount(): number;
-  /** A `bynk check`/`dev`/`deploy` run printed `output` in `cwd`: when it reports
-   *  an unapproved requirement, read the driver's listing and surface it. */
-  noteDriverOutput(cwd: string, output: string): void;
-}
-
-export function registerApproveRequirements(context: vscode.ExtensionContext): ApprovalState {
-  const approvals = new ApproveRequirements(context.workspaceState);
-  context.subscriptions.push(
-    approvals,
-    registerLocalCommand("bynk.approveRequirements", () => approvals.openReview()),
-    // A check run as a task prints to a terminal this cannot read; its failure
-    // is the cue to ask the driver (the listing is a local read of the lock).
-    vscode.tasks.onDidEndTaskProcess((e) => {
-      if (e.execution.task.definition.type === "bynkc" && e.exitCode !== undefined && e.exitCode !== 0) {
-        void approvals.noteDriverFailure();
-      }
-    }),
-  );
+export function registerApproveRequirements(context: vscode.ExtensionContext, shell: ApprovalsShell): void {
+  const approvals = new ApproveRequirements(context.workspaceState, shell);
+  context.subscriptions.push(approvals, registerLocalCommand("bynk.approveRequirements", () => approvals.openReview()));
   // A test seam (never registered outside the extension tests, since it would
   // let another extension approve without the modal): drive a panel action,
   // answering the approve-all confirmation with `confirm`.
@@ -71,35 +54,31 @@ export function registerApproveRequirements(context: vscode.ExtensionContext): A
       ),
     );
   }
-  return approvals;
+  shell.bind(approvals);
 }
 
 /** The review panel and the pending listing it, the Problems entries and the
  *  badge are drawn from. */
-class ApproveRequirements implements ApprovalState, vscode.Disposable {
+class ApproveRequirements implements ApprovalsBody, vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private current: { listing: ApprovalListing; cwd: string } | undefined;
   private readonly lastNotified = new Map<string, string>();
-  private readonly changed = new vscode.EventEmitter<void>();
   private pending = 0;
   private readonly problems = vscode.languages.createDiagnosticCollection("bynk-approve");
 
-  readonly onDidChange = this.changed.event;
-
-  constructor(private readonly memento: vscode.Memento) {}
-
-  pendingCount(): number {
-    return this.pending;
-  }
+  constructor(
+    private readonly memento: vscode.Memento,
+    private readonly shell: ApprovalsShell,
+  ) {}
 
   dispose(): void {
     this.panel?.dispose();
-    this.changed.dispose();
     this.problems.dispose();
   }
 
-  noteDriverOutput(cwd: string, output: string): void {
-    if (reportsUnapproved(output)) void this.refresh(cwd, true);
+  /** The shell saw a driver's output report an unapproved requirement in `cwd`. */
+  async noteDriverOutput(cwd: string): Promise<void> {
+    await this.refresh(cwd, true);
   }
 
   async noteDriverFailure(): Promise<void> {
@@ -136,7 +115,7 @@ class ApproveRequirements implements ApprovalState, vscode.Disposable {
     this.current = { listing: annotated, cwd };
     this.pending = pendingPackages(annotated).length;
     await this.publishProblems(cwd, annotated);
-    this.changed.fire();
+    this.shell.setPending(this.pending);
     const signature = pendingSignature(annotated);
     if (this.pending === 0) {
       this.lastNotified.delete(cwd);

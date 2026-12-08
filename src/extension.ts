@@ -40,10 +40,10 @@ import { registerTesting } from "./testingShell";
 import { registerModelCoverage } from "./modelCoverage";
 import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";
-import { registerApproveRequirements } from "./approveRequirements";
 import { provideCodeLenses } from "./codelens";
 import { provideContractAwareRename } from "./renameContract";
-import { lazyDeploymentDiagram, lazyProductionWatch, lazyProjectTree } from "./lazyFeatures";
+import { lazyApprovals, lazyDeploymentDiagram, lazyLivePanels, lazyProductionWatch, lazyProjectTree } from "./lazyFeatures";
+import { isLazyPanel } from "./livePanelsShell";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
@@ -53,10 +53,8 @@ import { refinedExplorerClientFeature, trustExplorerLink } from "./refinedExplor
 import { registerArchitectureMap } from "./architectureMap";
 import { registerDomainModel } from "./domainModelView";
 import { registerComponentView } from "./componentView";
-import { registerAgentStateView } from "./agentStateView";
 import { registerContractDiff } from "./contractDiff";
 import { isModelDiffScratch, scratchProblems } from "./modelDiffCore";
-import { registerSendRequest } from "./sendRequest";
 import { registerWireContract } from "./wireContract";
 import { registerFeatures } from "./features";
 import { ViewRefresh } from "./viewRefresh";
@@ -148,7 +146,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
   // pending ones are found in `check`/`dev`/`deploy` output, and badge the
   // Project view. Built before the feature table, whose `dev` and `deploy`
   // report their output to it.
-  const approvals = registerApproveRequirements(context);
+  const approvals = lazyApprovals(context);
   // The features that need only the context, the hub, the client getter, the
   // output channel, the driver support or the approvals: see features.ts (add
   // new ones there, not here).
@@ -180,17 +178,17 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
     bynkWireContract: registerWireContract(context, viewRefresh) as LivePanel<unknown>,
     // #220: the domain model, a class diagram of the declared types (project-scoped).
     bynkDomainModel: registerDomainModel(context, viewRefresh) as LivePanel<unknown>,
-    // #67: the request runner, on the wire contract's model.
-    bynkSendRequest: registerSendRequest(context, viewRefresh) as LivePanel<unknown>,
     // #2467: project-scoped, like the architecture map.
     bynkContractDiff: registerContractDiff(context, viewRefresh) as LivePanel<unknown>,
-    // #2196: the agent state view — agent-scoped, so it follows the cursor
-    // from agent to agent and highlights the handler under it.
-    bynkAgentState: registerAgentStateView(context, viewRefresh) as LivePanel<unknown>,
     // Model-diagrams slice 5: one context opened up; follows the cursor's
     // context and marks the service or agent under it.
     bynkComponentView: registerComponentView(context, viewRefresh) as LivePanel<unknown>,
   };
+  // #67 and #2196: Send Request and the agent state view load on first use (#333, slice 4); the seams below load
+  // them first, and restore through the shell's own path, as VS Code's restore hook does.
+  const lazyViews = lazyLivePanels(context, viewRefresh);
+  const liveView = async (viewType: string): Promise<LivePanel<unknown> | undefined> =>
+    isLazyPanel(viewType) ? lazyViews.view(viewType) : liveViews[viewType];
   // #2097: the Bynk activity-bar project tree — units, `consumes` edges and
   // declarations — on the same refresh hub and model cache as the views.
   lazyProjectTree(context, viewRefresh, approvals, (line) => output.appendLine(line));
@@ -206,16 +204,14 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
     registerLocalCommand("bynk._lockedSymbolAt", (uri: string, line: number, character: number) =>
       client?.sendRequest("bynk/lockedSymbol", { textDocument: { uri }, position: { line, character } }),
     ),
-    registerLocalCommand("bynk._liveViewState", (viewType: string) =>
-      liveViews[viewType]?.snapshot(),
-    ),
-    registerLocalCommand("bynk._liveViewPin", (viewType: string, pinned: boolean) =>
-      liveViews[viewType]?.setPinned(pinned),
+    registerLocalCommand("bynk._liveViewState", async (viewType: string) => (await liveView(viewType))?.snapshot()),
+    registerLocalCommand("bynk._liveViewPin", async (viewType: string, pinned: boolean) =>
+      (await liveView(viewType))?.setPinned(pinned),
     ),
     registerLocalCommand(
       "bynk._liveViewRestore",
       (viewType: string, panel: vscode.WebviewPanel, state: unknown) =>
-        liveViews[viewType]?.restore(panel, state),
+        isLazyPanel(viewType) ? lazyViews.restore(viewType, panel, state) : liveViews[viewType]?.restore(panel, state),
     ),
   );
 

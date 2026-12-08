@@ -9,7 +9,8 @@ import * as path from "path";
 
 import * as vscode from "vscode";
 
-import { waitFor } from "./util";
+import { useFakeBynk } from "./fakeBynk";
+import { truthy, waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
 const CONTROLLER_ID = "bynk-notebook-controller";
@@ -78,6 +79,93 @@ describe("lazily loaded features, first use (#326)", () => {
     // The test seam is the first command: a run, a debug or a resolve loads the body the same way.
     await vscode.commands.executeCommand("bynk._watchTests", false);
     assert.ok((await loaded()).includes("testing"), "the first command loaded the testing body");
+  });
+
+  // These come after the Test Explorer's test: a Bynk document opening is a discovery trigger that loads the testing body too,
+  // and the platform limits test below opens one.
+  // #333, slice 4: the dev server, debugging, Send Request, the agent state view, the platform limits and the approvals.
+  const out = path.resolve(__dirname, "../../../out");
+  const core = (): string => fs.readFileSync(path.join(out, "extension.js"), "utf8");
+  const body = (name: string): string => fs.readFileSync(path.join(out, "features", `${name}.js`), "utf8");
+
+  it("the platform limits' body is not in extension.js, and a Bynk document opening is what loads it (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "the repeated calls sit in a loop fragment";
+    assert.ok(!core().includes(marker), "extension.js carries the platform limits body");
+    assert.ok(body("platformLimits").includes(marker), "features/platformLimits.js holds the body");
+    assert.ok(!(await loaded()).includes("platformLimits"), "no Bynk document is open yet, so the hints are not loaded");
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(dir, "src", "shop", "money.bynk"))));
+    await waitFor(loaded, (v): v is string[] => v.includes("platformLimits"), "the platform limits to load", 30_000);
+  });
+
+  it("the dev server's body is not in extension.js: the task provider is eager, and the task starting is what loads it (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(60_000);
+    const marker = "A Bynk dev server is already running";
+    assert.ok(!core().includes(marker), "extension.js carries the dev server body");
+    assert.ok(body("devServer").includes(marker), "features/devServer.js holds the dev server body");
+    assert.ok(!(await loaded()).includes("devServer"), "the dev server is not loaded yet");
+    const fake = await useFakeBynk();
+    try {
+      // VS Code asks the shell for the task: nothing of the body is needed to offer it.
+      const tasks = await vscode.tasks.fetchTasks({ type: "bynk" });
+      const dev = tasks.find((t) => t.definition.command === "dev");
+      assert.ok(dev, "a bynk: dev task is provided with no body");
+      assert.ok(!(await loaded()).includes("devServer"), "offering the task did not load the body");
+      // A `tasks.json` entry or a `preLaunchTask` runs the task, with no command: its first run loads the body.
+      await vscode.tasks.executeTask(dev);
+      await waitFor(loaded, (v): v is string[] => v.includes("devServer"), "the dev server to load", 30_000);
+      await waitFor(() => fake.read().some((e) => e.argv?.[0] === "dev"), truthy, "the stand-in `bynk dev` to start", 30_000);
+      await vscode.commands.executeCommand("bynk.stopDevServer");
+    } finally {
+      await fake.restore();
+    }
+  });
+
+  it("the debugger's body is not in extension.js, and a debug session being configured is what loads it, not the dev server's (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(60_000);
+    const marker = "Stop the running dev server and debug?";
+    assert.ok(!core().includes(marker), "extension.js carries the debugger body");
+    assert.ok(body("debug").includes(marker), "features/debug.js holds the debugger body");
+    // Debugging is its own body, so this is cold whatever ran before it: nothing else loads it.
+    const before = await loaded();
+    assert.ok(!before.includes("debug"), "the debugger is not loaded yet");
+    const fake = await useFakeBynk();
+    try {
+      // The provider and the tracker factory are the eager shell; starting a session calls the provider, which loads the body.
+      const started = await vscode.debug.startDebugging(undefined, { type: "bynk", request: "launch", name: "cold", mode: "test" });
+      assert.ok((await loaded()).includes("debug"), "configuring a session loaded the debugger body");
+      assert.strictEqual(before.includes("devServer"), (await loaded()).includes("devServer"), "and it did not load the dev server's");
+      // The body's resolve ran: it shelled `bynk test --inspect`, and the stand-in has no inspector, so the provider declines.
+      assert.ok(fake.read().some((e) => e.argv?.[0] === "test" && e.argv.includes("--inspect")), "the body's resolve ran `bynk test --inspect`");
+      assert.strictEqual(started, false, "no session starts without an inspector");
+    } finally {
+      await fake.restore();
+    }
+  });
+
+  it("the live panels' body is not in extension.js, and a restored Send Request or agent state panel loads it and is adopted (#333)", async function () {
+    this.timeout(60_000);
+    const markers = ["Send Request needs a .bynk file open", "no agent found at the cursor"];
+    for (const marker of markers) {
+      assert.ok(!core().includes(marker), `extension.js carries the live panels body (${marker})`);
+      assert.ok(body("livePanels").includes(marker), `features/livePanels.js holds the live panels body (${marker})`);
+    }
+    assert.ok(!(await loaded()).includes("livePanels"), "the live panels are not loaded yet");
+    // What VS Code does on a reload: hand the eager restore hook a panel and the state the page saved. The seam is the hook's own path.
+    const gone = vscode.Uri.file(path.join(dir, "src", "gone.bynk")).toString();
+    const snapshot = (viewType: string): Thenable<{ open: boolean; hasPayload: boolean }> => vscode.commands.executeCommand("bynk._liveViewState", viewType);
+    const panel = vscode.window.createWebviewPanel("bynkSendRequest", "restored", vscode.ViewColumn.Two, {});
+    await vscode.commands.executeCommand("bynk._liveViewRestore", "bynkSendRequest", panel, { uri: gone });
+    assert.ok((await loaded()).includes("livePanels"), "restoring a Send Request panel loaded the body");
+    assert.strictEqual((await snapshot("bynkSendRequest")).open, true, "the panel is adopted");
+    assert.strictEqual((await snapshot("bynkSendRequest")).hasPayload, false, "with nothing to show for a file that is gone");
+    panel.dispose();
+    const state = vscode.window.createWebviewPanel("bynkAgentState", "restored", vscode.ViewColumn.Two, {});
+    await vscode.commands.executeCommand("bynk._liveViewRestore", "bynkAgentState", state, { uri: gone });
+    assert.strictEqual((await snapshot("bynkAgentState")).open, true, "the agent state panel is adopted by the same body");
+    state.dispose();
   });
 
   it("the Project view's body is not in extension.js, and the view asking for its children is what loads it (#333)", async function () {
@@ -162,5 +250,50 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.ok((await loaded()).includes("productionWatch"));
     // The eager Production Errors view is registered from activation, loaded or not.
     await vscode.commands.executeCommand("bynk.productionErrors.focus");
+  });
+
+  // Last: it leaves the stand-in driver's state behind it for the other suites, so the tests that follow cannot be affected.
+  it("the approvals' body is not loaded, the Project view's badge says nothing is pending, and a pending report loads it (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(90_000);
+    const marker = "what awaits approval changed while you were reviewing";
+    assert.ok(!core().includes(marker), "extension.js carries the approvals body");
+    assert.ok(body("approvals").includes(marker), "features/approvals.js holds the approvals body");
+    // The dev server test above started a session whose output reported nothing: a driver's output without the code loads nothing.
+    assert.ok(!(await loaded()).includes("approvals"), "the approvals body is not loaded yet");
+    assert.strictEqual(await vscode.commands.executeCommand("bynk._projectViewBadge"), undefined, "no badge without the body");
+    // A failing rebuild whose output reports an unapproved requirement is the cue: the body loads, reads the listing and the badge follows.
+    const fake = await useFakeBynk();
+    process.env.BYNK_FAKE_DEV = "rebuilds";
+    process.env.BYNK_FAKE_APPROVE = "pending";
+    try {
+      await vscode.commands.executeCommand("bynk.startDevServer");
+      await waitFor(loaded, (v): v is string[] => v.includes("approvals"), "the approvals to load", 60_000);
+      const badge = await waitFor(
+        () => vscode.commands.executeCommand<{ value: number } | undefined>("bynk._projectViewBadge"),
+        (b): b is { value: number } => b?.value === 2,
+        "the badge to show two pending packages",
+        30_000,
+      );
+      assert.strictEqual(badge.value, 2);
+    } finally {
+      await vscode.commands.executeCommand("bynk.stopDevServer");
+      delete process.env.BYNK_FAKE_DEV;
+      delete process.env.BYNK_FAKE_APPROVE;
+      try {
+        // Leave nothing pending for the suites after this one (they assert on Problems and the fake's log): approving the
+        // stand-in's packages makes the driver's next listing empty, which clears the entries and the badge.
+        await vscode.commands.executeCommand("bynk.approveRequirements");
+        await vscode.commands.executeCommand("bynk._approveAction", "approveAll", {}, true);
+        await waitFor(
+          () => vscode.languages.getDiagnostics().flatMap(([, ds]) => ds).filter((d) => d.source === "bynk approve").length,
+          (n): n is 0 => n === 0,
+          "the pending entries to clear",
+          30_000,
+        );
+      } finally {
+        await fake.restore(); // even when the clean-up fails, or the stand-in driver stays configured for the next run
+      }
+    }
   });
 });

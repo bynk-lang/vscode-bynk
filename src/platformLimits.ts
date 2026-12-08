@@ -10,11 +10,15 @@
 // the type of an agent `store` write on `bynk/agentStateModel` (#3803), and the type of a KV
 // put or queue send on `bynk/architectureModel` (#3804). A server that does not provide a
 // fact gets no hint from it.
+//
+// #333 slice 4: this is a lazy body (`out/features/platformLimits.js`). `lazyPlatformLimits` loads it when a
+// Bynk document is open and the hints are on; `currentPlan` is `platformPlan.ts`, which the eager timing view reads.
 
 import * as vscode from "vscode";
 
 import { requestArchitectureModel } from "./architectureMap";
-import { limitInfo, toPlan, type LimitId, type Plan } from "./platformLimitsCore";
+import { limitInfo, type LimitId } from "./platformLimitsCore";
+import { currentPlan } from "./platformPlan";
 import { payloadHints, type TypeTable } from "./payloadHintsCore";
 import { producerHints, writesIn } from "./producerHintsCore";
 import { storeHintsFor } from "./storeHintsCore";
@@ -35,11 +39,6 @@ interface LensEntry {
   position: { line: number; character: number };
 }
 
-
-/** The plan the account is on, from `bynk.platform.plan` (the lower limits by default). */
-export function currentPlan(): Plan {
-  return toPlan(vscode.workspace.getConfiguration("bynk").get("platform.plan"));
-}
 
 function hintsEnabled(): boolean {
   return vscode.workspace.getConfiguration("bynk").get<boolean>("platform.limitHints", true);

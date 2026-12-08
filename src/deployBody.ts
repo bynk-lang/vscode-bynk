@@ -8,7 +8,7 @@
 import type * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import { registerDeploy } from "./deploy";
 import { type EnvironmentsProvider, registerEnvironments } from "./environmentsView";
 import type { EnvTreeNode } from "./environmentsCore";

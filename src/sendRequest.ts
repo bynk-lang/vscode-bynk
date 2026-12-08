@@ -11,20 +11,22 @@
 // sends to a URL the dev server reported, never one the page names. The page
 // posts what was typed; the host rebuilds the request from its own copy of
 // the model.
+//
+// #333 slice 4: this is part of the live panels' body (`out/features/livePanels.js`). The restore hook
+// for a panel VS Code kept across a reload and the "Send request" lens are `livePanelsShell.ts`.
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { groupHolding, workerKey, type WorkerGroup } from "./contextNames";
-import { devServerState, onDidChangeDevServer } from "./devServer";
+import type { WorkerGroup } from "./contextNames";
+import { devServerState, onDidChangeDevServer } from "./devServerShell";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import {
   buildRequest,
   devTarget,
   savedPath,
   formatBody,
-  isHttpHandlerHeader,
   routeForm,
   routeKey,
   type SendInput,
@@ -36,14 +38,8 @@ import {
 import { sendRequestRoute } from "./edgeCasesCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { workerGroupsFor } from "./workerGroupsStore";
-import { registerHandlerLens } from "./viewsCodeLens";
 import { requestWireContract } from "./wireContract";
-
-/** How long a request may take before it is abandoned: before the response
- *  starts, an error; while its body is still arriving (a stream), what came. */
-export const TIMEOUT_MS = 30_000;
-/** The most of a response body the panel shows. */
-export const MAX_BODY_BYTES = 1024 * 1024;
+import { fetchFailure, isTextual, MAX_BODY_BYTES, readBody, targetProblem, TIMEOUT_MS } from "./sendRequestHttp";
 
 const SR_CSS = `
   h1 { display: flex; align-items: baseline; gap: 8px; cursor: pointer; font-family: var(--vscode-editor-font-family, monospace); font-size: 1.2em; }
@@ -91,6 +87,7 @@ export function registerSendRequest(context: vscode.ExtensionContext, hub: ViewR
     context,
     {
       viewType: "bynkSendRequest",
+      externalSerializer: true,
       commandLabel: "Send Request",
       script: "sendRequest.js",
       globalName: "__BYNK_SEND_REQUEST__",
@@ -170,29 +167,7 @@ export function registerSendRequest(context: vscode.ExtensionContext, hub: ViewR
       return view.show(target);
     }),
   );
-  // On by default, unlike the `Wire contract` lens: it is only on `from http`
-  // handlers, and it is the way in.
-  registerHandlerLens(context, hub, {
-    setting: "sendRequest.codeLens",
-    enabledByDefault: true,
-    title: "Send request",
-    tooltip: "Send this handler a request on the dev server",
-    command: "bynk.sendRequest",
-    filter: (document, h) => isHttpHandler(document, h.symbol.range),
-  });
   return view;
-}
-
-/** Whether the handler whose symbol spans `range` is an HTTP one: its header
- *  (`on GET("/x")`), past any annotations and comments, says so. */
-export function isHttpHandler(
-  document: vscode.TextDocument,
-  range: { start: { line: number }; end: { line: number } },
-): boolean {
-  const last = Math.min(range.end.line, document.lineCount - 1);
-  const lines: string[] = [];
-  for (let l = range.start.line; l <= last; l++) lines.push(document.lineAt(l).text);
-  return isHttpHandlerHeader(lines);
 }
 
 /** The shown route's project's Worker groups, so the dev target is recomputed
@@ -297,42 +272,6 @@ async function send(
   }
 }
 
-/** Read at most `MAX_BODY_BYTES` of the body, then stop (and cancel the
- *  stream): a large download is not held whole, and a stream that never ends
- *  yields what came before the request was aborted. */
-export async function readBody(res: Response, aborted: () => boolean): Promise<{ bytes: Uint8Array; cut: boolean }> {
-  const reader = res.body?.getReader();
-  if (!reader) return { bytes: new Uint8Array(0), cut: false };
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let cut = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      size += value.length;
-      if (size > MAX_BODY_BYTES) {
-        cut = true;
-        break;
-      }
-    }
-  } catch (e) {
-    if (!aborted()) throw e;
-  } finally {
-    void reader.cancel().catch(() => undefined);
-  }
-  const bytes = new Uint8Array(Math.min(size, MAX_BODY_BYTES));
-  let at = 0;
-  for (const c of chunks) {
-    const part = c.subarray(0, bytes.length - at);
-    bytes.set(part, at);
-    at += part.length;
-    if (at === bytes.length) break;
-  }
-  return { bytes, cut };
-}
-
 /** The page's input is untrusted shape: keep only strings. */
 function sanitize(input: SendInput): SendInput {
   const path: Record<string, string> = {};
@@ -344,38 +283,4 @@ function sanitize(input: SendInput): SendInput {
     headers: typeof input?.headers === "string" ? input.headers : "",
     body: typeof input?.body === "string" ? input.body : "",
   };
-}
-
-export function targetProblem(
-  unit: string,
-  kind: "stopped" | "starting" | "notServed",
-  groups?: readonly WorkerGroup[],
-): string {
-  switch (kind) {
-    case "stopped":
-      return "The dev server isn't running. Start it (Bynk: Start Dev Server) and send again.";
-    case "starting":
-      return "The dev server is still starting. Send again once it's ready.";
-    case "notServed":
-      return groupHolding(unit, groups)
-        ? `The dev server isn't serving ${unit}, which is in the Worker group \`${workerKey(unit, groups)}\` and runs with it. Restart it with that context.`
-        : `The dev server isn't serving ${unit}. Restart it with that context.`;
-  }
-}
-
-export function isTextual(contentType: string | null): boolean {
-  if (!contentType) return true;
-  return /^text\/|json|xml|javascript|x-www-form-urlencoded/i.test(contentType);
-}
-
-/** Why `fetch` rejected. Node's fetch hides the reason in `cause`: a socket
- *  error (`ECONNREFUSED`) means the server was not reached, but undici's own
- *  codes (`UND_ERR_*`), or none, mean the request itself was refused before
- *  anything was sent. */
-export function fetchFailure(url: string, e: unknown): string {
-  const cause = (e as { cause?: { code?: unknown; message?: unknown } } | undefined)?.cause;
-  const code = typeof cause?.code === "string" ? cause.code : undefined;
-  if (code && !code.startsWith("UND_ERR_")) return `Could not reach ${url}: ${code}`;
-  const detail = typeof cause?.message === "string" ? cause.message : e instanceof Error ? e.message : String(e);
-  return `The request couldn't be sent as written: ${detail}`;
 }

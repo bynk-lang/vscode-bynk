@@ -3,18 +3,6 @@
     "kib": 1,
     "reason": "activation timing recorded by `activate` (shell 1)"
   },
-  "src/agentInspect.ts": {
-    "kib": 2,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/agentInspectCore.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/agentStateView.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/applyFixes.ts": {
     "kib": 3,
     "reason": "command proxy: apply fixes (shell 2)"
@@ -23,13 +11,13 @@
     "kib": 2,
     "reason": "pure logic of apply fixes (shell 2)"
   },
-  "src/approveReport.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
+  "src/approvalsShell.ts": {
+    "kib": 1,
+    "reason": "the pending-approvals count the Project view's badge reads, its event, the failed-task cue and `noteDriverOutput` for the dev and deploy bodies (#333 slice 4)"
   },
-  "src/approveRequirements.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
+  "src/approvalsShellCore.ts": {
+    "kib": 1,
+    "reason": "how driver output reports an unapproved requirement, read by the approvals shell (#333 slice 4)"
   },
   "src/architectureCoverageCore.ts": {
     "kib": 2,
@@ -89,7 +77,7 @@
   },
   "src/contextNames.ts": {
     "kib": 1,
-    "reason": "context key names (shell 3)"
+    "reason": "context names the contract diff filter and the bodies read Worker groups by; also kept for the bodies (coreKeeps, #333 slice 4)"
   },
   "src/contractDiff.ts": {
     "kib": 3,
@@ -103,13 +91,9 @@
     "kib": 1,
     "reason": "pure CPU note read by hovers (shell 5)"
   },
-  "src/debug.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/debugValues.ts": {
+  "src/debugShell.ts": {
     "kib": 1,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the `bynk` debug configuration provider, the tracker factory and `debugBynkTests` for the Test Explorer (#333 slice 4)"
   },
   "src/deferredTreeProvider.ts": {
     "kib": 1,
@@ -131,17 +115,9 @@
     "kib": 5,
     "reason": "legacy: to be split (#333)"
   },
-  "src/devLogs.ts": {
-    "kib": 1,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/devLogsView.ts": {
+  "src/devServerShell.ts": {
     "kib": 2,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/devServer.ts": {
-    "kib": 10,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the `bynk` task provider, and the dev session's state other features read (#333 slice 4)"
   },
   "src/diagram/structure/architecture.ts": {
     "kib": 1,
@@ -256,7 +232,7 @@
     "reason": "pure rendering for the hover provider (shell 5)"
   },
   "src/lazyCommands.ts": {
-    "kib": 2,
+    "kib": 3,
     "reason": "command ids of the lazy stubs (shell 2)"
   },
   "src/lazyFeature.ts": {
@@ -268,7 +244,7 @@
     "reason": "pure logic of the lazy-feature loader (shell 2)"
   },
   "src/lazyFeatures.ts": {
-    "kib": 3,
+    "kib": 4,
     "reason": "lazy-feature stubs (shell 2)"
   },
   "src/ledgerDriftCore.ts": {
@@ -282,6 +258,10 @@
   "src/livePanel.ts": {
     "kib": 8,
     "reason": "legacy: to be split (#333)"
+  },
+  "src/livePanelsShell.ts": {
+    "kib": 1,
+    "reason": "the restore hooks of the Send Request and agent state panels, and the Send request code lens (#333 slice 4)"
   },
   "src/lmArchitectureInput.ts": {
     "kib": 1,
@@ -298,10 +278,6 @@
   "src/lmToolsCore.ts": {
     "kib": 5,
     "reason": "legacy: to be split (#333)"
-  },
-  "src/logChannelWindow.ts": {
-    "kib": 1,
-    "reason": "the Bynk LSP output channel (shell 1)"
   },
   "src/manifestSchema.ts": {
     "kib": 1,
@@ -339,10 +315,6 @@
     "kib": 1,
     "reason": "shared helper: keeps paths inside the project"
   },
-  "src/payloadHintsCore.ts": {
-    "kib": 3,
-    "reason": "hints read by hover and code lens providers (shell 5)"
-  },
   "src/pickEnvironment.ts": {
     "kib": 1,
     "reason": "the environment picker the deployment diagram and the production watch share, kept in the core (coreKeeps, #333 slice 3)"
@@ -355,13 +327,13 @@
     "kib": 1,
     "reason": "the one queue every plan and revert dry run goes through, shared by three bundles (coreKeeps, #333 slice 3)"
   },
-  "src/platformLimits.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/platformLimitsCore.ts": {
     "kib": 4,
     "reason": "legacy: to be split (#333)"
+  },
+  "src/platformPlan.ts": {
+    "kib": 1,
+    "reason": "the plan setting the request timing view's CPU note reads (#333 slice 4)"
   },
   "src/playgroundCommands.ts": {
     "kib": 2,
@@ -378,10 +350,6 @@
   "src/procCore.ts": {
     "kib": 2,
     "reason": "pure logic of the process runner"
-  },
-  "src/producerHintsCore.ts": {
-    "kib": 2,
-    "reason": "hints read by hover and code lens providers (shell 5)"
   },
   "src/projectModel.ts": {
     "kib": 2,
@@ -479,17 +447,13 @@
     "kib": 18,
     "reason": "legacy: to be split (#333)"
   },
-  "src/semanticValues.ts": {
-    "kib": 4,
-    "reason": "semantic values provider (shell 5)"
-  },
-  "src/sendRequest.ts": {
-    "kib": 8,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/sendRequestCore.ts": {
     "kib": 4,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the Send request lens reads `isHttpHandlerHeader`; the Send Request and scenario bodies take the request form logic from here (#333 slice 4)"
+  },
+  "src/sendRequestHttp.ts": {
+    "kib": 2,
+    "reason": "how a request is sent and worded, which Send Request and the scenario runner share (coreKeeps, #333 slice 4)"
   },
   "src/sequenceDiagram.ts": {
     "kib": 3,
@@ -510,14 +474,6 @@
   "src/startQueue.ts": {
     "kib": 1,
     "reason": "orders server start-ups (shell 1)"
-  },
-  "src/storeHintsCore.ts": {
-    "kib": 2,
-    "reason": "hints read by hover and code lens providers (shell 5)"
-  },
-  "src/subrequestHintsCore.ts": {
-    "kib": 2,
-    "reason": "hints read by hover and code lens providers (shell 5)"
   },
   "src/tailGroupsCore.ts": {
     "kib": 3,
@@ -625,11 +581,11 @@
   },
   "src/workerGroups.ts": {
     "kib": 3,
-    "reason": "legacy: to be split (#333)"
+    "reason": "a project's Worker groups, shared by Send Request, the scenario runner and the deploy family bodies (coreKeeps, #333 slice 4)"
   },
   "src/workerGroupsStore.ts": {
     "kib": 1,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the Worker groups store the bodies read (coreKeeps, #333 slice 4)"
   },
   "src/workerSizeCore.ts": {
     "kib": 6,

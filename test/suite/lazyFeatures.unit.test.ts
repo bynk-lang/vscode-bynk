@@ -178,10 +178,15 @@ describe("the lazy features' stubs match their source (#326)", () => {
   const read = (file: string): string => fs.readFileSync(path.join(root, file), "utf8");
   /** The modules whose `register…` registers each feature's commands. */
   const SOURCES: Record<keyof typeof LAZY_COMMANDS, string[]> = {
+    approvals: ["src/approveRequirements.ts"],
     chatParticipant: ["src/chatParticipant.ts"],
     deploy: ["src/deployBody.ts", "src/deploy.ts", "src/environmentsView.ts", "src/migrationsView.ts", "src/workerSizesMeasure.ts"],
+    debug: ["src/debug.ts"],
+    devServer: ["src/devServer.ts"],
+    livePanels: ["src/sendRequest.ts", "src/agentStateView.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
+    platformLimits: ["src/platformLimits.ts"],
     productionWatch: ["src/tailHub.ts"],
     projectTree: ["src/projectTree.ts"],
     revert: ["src/revert.ts"],
@@ -214,7 +219,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     const manifest = JSON.parse(read("package.json")) as { contributes: { commands: { command: string }[] } };
     const contributed = new Set(manifest.contributes.commands.map((c) => c.command));
     // Registered for another feature's use (a diagram's link, the status bar item), never contributed: they were not before the split.
-    const internal = new Set(["bynk.production.openSampling", "bynk.production.menu", "bynk.runTestCase", "bynk.debugTestCase"]);
+    const internal = new Set(["bynk.production.openSampling", "bynk.production.menu", "bynk.runTestCase", "bynk.debugTestCase", "bynk.logLines"]);
     for (const id of Object.values(LAZY_COMMANDS).flat()) {
       if (id.startsWith("bynk._")) continue;
       if (internal.has(id)) assert.ok(!contributed.has(id), `${id} is contributed now: drop it from the internal list`);
@@ -226,7 +231,11 @@ describe("the lazy features' stubs match their source (#326)", () => {
     const text = read("scripts/lazy-features.mjs");
     const entries = [...text.matchAll(/name:\s*"([^"]+)",\s*entry:\s*"([^"]+)"/g)].map((m) => ({ name: m[1], entry: m[2] }));
     assert.deepStrictEqual(entries.map((f) => f.name).sort(), Object.keys(LAZY_COMMANDS).sort());
-    for (const f of entries) assert.ok(SOURCES[f.name as keyof typeof SOURCES].includes(f.entry), `${f.entry} registers ${f.name}`);
+    // An entry registers the feature itself, or is a thin module that calls the registrations (`livePanelsBody.ts`).
+    const THIN_ENTRIES: Record<string, string> = { livePanels: "src/livePanelsBody.ts" };
+    for (const f of entries) {
+      assert.ok(SOURCES[f.name as keyof typeof SOURCES].includes(f.entry) || THIN_ENTRIES[f.name] === f.entry, `${f.entry} registers ${f.name}`);
+    }
   });
 });
 

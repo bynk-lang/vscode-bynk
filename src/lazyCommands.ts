@@ -3,6 +3,8 @@
 /** The bundles and the commands each one's registration registers; `lazyFeatures.unit.test.ts`
  *  checks the lists against the source. No `vscode` import, so a test can read it. */
 export const LAZY_COMMANDS = {
+  // The npm requirement approvals (#333, slice 4): the review command and, in the extension tests only, its seam.
+  approvals: ["bynk.approveRequirements", "bynk._approveAction"],
   chatParticipant: ["bynk.chat.applyFix"],
   modelDiff: ["bynk.compareModel", "bynk.compareModelBetween", "bynk.compareModelPullRequest"],
   deploymentDiagram: [
@@ -12,7 +14,24 @@ export const LAZY_COMMANDS = {
     "bynk._deploymentPageMessage",
     "bynk._cancelDeploymentPlan",
   ],
+  // Debugging (#333, slice 4) has no command of its own: VS Code asks `debugShell.ts` for a configuration, which loads it.
+  debug: [],
+  // The dev server (#333, slice 4): its commands and the dev logs'.
+  devServer: [
+    "bynk.showLogs",
+    "bynk.filterLogs",
+    "bynk.clearLogs",
+    "bynk.logLines",
+    "bynk.startDevServer",
+    "bynk.stopDevServer",
+    "bynk.restartDevServer",
+    "bynk.devServerMenu",
+  ],
+  // The Send Request panel and the agent state view (#333, slice 4).
+  livePanels: ["bynk._sendRequestSend", "bynk._sendRequestPayload", "bynk.sendRequest", "bynk._readLiveInstance", "bynk.showAgentState"],
   openapi: ["bynk.exportOpenapi"],
+  // The platform-limit hints (#333, slice 4) register no command: `lazyPlatformLimits` loads them when a Bynk document is open.
+  platformLimits: [],
   productionWatch: [
     "bynk.production.watch",
     "bynk.production.watchTraces",

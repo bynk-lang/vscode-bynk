@@ -11,6 +11,20 @@
 //                      the deploy family (plan-first deploy, readiness, the Environments tree and commands,
 //                      the migrations sweep, Measure Worker Sizes) loads when a command runs or the view asks.
 //   deploymentDiagram  nothing else: one command and four test seams.
+//   devServer          the `bynk` task provider and the session state other features read
+//                      (`devServerShell.ts`). The session, its status bar item (shown only while one
+//                      runs), the logs and the commands load when a command runs or a task starts.
+//   debug              the `bynk` debug configuration provider and tracker factory (`debugShell.ts`);
+//                      the debugger's logic loads when a debug session is configured.
+//   livePanels         the restore hooks of the Send Request and agent state panels and the Send
+//                      request code lens (`livePanelsShell.ts`); the panels load with a command or
+//                      when VS Code restores one.
+//   approvals          the pending count the Project view's badge reads, its event, the failed-task
+//                      cue and `noteDriverOutput` (`approvalsShell.ts`); the listing, the review
+//                      and the Problems entries load for a command or for output that reports an
+//                      unapproved requirement.
+//   platformLimits     nothing else: no command; it loads when a Bynk document is open and
+//                      `bynk.platform.limitHints` is on (`currentPlan` is `platformPlan.ts`).
 //   notebook           the notebook serializer, so a `.bynknb` opens at once; the
 //                      kernel and the cell commands load when a notebook opens or a
 //                      command runs.
@@ -35,9 +49,19 @@
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
+import { type ApprovalsShell, registerApprovalsShell } from "./approvalsShell";
+import type * as Approvals from "./approveRequirements";
 import type * as ChatParticipant from "./chatParticipant";
 import type * as Deploy from "./deployBody";
 import type * as DeploymentDiagram from "./deploymentDiagram";
+import { type DebugBody, registerDebugShell } from "./debugShell";
+import type * as Debug from "./debug";
+import type * as DevServer from "./devServer";
+import { registerDevServerShell } from "./devServerShell";
+import { type LivePanelsShell, registerLivePanelsShell } from "./livePanelsShell";
+import type * as LivePanels from "./livePanelsBody";
+import type * as PlatformLimits from "./platformLimits";
+import type { DriverSupport } from "./testStream";
 import { type EnvironmentsShell, registerEnvironmentsShell } from "./environmentsShell";
 import { lazyFeature, loadedLazyFeatures, requireFeature } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
@@ -48,7 +72,7 @@ import type * as Openapi from "./openapi";
 import type * as ProjectTree from "./projectTree";
 import { SourceClock } from "./sourceClock";
 import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import type * as Revert from "./revert";
 import type * as TailHub from "./tailHub";
 import { registerProductionProblems } from "./tailProblems";
@@ -120,6 +144,97 @@ export function lazyScenario(context: vscode.ExtensionContext, hub: ViewRefresh)
   });
   setScenarioLoader(() => feature.ensureLoaded());
   context.subscriptions.push({ dispose: () => setScenarioLoader(undefined) });
+}
+
+/** The npm requirement approvals (#333, slice 4). What stays eager is the count the Project view's badge reads, the
+ *  event, the cue from a failed `bynkc` task, and `noteDriverOutput`, which loads the body only when driver output
+ *  reports an unapproved requirement (`approvalsShell.ts`); the review, the listing and the Problems entries load
+ *  with the first command or report. */
+export function lazyApprovals(context: vscode.ExtensionContext): ApprovalsShell {
+  let shell: ApprovalsShell | undefined;
+  // A seam that would let another extension approve without the modal: registered in the extension tests only.
+  const test = context.extensionMode === vscode.ExtensionMode.Test;
+  const feature = lazyFeature<typeof Approvals>(context, {
+    name: "approvals",
+    label: "npm requirement approvals",
+    commands: LAZY_COMMANDS.approvals.filter((id) => test || id !== "bynk._approveAction"),
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("approvals shell not registered");
+      m.registerApproveRequirements(context, shell);
+    },
+  });
+  shell = registerApprovalsShell(context, () => feature.ensureLoaded());
+  return shell;
+}
+
+/** The dev server (#333, slice 4): the `bynk` task provider and the session state other features read stay eager
+ *  (`devServerShell.ts`); the session, the status bar item, the logs and the commands load when a command runs or a
+ *  task starts. */
+export function lazyDevServer(context: vscode.ExtensionContext, approvals: ApprovalState): void {
+  const feature = lazyFeature<typeof DevServer>(context, {
+    name: "devServer",
+    label: "dev server",
+    commands: LAZY_COMMANDS.devServer,
+    register: (m) => m.registerDevServer(context, approvals),
+  });
+  registerDevServerShell(context, () => feature.ensureLoaded());
+}
+
+/** Bynk debugging (#333, slice 4): the `bynk` debug configuration provider and the tracker factory stay eager
+ *  (`debugShell.ts`); the debugger's logic loads when a debug session is configured. Its own body, so a debug session
+ *  does not load the dev server, nor the other way round. */
+export function lazyDebug(context: vscode.ExtensionContext, driverSupport: DriverSupport): void {
+  let bindDebug: ((body: DebugBody) => void) | undefined;
+  const feature = lazyFeature<typeof Debug>(context, {
+    name: "debug",
+    label: "debugger",
+    commands: LAZY_COMMANDS.debug,
+    register: (m) => {
+      if (!bindDebug) throw new Error("debug shell not registered");
+      bindDebug(m.registerDebug(context, driverSupport));
+    },
+  });
+  bindDebug = registerDebugShell(context, () => feature.ensureLoaded());
+}
+
+/** The Send Request panel and the agent state view (#333, slice 4): their restore hooks and the Send Request lens stay
+ *  eager (`livePanelsShell.ts`); the panels load with the first command, or when VS Code restores one. */
+export function lazyLivePanels(context: vscode.ExtensionContext, hub: ViewRefresh): LivePanelsShell {
+  let shell: LivePanelsShell | undefined;
+  const feature = lazyFeature<typeof LivePanels>(context, {
+    name: "livePanels",
+    label: "Send Request and agent state",
+    commands: LAZY_COMMANDS.livePanels,
+    register: (m) => {
+      if (!shell) throw new Error("live panels shell not registered");
+      shell.bind(m.registerLivePanels(context, hub));
+    },
+  });
+  shell = registerLivePanelsShell(context, hub, () => feature.ensureLoaded());
+  return shell;
+}
+
+/** The platform-limit hints (#333, slice 4): diagnostics and a code lens on Bynk documents, so the body loads when one
+ *  is open and the hints are on. With `bynk.platform.limitHints` off it never loads. */
+export function lazyPlatformLimits(context: vscode.ExtensionContext, hub: ViewRefresh, output: vscode.LogOutputChannel): void {
+  const feature = lazyFeature<typeof PlatformLimits>(context, {
+    name: "platformLimits",
+    label: "platform limits",
+    commands: LAZY_COMMANDS.platformLimits,
+    register: (m) => m.registerPlatformLimits(context, hub, output),
+  });
+  const wanted = (): boolean =>
+    vscode.workspace.getConfiguration("bynk").get<boolean>("platform.limitHints", true) &&
+    vscode.workspace.textDocuments.some((d) => d.languageId === "bynk");
+  const trigger = (): void => {
+    if (wanted()) void feature.ensureLoaded();
+  };
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument((d) => d.languageId === "bynk" && trigger()),
+    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("bynk.platform.limitHints") && trigger()),
+  );
+  trigger();
 }
 
 /** Not in package.json: which lazy features have loaded, for the integration tests. */
