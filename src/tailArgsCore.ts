@@ -20,8 +20,9 @@ export interface TailArgsInput {
   /** The context (or a Worker group's member) to tail; required when the project has several. */
   context?: string;
   /** Several contexts in one run (`--context a,b`, bynk-lang/bynk#5048). One run is one build directory:
-   *  a second `bynk tail` on the same project would delete it under this one, so the Workers of a
-   *  project are always one run. Not with `context`. */
+   *  on a `bynk` before v0.915.0 a second `bynk tail` on the same project would delete it under this one
+   *  (bynk-lang/bynk#5112 gave each run a directory of its own), so a project's Workers are always one run
+   *  per environment. Not with `context`. */
   contexts?: readonly string[];
   /** Which event kinds bynk writes (`--events`); empty or absent is all. The extension names the ones
    *  it uses, so that the rest never reach it (P3, P5). */

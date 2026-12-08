@@ -22,7 +22,7 @@ import { allowLocalWork, isAllVirtual, registerLocalCommand } from "./virtualWor
 
 import type { ApprovalState } from "./approveRequirements";
 import { MISSING_CWD } from "./procCore";
-import { findProjectRoot, projectContexts, runBynk, spawnBynk, stopTree } from "./cli";
+import { bynkVersionOutput, findProjectRoot, projectContexts, runBynk, spawnBynk, stopTree } from "./cli";
 import { diagnosticPath, LineSplitter, parseShortDiagnostic, toTerminalText } from "./cliCore";
 import {
   READY_TIMEOUT_MS,
@@ -59,23 +59,6 @@ let controller: DevServerController | undefined;
 /** Whether the output channel has said that request traces need a newer `bynk`. */
 let noted = false;
 
-/** What `bynk --version` prints, or `undefined` when it cannot be run. Bounded:
- *  a `bynk` that hangs here (a wrapper script, a stuck managed binary) must not
- *  stop `bynk dev` from starting. */
-async function bynkVersionOutput(root: vscode.Uri): Promise<string | undefined> {
-  const cts = new vscode.CancellationTokenSource();
-  const timer = setTimeout(() => cts.cancel(), VERSION_TIMEOUT_MS);
-  try {
-    const run = await runBynk(["--version"], root.fsPath, cts.token);
-    return run.code === 0 ? run.stdout : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-    cts.dispose();
-  }
-}
-const VERSION_TIMEOUT_MS = 5000;
 const stateChanged = new vscode.EventEmitter<void>();
 
 /** #67: the running session's state (its contexts' URLs), for the Send
@@ -210,7 +193,7 @@ class DevServerController implements vscode.Disposable {
     const config = vscode.workspace.getConfiguration("bynk");
     // #143: `--trace-events` only for a `bynk` that has it; an older one must
     // still start (the version is read, not assumed from the pin).
-    const trace = chooseTraceEvents(config.get<boolean>("dev.traceRequests", true), await bynkVersionOutput(root));
+    const trace = chooseTraceEvents(config.get<boolean>("dev.traceRequests", true), await bynkVersionOutput(root.fsPath));
     const args = devArgs({
       contexts: definition.contexts,
       basePort:

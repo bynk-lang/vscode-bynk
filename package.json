@@ -2079,7 +2079,7 @@
           "default": 8,
           "minimum": 1,
           "maximum": 32,
-          "markdownDescription": "How many Workers one production watch may name. All of a project's Workers are read by one `bynk tail` run (one build, one `wrangler tail` each), so this is a resource guard, not a bynk limit: each Worker is a `wrangler tail` process and one of its 10 live-log slots. A project is watched by one run at a time, because each run rebuilds the `.bynk/tail` directory that another reads its source maps from."
+          "markdownDescription": "How many Workers one production watch may name. All of a project's Workers are read by one `bynk tail` run (one build, one `wrangler tail` each), so this is a resource guard, not a bynk limit: each Worker is a `wrangler tail` process and one of its 10 live-log slots. Each environment of a project is one run. With `bynk` v0.915.0 or later two environments of one project can be watched at once; before it, a project is watched by one run at a time, because each run then rebuilds the `.bynk/tail` directory that another reads its source maps from."
         },
         "bynk.production.idleMinutes": {
           "type": "integer",

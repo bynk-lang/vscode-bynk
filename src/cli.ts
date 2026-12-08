@@ -118,6 +118,26 @@ export function runBynk(
   });
 }
 
+/** How long `bynk --version` may take before it counts as unreadable. */
+const VERSION_TIMEOUT_MS = 5000;
+
+/** What `bynk --version` prints, or `undefined` when it cannot be run. Bounded: a `bynk` that hangs here
+ *  (a wrapper script, a stuck managed binary) must not stop what asks, such as `bynk dev` or a watch of
+ *  production, from starting. */
+export async function bynkVersionOutput(cwd: string): Promise<string | undefined> {
+  const cts = new vscode.CancellationTokenSource();
+  const timer = setTimeout(() => cts.cancel(), VERSION_TIMEOUT_MS);
+  try {
+    const run = await runBynk(["--version"], cwd, cts.token);
+    return run.code === 0 ? run.stdout : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+    cts.dispose();
+  }
+}
+
 /** Spawn `bynk <args>` in `cwd` with the extension's settings applied, through
  *  the shared `spawnTree` so `stopTree` reaches everything it starts (`bynk` →
  *  `wrangler` → `workerd`) and its output is always drained. */

@@ -18,6 +18,8 @@ import {
   type ProductionSettings,
   readSettings,
   resolveWatchContext,
+  runsMayOverlap,
+  TAIL_OWN_BUILD_DIR_MIN_VERSION,
   TailHubCore,
 } from "../../src/tailHubCore";
 
@@ -119,6 +121,30 @@ describe("resolveWatchContext (Worker groups)", () => {
   it("leaves a context on its own Worker as it is, and any context in a project with no groups", () => {
     assert.deepStrictEqual(resolveWatchContext("shop.pay", groups), { context: "shop.pay", member: false });
     assert.deepStrictEqual(resolveWatchContext("shop.orders", []), { context: "shop.orders", member: false });
+  });
+});
+
+describe("runsMayOverlap", () => {
+  it("is v0.915.0, a release that has bynk-lang/bynk#5112 (a build directory for each `bynk tail` run) whichever release is cut", () => {
+    assert.strictEqual(TAIL_OWN_BUILD_DIR_MIN_VERSION, "0.915.0");
+  });
+  it("allows overlapping runs from that version on, and not before", () => {
+    assert.strictEqual(runsMayOverlap("bynk 0.915.0"), true);
+    assert.strictEqual(runsMayOverlap("bynk 0.915.1\n"), true);
+    assert.strictEqual(runsMayOverlap("bynk 0.916.0"), true);
+    assert.strictEqual(runsMayOverlap("bynk 1.0.0"), true);
+    // v0.909.1 is the latest release before #5112, and a build off main between the two reports it too.
+    // v0.909.12 may be released with #5112 in it, but the lift does not depend on that: it waits for 0.915.0.
+    assert.strictEqual(runsMayOverlap("bynk 0.909.1"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.909.12"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.914.99"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.902.18"), false);
+    assert.strictEqual(runsMayOverlap("bynk 0.9.99"), false);
+  });
+  it("keeps the restriction when the version cannot be read: an unreadable version is not evidence of a new bynk", () => {
+    assert.strictEqual(runsMayOverlap(undefined), false);
+    assert.strictEqual(runsMayOverlap(""), false);
+    assert.strictEqual(runsMayOverlap("bynk"), false);
   });
 });
 
@@ -278,6 +304,89 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.ok(!hub.canStart(project).ok);
     assert.ok(hub.canStart(other).ok, "another project is another run");
     assert.strictEqual(runArgv().length, 1, "nothing was started");
+  });
+
+  it("watches two environments of one project at once when runs may overlap, each in a run of its own", async () => {
+    const hub = make("events", { overlappingRuns: () => true });
+    assert.ok(watch(hub, "staging").ok);
+    assert.ok(hub.canStart(project).ok, "before an environment is chosen there is nothing to refuse");
+    assert.ok(hub.canStart(project, "production").ok, "another environment of the project may start");
+    assert.ok(watch(hub, "production", "shop.pay").ok, "and does, in a second run");
+    await until(() => (fs.existsSync(logFile) ? runArgv().length : 0), (n) => n === 2, "both bynk tail processes to start");
+    assert.strictEqual(runArgv().length, 2, "two bynk tail processes");
+    assert.deepStrictEqual(hub.environments().sort(), ["production", "staging"]);
+    // The status bar already says "n environments" where several are watched (it has since two projects could be).
+    assert.match(describeStatus(hub.summary()).text, /2 environments/);
+    // The same environment twice would read the same Workers twice and take a second live-log slot each.
+    const again = watch(hub, "staging", "shop.pay");
+    assert.ok(!again.ok && /staging is already being watched/.test(again.reason) && /live-log/.test(again.reason), JSON.stringify(again));
+    assert.ok(!hub.canStart(project, "staging").ok);
+    assert.strictEqual(runArgv().length, 2, "nothing more was started");
+    // Stop is per environment, and takes only that environment's run.
+    await hub.stop("staging");
+    assert.deepStrictEqual(hub.environments(), ["production"]);
+    assert.ok(hub.canStart(project, "staging").ok);
+    assert.ok(!hub.canStart(project, "production").ok);
+    await hub.stop();
+    assert.strictEqual(hub.summary().sessions.length, 0);
+  });
+
+  it("attributes a request with no Worker to the environment's own run when two environments share a project", async () => {
+    const hub = make("events", { overlappingRuns: () => true });
+    assert.ok(watch(hub, "staging").ok);
+    assert.ok(watch(hub, "production", "shop.pay").ok);
+    await until(() => hub.summary().sessions.filter((s) => s.worker !== undefined).length, (n) => n === 2, "both to report their Worker");
+    assert.strictEqual(hub.soleWorker(project, "staging"), "staging-shop-orders");
+    assert.strictEqual(hub.soleWorker(project, "production"), "production-shop-pay");
+  });
+
+  it("lists a failed watch of one environment apart from another's when runs may overlap, and replaces only its own", async () => {
+    const hub = make("login", { overlappingRuns: () => true });
+    assert.ok(watch(hub, "staging").ok);
+    await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+    assert.ok(watch(hub, "production").ok, "another environment is not blocked by a failed one");
+    assert.strictEqual(hub.failure("staging")?.environment, "staging", "the failed watch is still listed, so Stop can reach it");
+    assert.ok(watch(hub, "staging").ok, "the failed environment can be watched again");
+    await hub.stop();
+  });
+
+  it("replaces a failed watch of the same environment even when the toolchain check changed between the two starts", async () => {
+    // The check of `bynk --version` is made at each start, so it can differ: a first one that timed out reads
+    // as an older bynk, a later one as a newer. A failed watch must still be found, and replaced, not listed
+    // beside the new run.
+    for (const [first, second] of [[false, true], [true, false]]) {
+      let overlap = first;
+      const hub = make("login", { overlappingRuns: () => overlap });
+      assert.ok(watch(hub, "staging").ok);
+      await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+      overlap = second;
+      assert.ok(watch(hub, "staging").ok, `restarted with overlap ${first} then ${second}`);
+      await until(() => hub.summary().sessions.map((x) => x.state), (st) => st.length >= 1 && st.every((x) => x === "failed"), "the second failure");
+      assert.strictEqual(hub.summary().sessions.length, 1, `the failed watch was replaced (overlap ${first} then ${second})`);
+      await hub.stop();
+    }
+  });
+
+  it("refuses a watch of another environment beside a failed one on an older bynk, and not on a newer, whichever check made the failed entry", async () => {
+    for (const [first, second] of [[false, false], [true, false]]) {
+      let overlap = first;
+      const hub = make("login", { overlappingRuns: () => overlap });
+      assert.ok(watch(hub, "staging").ok);
+      await until(() => hub.summary().sessions[0]?.state, (st) => st === "failed", "the failure");
+      overlap = second;
+      const other = watch(hub, "production");
+      assert.ok(!other.ok && /failed watch of staging.*stop it first/.test(other.reason), `overlap ${first} then ${second}: ${JSON.stringify(other)}`);
+      await hub.stop();
+    }
+  });
+
+  it("keeps one run per project on a bynk that predates per-run build directories, whatever the environment", async () => {
+    const hub = make("events", { overlappingRuns: () => false });
+    assert.ok(watch(hub, "staging").ok);
+    const second = watch(hub, "production", "shop.pay");
+    assert.ok(!second.ok && /already being watched/.test(second.reason) && /build/.test(second.reason), JSON.stringify(second));
+    assert.ok(!hub.canStart(project).ok);
+    assert.ok(!hub.canStart(project, "production").ok);
   });
 
   it("refuses a watch of another environment while a failed one of the project is still listed, so its data is never orphaned", async () => {

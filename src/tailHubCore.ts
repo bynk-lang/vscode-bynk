@@ -6,6 +6,7 @@
 // Privacy (binding, P1 to P12): a watch starts only when asked; its data is in memory and goes with
 // Stop (per environment) and with the window; the status line says what is being read.
 
+import { compareVersions } from "./dependenciesCore";
 import { buildTailArgs, MAX_CONTEXTS, type TailEventKind } from "./tailArgsCore";
 import { type MessageMode } from "./tailRedactCore";
 import { ErrorGroups } from "./tailGroupsCore";
@@ -14,6 +15,25 @@ import { whenHappened } from "./tailOrderCore";
 import { type Received, type SessionInfo, TailSession, type TailSessionOptions } from "./tailSession";
 import type { ChildProcess } from "node:child_process";
 import { resolveScope, type WorkerGroup } from "./workerGroups";
+
+// -- Overlapping runs (bynk-lang/bynk#5112) --
+
+/** The `bynk` from which `bynk tail` builds each run into a directory of its own
+ *  (`.bynk/tail/run-<pid>-<n>/`, bynk-lang/bynk#5112). Before #5112 every run rebuilt `.bynk/tail` under
+ *  another, so a second run on a project degraded the first one's frame mapping and the hub allowed one
+ *  run per project. This is the version `main` had reached when the lift was made, not the first release
+ *  with #5112 (v0.909.12 may be released with it): a threshold above both is safe whichever release is cut,
+ *  at the cost that a user on an earlier release that has #5112 keeps the restriction. A `bynk` built from
+ *  `main` between the change and a release reports an older version too, and also keeps it. */
+export const TAIL_OWN_BUILD_DIR_MIN_VERSION = "0.915.0";
+
+/** Whether two `bynk tail` runs on one project may overlap, from what `bynk --version` printed
+ *  (`undefined` when it could not be run). An older or unreadable version keeps the restriction: an
+ *  unreadable version is not evidence of a new `bynk`. */
+export function runsMayOverlap(versionOutput: string | undefined): boolean {
+  const found = versionOutput === undefined ? undefined : /(\d+)\.(\d+)\.(\d+)/.exec(versionOutput)?.[0];
+  return found !== undefined && compareVersions(found, TAIL_OWN_BUILD_DIR_MIN_VERSION) >= 0;
+}
 
 // -- Settings (P3, P6, P7, P12) --
 
@@ -94,6 +114,10 @@ export interface HubOptions {
   settings: () => ProductionSettings;
   /** Start the `bynk tail` child for already-built arguments. */
   spawn: (args: string[], root: string) => ChildProcess;
+  /** Whether the installed `bynk` gives each `bynk tail` run a build directory of its own
+   *  ([`runsMayOverlap`]). When it does, one project's environments are watched at once, a run each;
+   *  when it does not, or this is absent, a project has one run, whatever the environment. */
+  overlappingRuns?: () => boolean;
   now?: () => number;
   random?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -184,12 +208,24 @@ export class TailHubCore {
     this.clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   }
 
-  /** One watch per project: its Workers are one `bynk tail` run. A second run on the same project would
-   *  delete the first one's build directory (`.bynk/tail/workers/`) while it reads its source maps from
-   *  it, so the environment is no part of the key: staging and production of one project are not
-   *  watched at once. */
-  private static key(r: WatchRequest): string {
-    return r.root;
+  /** A watch is keyed by its project **and** its environment, whatever the `bynk` installed: whether two
+   *  environments of a project may run at once is decided by [`canStart`] and the failed-watch rule in
+   *  [`start`], which scan the entries. The key itself must not depend on that decision, because it is
+   *  made again at every start (`bynk --version` can time out once and answer next time): an entry made
+   *  under one answer has to be found under the other.
+   *
+   *  A project's Workers are one `bynk tail` run. On a `bynk` that rebuilds `.bynk/tail` for every run, a
+   *  second run on the project would delete the first one's build directory (`.bynk/tail/workers/`) while it
+   *  reads its source maps from it, so staging and production of one project are not watched at once. Where
+   *  each run has a directory of its own (bynk-lang/bynk#5112, [`runsMayOverlap`]) that no longer holds:
+   *  one run per environment, because a second run of the same environment would read the same Workers
+   *  twice and take a second one of each Worker's 10 live-log slots. */
+  private key(r: WatchRequest): string {
+    return `${r.root}\u0000${r.environment}`;
+  }
+
+  private overlaps(): boolean {
+    return this.opts.overlappingRuns?.() ?? false;
   }
 
   /** Sessions with a process or a retry pending. A failed one has neither, so it does not block starting
@@ -206,12 +242,23 @@ export class TailHubCore {
     return [...this.entries.values()].some((e) => e.session.info().state !== "stopped");
   }
 
-  /** Whether a watch of the project at `root` may be started now, and if not, why (the picker says so). */
-  canStart(root?: string): StartResult {
+  /** Whether a watch of the project at `root` (in `environment`, once one is chosen) may be started now,
+   *  and if not, why (the picker says so). Without an environment, only what no environment would change
+   *  is answered: on a `bynk` that rebuilds `.bynk/tail` per run, a watched project is refused; where runs
+   *  may overlap, the question is left to the environment. */
+  canStart(root?: string, environment?: string): StartResult {
     if (this.stops > 0) return { ok: false, reason: "a stop is still finishing; try again in a moment." };
-    const taken = root !== undefined ? this.entries.get(root) : undefined;
-    if (taken && this.live().includes(taken)) {
-      return { ok: false, reason: `this project is already being watched (${taken.request.environment}). All of a project's Workers are watched in one run, because each run rebuilds the directory the other reads its source maps from. Stop it first.` };
+    if (root === undefined) return { ok: true };
+    const live = this.live().filter((e) => e.request.root === root);
+    if (!this.overlaps()) {
+      const taken = live[0];
+      if (taken) {
+        return { ok: false, reason: `this project is already being watched (${taken.request.environment}). All of a project's Workers are watched in one run, because each run rebuilds the directory the other reads its source maps from. Stop it first.` };
+      }
+      return { ok: true };
+    }
+    if (environment !== undefined && live.some((e) => e.request.environment === environment)) {
+      return { ok: false, reason: `${environment} is already being watched. All of a project's Workers are watched in one run per environment; a second run of the same environment would read the same Workers twice and take another of each one's 10 live-log slots. Stop it first.` };
     }
     return { ok: true };
   }
@@ -235,15 +282,18 @@ export class TailHubCore {
       omitText: settings.messages === "hidden",
     });
     if (!built.ok) return built;
-    const key = TailHubCore.key(request);
-    const room = this.canStart(request.root);
+    const key = this.key(request);
+    const room = this.canStart(request.root, request.environment);
     if (!room.ok) return room;
-    // A failed watch of this project stays listed, with its data, until Stop. Replacing it with a watch of
-    // another environment would drop it from the hub without clearing what it held, so that one is refused;
-    // the same environment carries on (its data is the same environment's).
-    const failed = this.entries.get(key);
-    if (failed && failed.request.environment !== request.environment) {
-      return { ok: false, reason: `the failed watch of ${failed.request.environment} on this project is still listed; stop it first (Stop Watching Production).` };
+    // A failed watch of this project stays listed, with its data, until Stop. Where a project has one run,
+    // a watch of another environment is refused beside it, so what it held is never orphaned; the same
+    // environment carries on, and replaces it (its data is the same environment's). Where runs may
+    // overlap, another environment's failed watch is no obstacle.
+    if (!this.overlaps()) {
+      const failed = [...this.entries.values()].find((e) => e.request.root === request.root && e.request.environment !== request.environment);
+      if (failed) {
+        return { ok: false, reason: `the failed watch of ${failed.request.environment} on this project is still listed; stop it first (Stop Watching Production).` };
+      }
     }
 
     const entry: Entry = {
@@ -365,10 +415,12 @@ export class TailHubCore {
     return inEnvironment.length === 1 ? inEnvironment[0].request.root : undefined;
   }
 
-  /** The one Worker a project's watch has read from, or undefined when it has none yet or several: what an
-   *  event that does not name its Worker may be attributed to. */
-  soleWorker(root: string): string | undefined {
-    const workers = this.entries.get(root)?.session.info().workers ?? [];
+  /** The one Worker a project's watch (of `environment`, where a project has several) has read from, or
+   *  undefined when it has none yet or several: what an event that does not name its Worker may be
+   *  attributed to. */
+  soleWorker(root: string, environment?: string): string | undefined {
+    const entry = [...this.entries.values()].find((e) => e.request.root === root && (environment === undefined || e.request.environment === environment));
+    const workers = entry?.session.info().workers ?? [];
     return workers.length === 1 ? workers[0].worker : undefined;
   }
 
