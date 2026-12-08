@@ -290,8 +290,7 @@ describe("TailHubCore against the stand-in bynk", function () {
       const s = describeStatus(summary("failed", [], "needs a newer bynk"));
       assert.strictEqual(s.text, "$(broadcast) Production: staging · failed to start");
       assert.doesNotMatch(s.text, /Worker/);
-      assert.match(s.tooltip, /Did not start watching staging/);
-      assert.match(s.tooltip, /needs a newer bynk/);
+      assert.strictEqual(s.tooltip, "Did not start watching staging: needs a newer bynk.\nNothing is being read.");
       assert.doesNotMatch(s.tooltip, /Reading exceptions/);
       assert.ok(s.warn);
     });
@@ -300,6 +299,28 @@ describe("TailHubCore against the stand-in bynk", function () {
       const s = describeStatus(summary("failed", [worker, { ...worker, worker: "staging-shop-pay" }]));
       assert.match(s.text, /staging · 2 Workers · stopped \(it failed\)/);
       assert.match(s.tooltip, /Reading exceptions/);
+    });
+
+    it("ends the sentence once, whether or not the reason has its own full stop, and with no reason", () => {
+      assert.match(describeStatus(summary("failed", [], "needs a newer bynk.")).tooltip, /^Did not start watching staging: needs a newer bynk\.\n/);
+      assert.match(describeStatus(summary("failed", [])).tooltip, /^Did not start watching staging\.\n/);
+    });
+
+    it("keeps a never-started environment out of the count and the 'reading from' list beside others", () => {
+      const sess = (environment: string, state: string, workers: readonly (typeof worker)[], reason?: string) =>
+        ({ environment, contexts: ["shop.orders", "shop.pay"], context: "shop.orders", state, attempt: undefined, worker: workers[0]?.worker, workers, overloads: [], duplicates: 0, reason, stderr: [], gaps: [], counters: {}, lastActivity: 0 }) as never;
+      const mixed = (other: string) =>
+        describeStatus({ ...summary("running", []), workers: 1, sessions: [sess("staging", "failed", [], "needs a newer bynk"), sess("production", other, [worker])] });
+      for (const state of ["streaming", "failed"]) {
+        const s = mixed(state);
+        assert.match(s.text, /production · 1 Worker · /, `beside ${state}`);
+        assert.ok(s.tooltip.startsWith("Reading exceptions and sampled request traces from production through"), s.tooltip);
+        assert.doesNotMatch(s.tooltip, /from [^\n]*staging/);
+        assert.match(s.tooltip, /Did not start watching staging: needs a newer bynk\./);
+        assert.ok(s.warn);
+      }
+      assert.match(mixed("failed").text, /stopped \(it failed\)/, "the one that started and failed keeps its words");
+      assert.doesNotMatch(mixed("streaming").text, /failed/);
     });
 
     it("reads as before while running", () => {
@@ -376,6 +397,16 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.ok(watch(hub, "production").ok, "another environment is not blocked by a failed one");
     assert.strictEqual(hub.failure("staging")?.environment, "staging", "the failed watch is still listed, so Stop can reach it");
     assert.ok(watch(hub, "staging").ok, "the failed environment can be watched again");
+    await hub.stop();
+  });
+
+  it("counts no Workers for watches that all failed before starting, in any number of environments", async () => {
+    const hub = make("login", { overlappingRuns: () => true });
+    assert.ok(watch(hub, "staging").ok);
+    assert.ok(watch(hub, "production").ok);
+    await until(() => hub.summary().sessions.map((x) => x.state), (st) => st.length === 2 && st.every((x) => x === "failed"), "both failures");
+    assert.strictEqual(hub.summary().workers, 0);
+    assert.strictEqual(describeStatus(hub.summary()).text, "$(broadcast) Production: 2 environments · failed to start");
     await hub.stop();
   });
 
