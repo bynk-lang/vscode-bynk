@@ -42,7 +42,7 @@ import { newDriverSupport } from "./testStream";
 import { registerTestCodeLens } from "./testCodeLens";
 import { provideCodeLenses } from "./codelens";
 import { provideContractAwareRename } from "./renameContract";
-import { lazyApprovals, lazyDeploymentDiagram, lazyLivePanels, lazyProductionWatch, lazyProjectTree } from "./lazyFeatures";
+import { lazyApprovals, lazyDeploymentDiagram, lazyLivePanels, lazyProductionWatch, lazyProjectTree, lazyQueryImpact } from "./lazyFeatures";
 import { isLazyPanel } from "./livePanelsShell";
 import { registerRequestTiming } from "./requestTiming";
 import { registerSequenceDiagram } from "./sequenceDiagram";
@@ -59,8 +59,6 @@ import { registerWireContract } from "./wireContract";
 import { registerFeatures } from "./features";
 import { ViewRefresh } from "./viewRefresh";
 import { StartQueue } from "./startQueue";
-import { registerImpactView } from "./impactView";
-import { registerQueryView } from "./queryView";
 import { activeProjectRoot, watchProjectRoots } from "./projectRoots";
 import type { LivePanel } from "./livePanel";
 import { activationLine, activationMs, recordActivation } from "./activationTimingCore";
@@ -192,10 +190,9 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
   // #2097: the Bynk activity-bar project tree — units, `consumes` edges and
   // declarations — on the same refresh hub and model cache as the views.
   lazyProjectTree(context, viewRefresh, approvals, (line) => output.appendLine(line));
-  // #148: the Query view — events, capabilities, reachability and untested code.
-  registerQueryView(context, viewRefresh);
-  // #146: the Impact view — everything that depends on a type, event or service.
-  registerImpactView(context, viewRefresh, testApi);
+  // #148 and #146: the Query view (events, capabilities, reachability, untested code) and the Impact view
+  // (everything that depends on a type, event or service); their bodies load on first use (#333, slice 6).
+  lazyQueryImpact(context, viewRefresh, testApi);
   // Test seams for the integration suite (not contributed, so never in the
   // palette): read a view's state, pin it, and drive the reload path.
   context.subscriptions.push(

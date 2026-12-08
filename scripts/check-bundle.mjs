@@ -99,6 +99,7 @@ const DESKTOP_BUDGETS = {
   "features/projectTree.js": 42 * 1024, // target: stay under it; 39.9 KiB measured, 8 Dec 2026 (the measurement plus 5%)
   "features/chatParticipant.js": 20 * 1024, // target: stay under it; 18.3 KiB measured, 8 Dec 2026
   "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 8 Dec 2026
+  "features/queryImpact.js": 26 * 1024, // target: stay under it; 24.5 KiB measured, 8 Dec 2026 (the measurement plus 5%; the Query and Impact views)
   "features/revert.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
   "features/deploymentDiagram.js": 32 * 1024, // target: stay under it; 29.5 KiB measured, 8 Dec 2026
   "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 8 Dec 2026

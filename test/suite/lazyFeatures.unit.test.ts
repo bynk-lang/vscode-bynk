@@ -191,6 +191,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     productionWatch: ["src/tailHub.ts"],
     refinedExplorer: ["src/refinedExplorer.ts", "src/refinedExplorerShell.ts"],
     projectTree: ["src/projectTree.ts"],
+    queryImpact: ["src/queryView.ts", "src/impactView.ts"],
     revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
@@ -235,7 +236,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     const entries = [...text.matchAll(/name:\s*"([^"]+)",\s*entry:\s*"([^"]+)"/g)].map((m) => ({ name: m[1], entry: m[2] }));
     assert.deepStrictEqual(entries.map((f) => f.name).sort(), Object.keys(LAZY_COMMANDS).sort());
     // An entry registers the feature itself, or is a thin module that calls the registrations (`livePanelsBody.ts`).
-    const THIN_ENTRIES: Record<string, string> = { livePanels: "src/livePanelsBody.ts" };
+    const THIN_ENTRIES: Record<string, string> = { livePanels: "src/livePanelsBody.ts", queryImpact: "src/queryImpactBody.ts" };
     for (const f of entries) {
       assert.ok(SOURCES[f.name as keyof typeof SOURCES].includes(f.entry) || THIN_ENTRIES[f.name] === f.entry, `${f.entry} registers ${f.name}`);
     }

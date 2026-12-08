@@ -211,14 +211,6 @@
     "kib": 3,
     "reason": "legacy: to be split (#333)"
   },
-  "src/impactCore.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/impactView.ts": {
-    "kib": 7,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/inlineDoc.ts": {
     "kib": 2,
     "reason": "hover provider (shell 5)"
@@ -367,13 +359,9 @@
     "kib": 1,
     "reason": "pure logic of the Project view's shell (#333 slice 2)"
   },
-  "src/queryCore.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/queryView.ts": {
-    "kib": 7,
-    "reason": "legacy: to be split (#333)"
+  "src/queryImpactShell.ts": {
+    "kib": 1,
+    "reason": "the Query and Impact views (contributed, restored by VS Code) and `bynk.showQuery`; their provider loads the body on the first `getChildren` (#333 slice 6)"
   },
   "src/refinedExplorerShell.ts": {
     "kib": 1,
@@ -515,10 +503,6 @@
     "kib": 1,
     "reason": "trace stores read by the eager views"
   },
-  "src/treeNodes.ts": {
-    "kib": 1,
-    "reason": "tree node types read by the contributed views (shell 4)"
-  },
   "src/viewRefresh.ts": {
     "kib": 4,
     "reason": "view refresh wiring (shell 4)"
@@ -565,7 +549,7 @@
   },
   "src/wireDiffCore.ts": {
     "kib": 9,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the wire contract diff: `modelDiffCore.ts` (the scratch problems) reaches it, so the core holds it for the model diff body, and the Impact view's body takes it from here too (`coreKeeps`, #333 slice 6)"
   },
   "src/workerAssetsCore.ts": {
     "kib": 1,

@@ -178,10 +178,12 @@ describe("lazily loaded features, first use (#326)", () => {
     // Activation registered the view and left it closed (the first test above saw no feature loaded).
     assert.ok(!(await loaded()).includes("projectTree"), "the project tree body is not loaded yet");
     assert.ok(!(await loaded()).includes("deploy"), "the deploy body (the Environments view's) is not loaded yet");
+    // The Query and Impact views are registered and hidden with the rest of the container: their body is not loaded until it opens (#333, slice 6).
+    assert.ok(!(await loaded()).includes("queryImpact"), "the Query and Impact body is not loaded yet");
     // Showing the view makes VS Code call getChildren: the first call loads the body, as a view restored visible does at start-up.
     // The Environments view is in the same container, so VS Code asks it too.
     await vscode.commands.executeCommand("bynk.project.focus");
-    await waitFor(loaded, (v): v is string[] => v.includes("projectTree") && v.includes("deploy"), "the project tree and deploy bodies to load", 30_000);
+    await waitFor(loaded, (v): v is string[] => v.includes("projectTree") && v.includes("deploy") && v.includes("queryImpact"), "the project tree, deploy and Query and Impact bodies to load", 30_000);
     // It answers (a snapshot is a test seam of the body), and a command of the body runs.
     const rows = await vscode.commands.executeCommand<unknown[]>("bynk._projectTreeSnapshot", 1, false);
     assert.ok(Array.isArray(rows));
@@ -206,6 +208,27 @@ describe("lazily loaded features, first use (#326)", () => {
     const rows = await vscode.commands.executeCommand<unknown[]>("bynk._environmentsSnapshot");
     assert.ok(Array.isArray(rows));
     await vscode.commands.executeCommand("bynk.environments.refresh");
+  });
+
+  it("the Query and Impact views' body is not in extension.js, and either view asking for its children is what loaded it (#333)", async function () {
+    this.timeout(60_000);
+    // Strings only the body holds: the two views, their providers and `bynk.showQuery` are the eager shell.
+    const markers = ["Working out what depends on it", "No architecture model for the open project yet"];
+    for (const marker of markers) {
+      assert.ok(!core().includes(marker), `extension.js carries the Query and Impact body (${marker})`);
+      assert.ok(body("queryImpact").includes(marker), `features/queryImpact.js holds the body (${marker})`);
+    }
+    // The Project test above showed the Bynk container, which asked each of its views for children, and that loaded the body (the first
+    // test saw nothing loaded and the Project test saw this body unloaded before it focused the view): one load, for both views.
+    assert.ok((await loaded()).includes("queryImpact"), "the views' first getChildren loaded the Query and Impact body");
+    // Both answer (the seams are the body's), and a command of the body runs.
+    const impact = await vscode.commands.executeCommand<string[]>("bynk._impactAnswer");
+    assert.ok(Array.isArray(impact) && impact[0]?.includes("Show Impact"), JSON.stringify(impact));
+    const events = await vscode.commands.executeCommand<string[]>("bynk._queryAnswer", "events");
+    assert.ok(Array.isArray(events));
+    await vscode.commands.executeCommand("bynk.query.refresh");
+    // The shell's own command only focuses the view.
+    await vscode.commands.executeCommand("bynk.showQuery");
   });
 
   // #333, slice 5. Each of these is cold whatever ran before it: only its own command loads either body (the Edge cases lens
