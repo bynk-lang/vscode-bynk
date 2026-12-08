@@ -278,6 +278,35 @@ describe("TailHubCore against the stand-in bynk", function () {
     assert.strictEqual(hub.rootOf("staging", "unknown"), undefined, "two sessions and no match: ambiguous, so none");
   });
 
+  describe("describeStatus after a failure", () => {
+    const worker = { worker: "staging-shop-orders", context: "shop.orders", mapping: "matches" as const, overloaded: false };
+    const summary = (state: "failed" | "running", workers: readonly (typeof worker)[], reason?: string) =>
+      ({
+        sessions: [{ environment: "staging", contexts: ["shop.orders", "shop.pay"], context: "shop.orders", state, attempt: undefined, worker: workers[0]?.worker, workers, overloads: [], duplicates: 0, reason, stderr: [], gaps: [], counters: {}, lastActivity: 0 }],
+        workers: 2, errors: 0, requests: 0, groups: 0, oversized: 0, overQueue: 0, active: true, idleMinutes: 30, overloaded: [], overloadSpans: [], gaps: 0, mappingDiffers: [],
+      }) as unknown as Parameters<typeof describeStatus>[0];
+
+    it("says a watch that never started failed to start, with no Worker count, and says why", () => {
+      const s = describeStatus(summary("failed", [], "needs a newer bynk"));
+      assert.strictEqual(s.text, "$(broadcast) Production: staging · failed to start");
+      assert.doesNotMatch(s.text, /Worker/);
+      assert.match(s.tooltip, /Did not start watching staging/);
+      assert.match(s.tooltip, /needs a newer bynk/);
+      assert.doesNotMatch(s.tooltip, /Reading exceptions/);
+      assert.ok(s.warn);
+    });
+
+    it("keeps the Worker count for a watch that started and later failed", () => {
+      const s = describeStatus(summary("failed", [worker, { ...worker, worker: "staging-shop-pay" }]));
+      assert.match(s.text, /staging · 2 Workers · stopped \(it failed\)/);
+      assert.match(s.tooltip, /Reading exceptions/);
+    });
+
+    it("reads as before while running", () => {
+      assert.match(describeStatus(summary("running", [worker])).text, /staging · 2 Workers · 0 errors/);
+    });
+  });
+
   it("refuses what the allow-list or the cap does not accept", () => {
     const hub = make("events");
     assert.strictEqual(hub.start({ root: project, environment: "--help" }).ok, false);
@@ -676,8 +705,8 @@ describe("describeStatus (4.3)", () => {
   it("says reconnecting, starting and failed in words, not only in colour", () => {
     assert.match(describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("reconnecting", { attempt: 2 })] }).text, /reconnecting \(2 of 5\)/);
     assert.match(describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("starting")] }).text, /starting…/);
-    const failed = describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("failed")] });
-    assert.match(failed.text, /stopped \(it failed\)/);
+    const failed = describeStatus({ ...base, workers: 1, errors: 0, sessions: [session("failed", { workers: [{ worker: "w", context: "c", mapping: "matches", overloaded: false }] })] });
+    assert.match(failed.text, /1 Worker · stopped \(it failed\)/);
     assert.ok(failed.warn);
   });
   it("singular and several environments", () => {

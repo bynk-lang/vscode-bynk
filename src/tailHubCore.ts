@@ -583,7 +583,13 @@ export function describeStatus(s: HubSummary, fmt: (ms: number) => string = defa
   const dropped = s.oversized + s.overQueue > 0;
   const where = envs.length === 1 ? envs[0] : `${envs.length} environments`;
   const overloaded = s.overloaded.length > 0;
-  const text = `$(broadcast) Production: ${where} · ${s.workers} Worker${s.workers === 1 ? "" : "s"} · ${detail}`;
+  // A run that failed before any `tail_started` watched no Worker: the Workers it named are not counted.
+  const neverStarted = live.length > 0 && live.every((x) => x.state === "failed" && x.workers.length === 0);
+  const text = neverStarted ? `$(broadcast) Production: ${where} · failed to start` : `$(broadcast) Production: ${where} · ${s.workers} Worker${s.workers === 1 ? "" : "s"} · ${detail}`;
+  if (neverStarted) {
+    const why = live.find((x) => x.reason)?.reason;
+    return { text, tooltip: `Did not start watching ${envs.join(", ")}: nothing is being read.${why ? ` ${why}` : ""}`, warn: true };
+  }
   const idle = s.idleMinutes > 0 ? `stops after ${s.idleMinutes} minutes idle` : "no idle stop";
   const lines = [`Reading exceptions and sampled request traces from ${envs.join(", ")} through \`bynk tail\`; kept in memory only; ${idle}.`, ...workerLines(live)];
   // What is said about the counts is evidence: an overload Cloudflare reported (#5046), or a gap where the
