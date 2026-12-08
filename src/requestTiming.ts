@@ -19,7 +19,7 @@ import { cpuNote } from "./cpuNoteCore";
 import { diagramMessages } from "./diagramHost";
 import { buildComparison, buildTimeline, type Comparison, showTimingArgs, type Timeline } from "./requestTimingCore";
 import { newestTraceId, onDidChangeRequestTraces, productionNoteText, timingChoices, timingSource } from "./requestTraces";
-import { currentPlan } from "./platformLimits";
+import { currentPlan } from "./platformPlan";
 import { isOpenSampling, isShowTiming } from "./sequenceMessages";
 import { getNonce, isRevealMessage, renderWebviewHtml, revealLocation } from "./webviewHost";
 import type { TimingPayload, TimingUpdate } from "./webview/timingTypes";

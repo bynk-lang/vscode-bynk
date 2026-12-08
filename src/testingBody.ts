@@ -13,8 +13,8 @@
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
-import { debugBynkTests } from "./debug";
-import { devServerRunning, stopDevServer } from "./devServer";
+import { debugBynkTests } from "./debugShell";
+import { devServerRunning, stopDevServer } from "./devServerShell";
 import { ContinuousScheduler, FailureOnce, runPass } from "./continuousRun";
 import type { ViewRefresh } from "./viewRefresh";
 import type { DriverSupport } from "./testStream";

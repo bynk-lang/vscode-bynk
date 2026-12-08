@@ -10,7 +10,7 @@
 // and the host confirms it. The driver stays the source of truth: the extension
 // renders its listing and never reads `bynk.lock` to decide what is pending.
 
-import { escapeHtml, parseShortDiagnostic } from "./cliCore";
+import { escapeHtml } from "./cliCore";
 
 export type RequirementState = "pending" | "approved" | "own";
 
@@ -103,16 +103,7 @@ export function rememberApproved(listing: ApprovalListing, memory: ApprovedMemor
   return next;
 }
 
-/** The code the compile gives a reached adapter's unapproved requirement. */
-export const UNAPPROVED_CODE = "bynk.requires.unapproved";
-
-/** Whether `output` — a `bynk check`/`dev`/`deploy` run's text — reports an
- *  unapproved requirement (DECISION B): a `--format short` diagnostic with its
- *  code, or the code named anywhere else (a deploy's failure text). */
-export function reportsUnapproved(output: string): boolean {
-  if (output.includes(UNAPPROVED_CODE)) return true;
-  return output.split(/\r?\n/).some((line) => parseShortDiagnostic(line)?.code === UNAPPROVED_CODE);
-}
+export { UNAPPROVED_CODE, reportsUnapproved } from "./approvalsShellCore";
 
 /** The pending rows, grouped by package: approval is per package, so a package
  *  pending at two ranges is one decision. Sorted by package name. */

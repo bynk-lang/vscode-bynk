@@ -21,14 +21,12 @@
 import type * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import { registerApplyFixes } from "./applyFixes";
 import { registerCapabilityPath } from "./capabilityPath";
 import { registerClient } from "./client";
 import { registerClientCheck } from "./clientCheck";
-import { registerDebug } from "./debug";
 import { registerDependencies } from "./dependencies";
-import { registerDevServer } from "./devServer";
 import { registerDoctor } from "./doctor";
 import { registerEdgeCases } from "./edgeCases";
 import { registerEmittedOutput } from "./emittedOutput";
@@ -36,12 +34,22 @@ import { registerExplainView } from "./explainView";
 import { registerFileDecorations } from "./fileDecorations";
 import { registerInlineDocRendering } from "./inlineDocRendering";
 import { registerLmTools } from "./lmTools";
-import { registerPlatformLimits } from "./platformLimits";
 import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
-import { lazyChatParticipant, lazyDeploy, lazyModelDiff, lazyNotebook, lazyOpenapi, lazyRevert, lazyScenario, registerLazySeam } from "./lazyFeatures";
+import {
+  lazyChatParticipant,
+  lazyDeploy,
+  lazyDevServer,
+  lazyModelDiff,
+  lazyNotebook,
+  lazyOpenapi,
+  lazyPlatformLimits,
+  lazyRevert,
+  lazyScenario,
+  registerLazySeam,
+} from "./lazyFeatures";
 import { registerTasks } from "./tasks";
 import { registerTomlRecommendation } from "./tomlRecommendation";
 import { registerToolchain } from "./toolchain";
@@ -75,15 +83,14 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => registerClient(context),
   // #132: warn when the generated TypeScript client is stale.
   ({ context, viewRefresh }) => registerClientCheck(context, viewRefresh),
-  // v0.72: one-click debugging through the JavaScript debugger (ADR 0104).
-  ({ context, driverSupport }) => registerDebug(context, driverSupport),
   // #2472: Add Dependency…, Fetch Dependencies, upgrade lenses, Publish….
   ({ context }) => registerDependencies(context),
   // #2101: plan-first deploy; #150: the Environments view (deployed, drift and migrations per environment);
   // the State Migrations sweep and Measure Worker Sizes. The body loads on first use (#333, slice 3).
   ({ context, approvals, viewRefresh, client }) => lazyDeploy(context, approvals, viewRefresh, client),
-  // #2094: run and manage `bynk dev`.
-  ({ context, approvals }) => registerDevServer(context, approvals),
+  // #2094: run and manage `bynk dev`; v0.72: one-click debugging through the JavaScript debugger (ADR 0104).
+  // The task provider and the debug provider are shells; the body loads on first use (#333, slice 4).
+  ({ context, approvals, driverSupport }) => lazyDevServer(context, approvals, driverSupport),
   // #2095: "Bynk: Doctor", offered by failures elsewhere, never run on activation.
   ({ context }) => registerDoctor(context),
   // #229: "Generate Edge Cases…", boundary values for a route's refined inputs, as a notebook.
@@ -106,8 +113,9 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => lazyNotebook(context),
   // #16: "Bynk: Export OpenAPI", a wrapper over `bynk openapi`.
   ({ context }) => lazyOpenapi(context),
-  // #225: platform-limit hints (payload sizes) and the plan setting the CPU note reads.
-  ({ context, viewRefresh, output }) => registerPlatformLimits(context, viewRefresh, output),
+  // #225: platform-limit hints (payload sizes) and the plan setting the CPU note reads. Loads when a Bynk document
+  // is open and the hints are on (#333, slice 4).
+  ({ context, viewRefresh, output }) => lazyPlatformLimits(context, viewRefresh, output),
   // #2480: share a selection or a single-file program as a playground link.
   ({ context }) => registerPlaygroundCommands(context),
   // #2470: the "Refined Type" explorer.

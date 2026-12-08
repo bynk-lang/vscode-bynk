@@ -16,7 +16,7 @@ import { decodeEval, decodeRefined, evalArgs, refinedSource, serializeNotebook, 
 import { projectRootFor } from "./projectRoots";
 import { projectRoutes } from "./routeProvider";
 import { actorClause, writeCall } from "./scenarioPromoteCore";
-import { isHttpHandler } from "./sendRequest";
+import { isHttpHandler } from "./livePanelsShell";
 import type { ViewRefresh } from "./viewRefresh";
 import { registerHandlerLens } from "./viewsCodeLens";
 import { requestWireContract } from "./wireContract";

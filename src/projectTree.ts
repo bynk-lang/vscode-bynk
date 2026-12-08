@@ -50,7 +50,7 @@ import { type PendingClass, pendingClasses, pendingLabel, runCompareShape, runWr
 import { accessibleLabel } from "./migrationStepCore";
 import { projectRootFor } from "./projectRoots";
 import type { SymbolLike } from "./refreshScheduler";
-import { isHttpHandler } from "./sendRequest";
+import { isHttpHandler } from "./livePanelsShell";
 import { inScope, mapLimit, ReloadQueue, type Scope } from "./refreshScope";
 import type { ViewRefresh } from "./viewRefresh";
 import type { ArchLoc } from "./webview/architectureTypes";

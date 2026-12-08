@@ -6,13 +6,16 @@
 // follows the cursor from agent to agent (`followScope: "owner"`), and inside
 // one agent it only moves the highlight to the handler under the cursor,
 // without re-requesting the model.
+//
+// #333 slice 4: this is part of the live panels' body (`out/features/livePanels.js`); the restore hook
+// for a panel VS Code kept across a reload is `livePanelsShell.ts`.
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { listLiveInstances, readLiveInstance } from "./agentInspect";
-import { onDidChangeDevServer } from "./devServer";
+import { onDidChangeDevServer } from "./devServerShell";
 import { commandTarget, LivePanel, type ViewTarget } from "./livePanel";
 import { modelCoverage } from "./modelCoverage";
 import type { ViewRefresh } from "./viewRefresh";
@@ -67,6 +70,7 @@ export function registerAgentStateView(
 ): LivePanel<AgentStatePayload> {
   const view = new LivePanel<AgentStatePayload>(context, {
     viewType: "bynkAgentState",
+    externalSerializer: true,
     commandLabel: "Show Agent State",
     script: "state.js",
     globalName: "__BYNK_AGENT_STATE__",

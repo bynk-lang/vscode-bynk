@@ -11,6 +11,11 @@
 // Two runtimes, one mechanism (both proven by the integration suite):
 //   - test  → `bynk test --inspect`  (Node `--inspect-brk`, type-stripped `.ts`)
 //   - dev   → `bynk dev  --inspect`  (workerd via `wrangler dev --inspector-port`)
+//
+// #333 slice 4: this is part of the dev server's body (`out/features/devServer.js`: the two share one
+// `bynk dev` decision, DECISION C below). The configuration provider and the tracker factory VS Code
+// asks for are `debugShell.ts`, which loads the body on the first resolve; this hands the shell the
+// provider's logic and the tracker's through `DebugBody`.
 
 import { ChildProcess } from "node:child_process";
 import * as fs from "node:fs/promises";
@@ -24,28 +29,12 @@ import { killTree, spawnTree } from "./proc";
 import { MISSING_CWD } from "./procCore";
 import { bynkPath } from "./tasks";
 import { BYNK_DESCRIPTION_GENERATOR } from "./debugValues";
-import { devServerRunning, stopDevServer } from "./devServer";
+import { type DebugBody, type DebugFilter, bynkKey } from "./debugShell";
+import { devServerRunning, stopDevServer } from "./devServerShell";
 import { launchFailureAction } from "./cliCore";
 import { rejectsSets, type DriverSupport } from "./testStream";
 import { offerDoctor, reportBynkNotFound } from "./doctor";
 import { renderBynkValue, relabelBynkLocals } from "./semanticValues";
-
-const BYNK_TYPE = "bynk";
-
-/** A Bynk-launched debug session, or a descendant of one — js-debug spawns a child
- *  session for the debuggee, and only the parent we configured carries the marker. */
-function isBynkSession(session: vscode.DebugSession | undefined): boolean {
-  return bynkKey(session) !== undefined;
-}
-
-/** The `__bynkChild` marker of a session or its nearest Bynk ancestor (the cache key). */
-function bynkKey(session: vscode.DebugSession | undefined): string | undefined {
-  for (let s = session; s; s = s.parentSession) {
-    const k = (s.configuration as { __bynkChild?: string })?.__bynkChild;
-    if (k) return k;
-  }
-  return undefined;
-}
 
 // Slice 3 (ADR 0105): per-session `{ emitted-fn → Bynk operation label }` maps, loaded
 // from the `*.bynkdbg.json` sidecars `bynk-emit` writes, used to relabel stack frames.
@@ -104,68 +93,14 @@ const SKIP_FILES = [
   "**/node_modules/**",
 ];
 
-export function registerDebug(context: vscode.ExtensionContext, driverSupport: DriverSupport): void {
+export function registerDebug(context: vscode.ExtensionContext, driverSupport: DriverSupport): DebugBody {
   // Each delegated `pwa-node` attach session is backed by a CLI child process
   // (bynkc/bynk → node/wrangler). Track it so terminating the debug session tears
   // the whole process group down — otherwise the inspected runtime is orphaned.
   const children = new Map<string, ChildProcess>();
+  const provider = new BynkDebugProvider(children, driverSupport);
 
   context.subscriptions.push(
-    vscode.debug.registerDebugConfigurationProvider(
-      BYNK_TYPE,
-      new BynkDebugProvider(children, driverSupport),
-    ),
-    // The test path stops at the runtime entry (see `stopOnEntry` in the resolved
-    // config) so js-debug binds pending `.bynk` breakpoints before any module
-    // runs. That entry pause is the toolchain's, not the user's — auto-resume it,
-    // only on our delegated sessions and only the `entry` reason, so the session
-    // runs straight to the breakpoints the user set. Safe now: the entry stop
-    // arrives *after* the attach is fully configured (no race), unlike a bare
-    // resume on attach.
-    vscode.debug.registerDebugAdapterTrackerFactory("*", {
-      createDebugAdapterTracker(session: vscode.DebugSession) {
-        // js-debug runs the debuggee in a *child* session (the parent is the one we
-        // configured), so match the session or any ancestor carrying our marker.
-        if (!isBynkSession(session)) {
-          return undefined;
-        }
-        return {
-          onDidSendMessage(m: any) {
-            // (1) Auto-resume the toolchain entry pause (test path) — see above.
-            if (m?.type === "event" && m.event === "stopped" && m.body?.reason === "entry") {
-              void session.customRequest("continue", { threadId: m.body.threadId ?? 0 });
-              return;
-            }
-            // (2) Slice 5/ADR 0105 D2: rewrite value previews into Bynk vocabulary,
-            // editor-side, in the response stream — runtime-agnostic, so it covers
-            // workerd too (where slice 5's in-debuggee generator can't run). Idempotent
-            // on already-rendered values, so it composes harmlessly with the generator.
-            if (m?.type !== "response" || !m.body || !semanticValuesEnabled()) return;
-            if (m.command === "variables" && Array.isArray(m.body.variables)) {
-              for (const v of m.body.variables) {
-                if (typeof v?.value === "string") v.value = renderBynkValue(v.value); // slice 1
-              }
-              // Slice 2: regroup the frame into Bynk structure (capabilities, state).
-              m.body.variables = relabelBynkLocals(m.body.variables);
-            } else if (m.command === "evaluate" && typeof m.body.result === "string") {
-              m.body.result = renderBynkValue(m.body.result);
-            } else if (m.command === "stackTrace" && Array.isArray(m.body.stackFrames)) {
-              // Slice 3: name a `.bynk` handler frame by its Bynk operation (`GET "/"`)
-              // instead of the emitted JS function (`http_GET`), from the sidecar map.
-              const labels = sidecarLabels.get(bynkKey(session) ?? "");
-              if (labels) {
-                for (const f of m.body.stackFrames) {
-                  if (typeof f?.name === "string" && /\.bynk$/.test(f.source?.path ?? "")) {
-                    const label = labels.get(f.name);
-                    if (label) f.name = label;
-                  }
-                }
-              }
-            }
-          },
-        };
-      },
-    }),
     // Slice 3: load the handler-label sidecars for a Bynk session when it starts,
     // so the synchronous stackTrace relabel above has them when a breakpoint hits.
     vscode.debug.onDidStartDebugSession((s) => {
@@ -190,37 +125,54 @@ export function registerDebug(context: vscode.ExtensionContext, driverSupport: D
       },
     },
   );
+  return {
+    resolveDebugConfiguration: (folder, config) => provider.resolveDebugConfiguration(folder, config),
+    tracker: (session) => adapterTracker(session),
+  };
 }
 
-/** Start a Bynk test-debug session at `root`: shells `bynk test --inspect`,
- *  attaches, and a breakpoint in a test body or the code it exercises pauses.
- *  The Test Explorer's Debug profile (testing.ts) routes here via `startDebugging`.
- *  v0.127: an optional `caseName` filters the run to a single case (`--case`) —
- *  the per-case `Debug Test` lens. */
-export async function debugBynkTests(filter?: string | DebugFilter): Promise<void> {
-  const { caseName, suites, cases } = typeof filter === "string" ? { caseName: filter } : (filter ?? {});
-  const several = (suites?.length ?? 0) + (cases?.length ?? 0) > 0;
-  await vscode.debug.startDebugging(undefined, {
-    type: BYNK_TYPE,
-    request: "launch",
-    name: caseName
-      ? `Debug Bynk test: ${caseName}`
-      : several
-        ? "Debug selected Bynk tests"
-        : "Debug Bynk tests",
-    mode: "test",
-    caseName,
-    suites,
-    cases,
-  });
-}
-
-/** Which tests a debug run is narrowed to: one case by name, or a set of suites and
- *  cases (a repeatable `--suite` and `--case`, which combine as "and"). */
-export interface DebugFilter {
-  caseName?: string;
-  suites?: string[];
-  cases?: string[];
+/** The tracker for a Bynk session (the shell has checked it is one). */
+function adapterTracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
+  return {
+    onDidSendMessage(m: any) {
+      // (1) Auto-resume the toolchain entry pause (test path): the test path stops at the runtime
+      // entry (see `stopOnEntry` in the resolved config) so js-debug binds pending `.bynk`
+      // breakpoints before any module runs. That entry pause is the toolchain's, not the user's.
+      // Only the `entry` reason on our delegated sessions, so the session runs straight to the
+      // breakpoints the user set. Safe now: the entry stop arrives *after* the attach is fully
+      // configured (no race), unlike a bare resume on attach.
+      if (m?.type === "event" && m.event === "stopped" && m.body?.reason === "entry") {
+        void session.customRequest("continue", { threadId: m.body.threadId ?? 0 });
+        return;
+      }
+      // (2) Slice 5/ADR 0105 D2: rewrite value previews into Bynk vocabulary,
+      // editor-side, in the response stream — runtime-agnostic, so it covers
+      // workerd too (where slice 5's in-debuggee generator can't run). Idempotent
+      // on already-rendered values, so it composes harmlessly with the generator.
+      if (m?.type !== "response" || !m.body || !semanticValuesEnabled()) return;
+      if (m.command === "variables" && Array.isArray(m.body.variables)) {
+        for (const v of m.body.variables) {
+          if (typeof v?.value === "string") v.value = renderBynkValue(v.value); // slice 1
+        }
+        // Slice 2: regroup the frame into Bynk structure (capabilities, state).
+        m.body.variables = relabelBynkLocals(m.body.variables);
+      } else if (m.command === "evaluate" && typeof m.body.result === "string") {
+        m.body.result = renderBynkValue(m.body.result);
+      } else if (m.command === "stackTrace" && Array.isArray(m.body.stackFrames)) {
+        // Slice 3: name a `.bynk` handler frame by its Bynk operation (`GET "/"`)
+        // instead of the emitted JS function (`http_GET`), from the sidecar map.
+        const labels = sidecarLabels.get(bynkKey(session) ?? "");
+        if (labels) {
+          for (const f of m.body.stackFrames) {
+            if (typeof f?.name === "string" && /\.bynk$/.test(f.source?.path ?? "")) {
+              const label = labels.get(f.name);
+              if (label) f.name = label;
+            }
+          }
+        }
+      }
+    },
+  };
 }
 
 function stringList(v: unknown): string[] | undefined {

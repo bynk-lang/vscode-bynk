@@ -17,7 +17,7 @@ import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import { devServerState } from "./devServer";
+import { devServerState } from "./devServerShell";
 import { checkSuiteInCopy } from "./promoteCheck";
 import { describeDiagnostic } from "./richDiagnostics";
 import { handlerSymbols } from "./refreshScheduler";
@@ -60,7 +60,8 @@ import { promote as promoteScenario, summarise, type PromoteRoute } from "./scen
 import { devTarget } from "./sendRequestCore";
 import type { WorkerGroup } from "./contextNames";
 import { workerGroupsFor } from "./workerGroupsStore";
-import { fetchFailure, isHttpHandler, isTextual, readBody, targetProblem, TIMEOUT_MS } from "./sendRequest";
+import { isHttpHandler } from "./livePanelsShell";
+import { fetchFailure, isTextual, readBody, targetProblem, TIMEOUT_MS } from "./sendRequestHttp";
 import { type RouteSet, setRouteProvider } from "./routeProvider";
 import type { ViewRefresh } from "./viewRefresh";
 import { requestWireContract } from "./wireContract";

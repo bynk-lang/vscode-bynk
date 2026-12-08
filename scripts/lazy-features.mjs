@@ -10,6 +10,10 @@
 // exporting only the names the bodies take (as for any shared module). Keep this short: each entry is
 // bytes in `extension.js` that the lazy bodies need.
 export const coreKeeps = [
+  // The Worker groups of a project and the context names the bodies read them by (#333, slice 4): Send Request
+  // (`livePanels`), the scenario runner, the deploy family, the deployment diagram, the production watch and Revert
+  // each take them. Until slice 4 the eager Send Request panel kept them in the core; without it, each body bundled a copy.
+  "src/contextNames.ts",
   "src/deployPlan.ts",
   "src/ledgerDriftCore.ts",
   "src/pickEnvironment.ts",
@@ -17,15 +21,24 @@ export const coreKeeps = [
   "src/planRunner.ts",
   // The last whole-project test run: `testRun.ts` (the testing body) records it, `deployReadiness.ts` (the deploy body) reads it.
   "src/testResults.ts",
+  // How a request is sent and its answer worded (#333, slice 4): Send Request (`livePanels`) and the scenario runner both send
+  // requests this way. Stateless, 1.2 KiB; a copy in each body would take `scenario.js` over its budget.
+  "src/sendRequestHttp.ts",
+  "src/workerGroups.ts",
+  "src/workerGroupsStore.ts",
 ];
 
 export const lazyFeatures = [
+  { name: "approvals", entry: "src/approveRequirements.ts" },
   { name: "chatParticipant", entry: "src/chatParticipant.ts" },
   { name: "deploy", entry: "src/deployBody.ts" },
   { name: "deploymentDiagram", entry: "src/deploymentDiagram.ts" },
+  { name: "devServer", entry: "src/devServerBody.ts" },
+  { name: "livePanels", entry: "src/livePanelsBody.ts" },
   { name: "modelDiff", entry: "src/modelDiff.ts" },
   { name: "notebook", entry: "src/notebook.ts" },
   { name: "openapi", entry: "src/openapi.ts" },
+  { name: "platformLimits", entry: "src/platformLimits.ts" },
   { name: "productionWatch", entry: "src/tailHub.ts" },
   { name: "projectTree", entry: "src/projectTree.ts" },
   { name: "revert", entry: "src/revert.ts" },

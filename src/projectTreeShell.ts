@@ -9,7 +9,7 @@
 
 import * as vscode from "vscode";
 
-import type { ApprovalState } from "./approveRequirements";
+import type { ApprovalState } from "./approvalsShell";
 import { DeferredTreeProvider } from "./deferredTreeProvider";
 import { sharedMigrationsStore } from "./migrationsStore";
 import type { ProjectNode } from "./projectTree";
@@ -55,6 +55,10 @@ export function registerProjectTreeShell(
         : undefined;
   };
   badge();
+  // A test seam (never contributed): what the view's badge shows, so a host test can check it with no approvals body loaded.
+  if (context.extensionMode === vscode.ExtensionMode.Test) {
+    context.subscriptions.push(vscode.commands.registerCommand("bynk._projectViewBadge", () => view.badge));
+  }
 
   // A manifest created or deleted moves project roots. The reload itself
   // comes through the hub, which watches `.bynk`/`bynk.toml` changes made
