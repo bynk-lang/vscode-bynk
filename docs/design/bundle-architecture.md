@@ -1,8 +1,8 @@
 # Bundle architecture: where the bytes go, and a plan for lasting headroom
 
-Status: **proposal for the maintainer's approval (#333, phase 1: measure and plan).** No source
-code changes here, only a measurement script (`scripts/measure-bundle.mjs`) and an opt-in
-metafile switch in `scripts/build.mjs`. Refactoring starts when this plan is agreed.
+Status: **agreed by the maintainer on 8 December 2026** (#333, phase 1: measure and plan). This
+change holds only the plan, a measurement script (`scripts/measure-bundle.mjs`) and an opt-in
+metafile switch in `scripts/build.mjs`. Refactoring follows slice by slice, in later PRs.
 
 All numbers are from `main` at `3f60cc7` (bynk v0.915.0 pin), esbuild 0.28, measured on 8 December
 2026 with `node scripts/measure-bundle.mjs --activation`. KiB means 1024 bytes of minified output.
@@ -427,9 +427,14 @@ means the integration suite (`npm test`, VS Code 1.145 under xvfb) as well as th
 | 10 | **A shared runtime for the diagram pages** and a shared `markdown-it` (2.3) | 0 | **~330 to 430** | Medium: every page's first paint depends on a script load order | The webview tests, every page opened in the host; CSP unchanged (the shared script is under `localResourceRoots` like `elk.js`) |
 | 11 | **Reset the budgets** to the measurements plus the policy's headroom, replace the comment history | | | None | `check-bundle.mjs` passes at the new numbers |
 
-Slices 2 to 8 are independent of 9 and 10, and 9 and 10 only touch the total. They can run in parallel
-lanes if their files do not overlap (slices 2, 3 and 4 touch `features.ts` and `extension.ts`, which is
+Slices 2 to 8 are independent of 9 and 10, and 9 and 10 only touch the total. **Slices 9 and 10 run in
+parallel with slices 1 to 8** (agreed, section 7), in their own lanes, since their files do not overlap (slices 2, 3 and 4 touch `features.ts` and `extension.ts`, which is
 where the conflicts will be).
+
+**Spike (separate, non-blocking): ESM core and features.** Whether the extension host loads an ESM
+entry and whether `import()` works from a CommonJS stub on `engines.vscode` `^1.145.0` (2.3). It has no
+slice number because no slice waits for it; its result is a note, and only a later proposal would change
+the architecture.
 
 **Activation time** is measured with three instruments, so no slice is judged on bytes alone:
 
@@ -480,11 +485,12 @@ where the conflicts will be).
   (testing). They will be replaced by measurements as slices land, and the targets in section 4 are
   reviewed after slice 4, when about half of it is known.
 
-## 7. Decisions for the maintainer
+## 7. Decisions (8 December 2026)
 
-1. Agree the targets and the policy in section 4 (700 KiB / 740 KiB budget; 3050 / 3200 total).
-2. Agree the CI check (an allowlist of eager modules) as the way to stop creep, or name a lighter rule.
-3. Agree the order of slices 0 to 11, and whether slices 9 and 10 (the total, not the start-up path) go
-   in this lane or a later one.
-4. For slice 10, a shared runtime script (recommended) or ESM pages with `splitting`.
-5. Whether to open the spike on an ESM core and features (2.3). Nothing above needs it.
+1. Targets and policy in section 4: agreed (`extension.js` 700 KiB target and 740 KiB budget; desktop
+   total 3050 KiB target and 3200 KiB budget).
+2. The eager-module allowlist CI check: agreed.
+3. The order of slices 0 to 11: agreed. Slices 9 and 10 run in parallel with slices 1 to 8, not after them.
+4. Slice 10: the shared runtime script, not ESM pages with `splitting`.
+5. The ESM spike on the core and features (2.3): agreed. It stays a spike, and nothing in the plan
+   depends on it.
