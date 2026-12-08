@@ -183,11 +183,13 @@ describe("the lazy features' stubs match their source (#326)", () => {
     deploy: ["src/deployBody.ts", "src/deploy.ts", "src/environmentsView.ts", "src/migrationsView.ts", "src/workerSizesMeasure.ts"],
     debug: ["src/debug.ts"],
     devServer: ["src/devServer.ts"],
+    edgeCases: ["src/edgeCases.ts"],
     livePanels: ["src/sendRequest.ts", "src/agentStateView.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
     platformLimits: ["src/platformLimits.ts"],
     productionWatch: ["src/tailHub.ts"],
+    refinedExplorer: ["src/refinedExplorer.ts", "src/refinedExplorerShell.ts"],
     projectTree: ["src/projectTree.ts"],
     revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
@@ -202,7 +204,8 @@ describe("the lazy features' stubs match their source (#326)", () => {
         const text = read(f);
         return [...text.matchAll(/(?:registerLocalCommand|registerCommand)\(\s*(?:"([^"]+)"|([A-Z_]+)\b)/g)].map((m) => {
           if (m[1]) return m[1];
-          const constant = new RegExp(`const ${m[2]} = "([^"]+)"`).exec(text);
+          // The constant may live in the feature's eager shell (`refinedExplorerShell.ts`).
+          const constant = [text, ...files.map(read)].map((t) => new RegExp(`const ${m[2]} = "([^"]+)"`).exec(t)).find(Boolean);
           assert.ok(constant, `${m[2]} is a constant in ${f}`);
           return constant[1];
         });

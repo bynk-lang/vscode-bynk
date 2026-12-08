@@ -34,7 +34,7 @@ import {
   type TestTarget,
 } from "./scenarioTargetsCore";
 import { projectRootFor } from "./projectRoots";
-import { stepRoute } from "./edgeCasesCore";
+import { stepRoute } from "./edgeCaseRoute";
 import { RouteCache } from "./routeCache";
 import {
   appendStep,

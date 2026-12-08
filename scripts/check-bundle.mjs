@@ -88,6 +88,9 @@ const DESKTOP_BUDGETS = {
   // #333 slice 4: the measurement plus 5%, 8 Dec 2026.
   "features/approvals.js": 12 * 1024, // target: stay under it; 10.9 KiB measured, 8 Dec 2026
   "features/debug.js": 12 * 1024, // target: stay under it; 11.2 KiB measured, 8 Dec 2026
+  // #333 slice 5: the measurement plus 5%, 8 Dec 2026.
+  "features/edgeCases.js": 18 * 1024, // target: stay under it; 16.2 KiB measured, 8 Dec 2026
+  "features/refinedExplorer.js": 8 * 1024, // target: stay under it; 7.3 KiB measured, 8 Dec 2026
   "features/devServer.js": 18 * 1024, // target: stay under it; 17.0 KiB measured, 8 Dec 2026
   "features/livePanels.js": 20 * 1024, // target: stay under it; 18.8 KiB measured, 8 Dec 2026 (Send Request and the agent state view)
   "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 8 Dec 2026

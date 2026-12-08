@@ -29,6 +29,9 @@ export const LAZY_COMMANDS = {
   ],
   // The Send Request panel and the agent state view (#333, slice 4).
   livePanels: ["bynk._sendRequestSend", "bynk._sendRequestPayload", "bynk.sendRequest", "bynk._readLiveInstance", "bynk.showAgentState"],
+  // Generate Edge Cases and the refined-type explorer (#333, slice 5).
+  edgeCases: ["bynk.generateEdgeCases"],
+  refinedExplorer: ["bynk.exploreRefinedType"],
   openapi: ["bynk.exportOpenapi"],
   // The platform-limit hints (#333, slice 4) register no command: `lazyPlatformLimits` loads them when a Bynk document is open.
   platformLimits: [],
