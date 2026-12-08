@@ -13,6 +13,7 @@
 import * as vscode from "vscode";
 
 import { isAllowedScheme } from "./sequenceMessages";
+import { runtimeUrlsFor } from "./webviewRuntimesCore";
 
 /** A serialisable range a webview posts back for click-to-code (never a real
  *  `vscode.Range` — a webview has no access to the `vscode` module). */
@@ -123,8 +124,6 @@ export async function openExternalHref(href: string): Promise<void> {
 export function renderWebviewHtml(opts: {
   webview: vscode.Webview;
   scriptUri: vscode.Uri;
-  /** Scripts loaded before `scriptUri`, in order (a shared vendor bundle). */
-  vendorScriptUris?: vscode.Uri[];
   nonce: string;
   title: string;
   /** The `window.<globalName>` the bundle reads its payload from. */
@@ -136,9 +135,11 @@ export function renderWebviewHtml(opts: {
   /** Extra CSS for the page body (beyond the shared base). */
   bodyCss?: string;
 }): string {
-  const { webview, scriptUri, vendorScriptUris, nonce, title, globalName, payload, view, bodyCss } = opts;
-  const vendorTags = (vendorScriptUris ?? [])
-    .map((uri) => `<script nonce="${nonce}" src="${uri.toString()}"></script>\n`)
+  const { webview, scriptUri, nonce, title, globalName, payload, view, bodyCss } = opts;
+  // The scripts the page shares with others (ELK, the diagram engine, markdown-it) load first, under the
+  // same nonce and from the same `out/` folder (`webviewRuntimesCore.ts`); a page missing one shows an error.
+  const vendorTags = runtimeUrlsFor(scriptUri.toString())
+    .map((url) => `<script nonce="${nonce}" src="${url}"></script>\n`)
     .join("");
   const payloadJson = JSON.stringify(payload).replace(/</g, "\\u003c");
   const viewJson = JSON.stringify(view ?? null).replace(/</g, "\\u003c");

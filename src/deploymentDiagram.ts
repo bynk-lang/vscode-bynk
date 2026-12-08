@@ -379,7 +379,6 @@ export function registerDeploymentDiagram(
     const initial: DeploymentUpdate = { type: "deployment", payload, planning: true };
     created.webview.html = renderWebviewHtml({
       webview: created.webview,
-      vendorScriptUris: [created.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "elk.js"))],
       scriptUri: created.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "deployment.js")),
       nonce: getNonce(),
       title: "Bynk: Deployment Diagram",

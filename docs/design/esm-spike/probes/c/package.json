@@ -1,0 +1,1 @@
+{"name":"c","publisher":"spike","version":"0.0.1","engines":{"vscode":"^1.145.0"},"main":"./ext.mjs","activationEvents":["onStartupFinished"]}
