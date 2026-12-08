@@ -137,37 +137,6 @@ describe("lazily loaded features, first use (#326)", () => {
     }
   });
 
-  it("the approvals' body is not loaded, the Project view's badge says nothing is pending, and a pending report loads it (#333)", async function () {
-    if (process.platform === "win32") this.skip();
-    this.timeout(90_000);
-    const marker = "what awaits approval changed while you were reviewing";
-    assert.ok(!core().includes(marker), "extension.js carries the approvals body");
-    assert.ok(body("approvals").includes(marker), "features/approvals.js holds the approvals body");
-    // The dev server test above started a session whose output reported nothing: a driver's output without the code loads nothing.
-    assert.ok(!(await loaded()).includes("approvals"), "the approvals body is not loaded yet");
-    assert.strictEqual(await vscode.commands.executeCommand("bynk._projectViewBadge"), undefined, "no badge without the body");
-    // A failing rebuild whose output reports an unapproved requirement is the cue: the body loads, reads the listing and the badge follows.
-    const fake = await useFakeBynk();
-    process.env.BYNK_FAKE_DEV = "rebuilds";
-    process.env.BYNK_FAKE_APPROVE = "pending";
-    try {
-      await vscode.commands.executeCommand("bynk.startDevServer");
-      await waitFor(loaded, (v): v is string[] => v.includes("approvals"), "the approvals to load", 60_000);
-      const badge = await waitFor(
-        () => vscode.commands.executeCommand<{ value: number } | undefined>("bynk._projectViewBadge"),
-        (b): b is { value: number } => b?.value === 2,
-        "the badge to show two pending packages",
-        30_000,
-      );
-      assert.strictEqual(badge.value, 2);
-    } finally {
-      await vscode.commands.executeCommand("bynk.stopDevServer");
-      delete process.env.BYNK_FAKE_DEV;
-      delete process.env.BYNK_FAKE_APPROVE;
-      await fake.restore();
-    }
-  });
-
   it("the live panels' body is not in extension.js, and a restored Send Request or agent state panel loads it and is adopted (#333)", async function () {
     this.timeout(60_000);
     const markers = ["Send Request needs a .bynk file open", "no agent found at the cursor"];
@@ -273,5 +242,50 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.ok((await loaded()).includes("productionWatch"));
     // The eager Production Errors view is registered from activation, loaded or not.
     await vscode.commands.executeCommand("bynk.productionErrors.focus");
+  });
+
+  // Last: it leaves the stand-in driver's state behind it for the other suites, so the tests that follow cannot be affected.
+  it("the approvals' body is not loaded, the Project view's badge says nothing is pending, and a pending report loads it (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(90_000);
+    const marker = "what awaits approval changed while you were reviewing";
+    assert.ok(!core().includes(marker), "extension.js carries the approvals body");
+    assert.ok(body("approvals").includes(marker), "features/approvals.js holds the approvals body");
+    // The dev server test above started a session whose output reported nothing: a driver's output without the code loads nothing.
+    assert.ok(!(await loaded()).includes("approvals"), "the approvals body is not loaded yet");
+    assert.strictEqual(await vscode.commands.executeCommand("bynk._projectViewBadge"), undefined, "no badge without the body");
+    // A failing rebuild whose output reports an unapproved requirement is the cue: the body loads, reads the listing and the badge follows.
+    const fake = await useFakeBynk();
+    process.env.BYNK_FAKE_DEV = "rebuilds";
+    process.env.BYNK_FAKE_APPROVE = "pending";
+    try {
+      await vscode.commands.executeCommand("bynk.startDevServer");
+      await waitFor(loaded, (v): v is string[] => v.includes("approvals"), "the approvals to load", 60_000);
+      const badge = await waitFor(
+        () => vscode.commands.executeCommand<{ value: number } | undefined>("bynk._projectViewBadge"),
+        (b): b is { value: number } => b?.value === 2,
+        "the badge to show two pending packages",
+        30_000,
+      );
+      assert.strictEqual(badge.value, 2);
+    } finally {
+      await vscode.commands.executeCommand("bynk.stopDevServer");
+      delete process.env.BYNK_FAKE_DEV;
+      delete process.env.BYNK_FAKE_APPROVE;
+      try {
+        // Leave nothing pending for the suites after this one (they assert on Problems and the fake's log): approving the
+        // stand-in's packages makes the driver's next listing empty, which clears the entries and the badge.
+        await vscode.commands.executeCommand("bynk.approveRequirements");
+        await vscode.commands.executeCommand("bynk._approveAction", "approveAll", {}, true);
+        await waitFor(
+          () => vscode.languages.getDiagnostics().flatMap(([, ds]) => ds).filter((d) => d.source === "bynk approve").length,
+          (n): n is 0 => n === 0,
+          "the pending entries to clear",
+          30_000,
+        );
+      } finally {
+        await fake.restore(); // even when the clean-up fails, or the stand-in driver stays configured for the next run
+      }
+    }
   });
 });
