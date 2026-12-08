@@ -9,6 +9,10 @@
 // the total. Mermaid left the extension in that slice; `out/mermaid.js` coming
 // back, or a page bundling its own ELK, fails here.
 //
+// It also holds the core to `scripts/eager-modules.json` (#333): a `src/` module that
+// `out/extension.js` newly holds, or one past its allowance, fails the build until it is put
+// behind `lazyFeature` or listed there with a reason (`scripts/eager-check.mjs`).
+//
 // With `--web` it checks the web extension (#2102) instead: the browser entry
 // may require only `vscode`, the worker nothing at all (a browser has no Node
 // builtins to fall back on), and the two bundles and the wasm module stay within
@@ -18,6 +22,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 
 import { lazyFeatures } from "./lazy-features.mjs";
+import { checkEagerModules, checkWebShared, staleEagerEntries } from "./eager-check.mjs";
 import { onDemandBundles } from "./server-bundles.mjs";
 
 const featureBundles = [...lazyFeatures, ...onDemandBundles];
@@ -52,108 +57,67 @@ function checkNode() {
 
   console.log("Bundle OK — only Node builtins + `vscode` are external.");
   checkDesktopBudgets();
+  checkEagerCore();
 }
 
-// Desktop budgets in bytes, minified. Raise one deliberately, in the PR that
-// needs it. A page is small because ELK, the diagram engine and markdown-it are
-// shared: a page over budget is usually one that bundled its own copy (see
-// `sharedElk` and the runtimes in build.mjs).
+// Desktop budgets in bytes, minified: one line each with its target, its measurement and the date
+// (the history of raises is in git). A feature PR does not raise a budget; see
+// docs/design/bundle-architecture.md section 4. A page is small because ELK, the diagram engine and
+// markdown-it are shared: a page over budget is usually one that bundled its own copy (see `sharedElk`
+// and the runtimes in build.mjs).
 const DESKTOP_BUDGETS = {
   // A page not named below. The ten pages that share the diagram engine, ELK and markdown-it (#333,
-  // slice 10) have their own budget: the measurement plus 5%, 8 December 2026.
-  page: 64 * 1024,
-  "architecture.js": 14 * 1024, // 12.5 KiB
-  "component.js": 11 * 1024, // 10.0 KiB
-  "deployment.js": 33 * 1024, // 30.6 KiB
-  "docview.js": 5 * 1024, // 4.7 KiB: markdown-it is in `runtime-markdown.js`
-  "domain.js": 31 * 1024, // 28.7 KiB
-  "explainview.js": 2 * 1024, // 1.3 KiB: markdown-it is in `runtime-markdown.js`
-  "model-diff.js": 5 * 1024, // 3.9 KiB
-  "state.js": 18 * 1024, // 16.6 KiB
-  "timing.js": 22 * 1024, // 20.0 KiB
-  "webview.js": 37 * 1024, // 35.0 KiB
+  // slice 10) have their own budget: the measurement plus 5%, 8 Dec 2026.
+  page: 64 * 1024, // target: stay under it
+  "architecture.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
+  "component.js": 11 * 1024, // target: stay under it; 10.0 KiB measured, 8 Dec 2026
+  "deployment.js": 33 * 1024, // target: stay under it; 30.6 KiB measured, 8 Dec 2026
+  "docview.js": 5 * 1024, // target: stay under it; 4.7 KiB measured, 8 Dec 2026
+  "domain.js": 31 * 1024, // target: stay under it; 28.7 KiB measured, 8 Dec 2026
+  "explainview.js": 2 * 1024, // target: stay under it; 1.3 KiB measured, 8 Dec 2026
+  "model-diff.js": 5 * 1024, // target: stay under it; 3.9 KiB measured, 8 Dec 2026
+  "state.js": 18 * 1024, // target: stay under it; 16.6 KiB measured, 8 Dec 2026
+  "timing.js": 22 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
+  "webview.js": 37 * 1024, // target: stay under it; 35.0 KiB measured, 8 Dec 2026
   // The scripts the pages load first (`src/webviewRuntimesCore.ts`): `src/diagram/*` and what only it
   // needs, and `markdown-it` with its dependencies. Each was a copy in every page that used it.
-  "runtime-diagram.js": 75 * 1024, // 71.1 KiB
-  "runtime-markdown.js": 103 * 1024, // 97.3 KiB
-  "elk.js": 1792 * 1024, // elkjs 0.12 is ~1.45 MiB
-  // 1032 KiB (was 1024): the deployment diagram's overlay (#266) adds ~5 KiB of host
-  // logic (skeleton, drift, stale rules and watchers); main was 1021 KiB.
-  // 1040 KiB (was 1032): the diagram's hooks for #222 and #226 (#268) add ~5.5 KiB of host
-  // logic (the versions overlay, the revert action's guards, and the revert preset
-  // validation that closes a gap in `bynk.revert`); main was 1031 KiB.
-  // 1056 KiB (was 1040): contract-aware rename (#227, slice 1) adds ~13 KiB of host logic
-  // (the classifier and lock reader from slice 0 now reach the bundle, the modal copy, the
-  // rename middleware); main was 1038 KiB.
-  // 1064 KiB (was 1056): field `replaces` in the rename (#227, slice 2) adds ~8 KiB of host
-  // logic (the single-line insertion scan, the `bynk/lockedSymbol` reader and its
-  // decision table, the field offer); main was 1056 KiB.
-  // 1072 KiB (was 1064): writing the migration step (#228, slice 1) adds ~7 KiB of host
-  // logic (the state classifier, the action picker and its edit guards, the hole finder,
-  // the lock reader, the pending rows and the command); main was 1064 KiB.
-  // 1074 KiB (was 1072): the accepted and recorded states of the migration step (#228, slice 2)
-  // add ~1.5 KiB of host logic (the per-class tracker and its two messages, and the loop
-  // that reads each class's state on a refresh); main was 1072 KiB.
-  // 1076 KiB (was 1074): the locked-shape document for a server without the step action
-  // (#228, slice 3), the code-action retry and the read-order guard add ~1.5 KiB of host
-  // logic; main was 1074 KiB.
-  // 1088 KiB (was 1076): Rename with replaces and Compare Stored Shape (#228, slice 4) add
-  // host logic (the strict readers of the diagnostic's data and of `bynk/agentShape`, the
-  // offer rules, the insertion lookup, the diff documents and the two commands); the branch
-  // measured 1083 KiB in CI, with main under its 1076 KiB budget.
-  // 1112 KiB (was 1088): the production watch (#223/#224, slice 1) adds ~22 KiB of host logic
-  // (the event parser, redaction, groups and stream core from slice 0 now reach the bundle, with
-  // the session, the hub, the consent text and the status bar), all in `tailHub.ts`,
-  // `tailSession.ts` and the `tail*Core.ts` modules so it is easy to move out later. Main is
-  // 1087 KiB and the branch merged with it 1109 KiB; 1096 and 1104 KiB were not enough.
-  // 1120 KiB (was 1112): the production errors on the Problems panel, a code lens and a tree
-  // (#223, slice 2) add ~8 KiB of host logic (`tailProblemsCore.ts`, `tailProblems.ts`); main is
-  // 1110 KiB and the branch 1118 KiB. The tail code stays in its own modules, easy to move out later.
-  // 1128 KiB (was 1120): the domain model (#220, slice 2) adds ~1.5 KiB of host logic (the
-  // command, the panel's request and the capability check; the page parses the answer, so the
-  // core stays out of the host); main is about 1119 KiB and the branch merged with it 1120.4 KiB.
-  // 1136 KiB (was 1128): production request traces in the sequence overlay and the timing diagram
-  // (#224, slice 4) add ~9 KiB of host logic (the two trace stores and their keys, the source filter,
-  // the sampling reader and its notes, the traces command); main is 1119 KiB and the branch merged
-  // with it 1128.2 KiB, just over. The tail code stays in its own modules, easy to move out later.
-  // #326: the large, rarely used features moved out of `extension.js` into `out/features/`, each
-  // loaded with `require` on first use (`src/lazyFeature.ts`), so `extension.js` is the budget of
-  // what every session parses. The feature bundles are budgeted below, each with ~10% to grow
-  // before its next raise; the total stays where it was, so the split cannot hide growth.
-  // Slice 1 moves the model diff, the deployment diagram, the notebook and request scenarios:
-  // `extension.js` 1136 KiB (1043.6 KiB measured) to 1052 KiB.
-  // Slice 2 moves the @bynk chat participant's handler, Revert and Export OpenAPI: 1052 KiB to
-  // 1026 KiB (1018.4 KiB measured). Only what VS Code can do without loading a feature moves:
-  // a feature with a tree view, a status bar item, a provider or an exported API others read
-  // keeps that part eager, which is why most of the remaining bundle is not splittable by a stub.
-  // Slice 3 moves the production watch's hub, sessions, status bar item and commands (the
-  // Problems entries, lens and tree stay eager over an idle hub): 1026 KiB to 998 KiB (991.0 KiB
-  // measured), 12.3% below the 1130 KiB this started from. Testing, the project tree and the other
-  // refactors are in #333.
-  // Testing (#333) moves its run, debug and coverage handlers, discovery, seeds and commands out; the
-  // controller, its profiles and the discovery triggers stay eager: 998 KiB to 970 KiB (968.0 KiB
-  // measured, from 997.0 KiB). The room it freed is kept, not spent: the next raise is deliberate.
-  "extension.js": 970 * 1024,
-  // 40 KiB (was 30): the watch's slice 6 (#328) adds event-time ordering and de-duplication, overload
-  // spans, one run for several Workers and the new tail fields: 26.8 KiB to 35.2 KiB measured. It is
-  // lazy, so `extension.js` is not the budget it grows (996.6 KiB, 0.8 KiB more, for `requestTraceCore`'s fields).
-  "features/productionWatch.js": 40 * 1024,
-  "features/chatParticipant.js": 20 * 1024, // 18.3 KiB measured
-  "features/openapi.js": 4 * 1024, // 2.9 KiB
-  "features/revert.js": 14 * 1024, // 12.5 KiB
-  "features/deploymentDiagram.js": 32 * 1024, // 29.5 KiB measured (23.6 KiB when split; main has grown it)
-  "features/lmBook.js": 8 * 1024, // the hosted Book search (#299), loaded only when the installed bynk has no Book bundle
-  "features/lmArchitecture.js": 6 * 1024, // `bynk_get_architecture`'s context and event expansion (#344), loaded only when one is given
-  "features/modelDiff.js": 24 * 1024, // 20.0 KiB
-  "features/notebook.js": 52 * 1024, // 47.4 KiB
-  "features/scenario.js": 32 * 1024, // 28.5 KiB
-  "features/testing.js": 36 * 1024, // 32.7 KiB measured: the Test Explorer's handlers, discovery and commands (#333)
-  // #272: the wasm language server's host for virtual folders on desktop. Loaded only when a
-  // workspace folder is virtual, so `extension.js` does not grow for it. The client is the core's
-  // (#333 slice 9), so this holds only the worker host, the project reader and two transports.
-  "features/virtualServer.js": 10 * 1024, // 9.1 KiB measured (409.5 before it shared the client), plus the policy's 5%
-  total: 3840 * 1024,
+  "runtime-diagram.js": 75 * 1024, // target: stay under it; 71.1 KiB measured, 8 Dec 2026
+  "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 8 Dec 2026
+  "elk.js": 1792 * 1024, // target: 1536 KiB budget at slice 11; 1461.4 KiB measured, 8 Dec 2026
+  "extension.js": 970 * 1024, // target: ~700 KiB, budget 740 at slice 11; 968.7 KiB measured, 8 Dec 2026
+  "features/productionWatch.js": 40 * 1024, // target: stay under it; 37.6 KiB measured, 8 Dec 2026
+  "features/chatParticipant.js": 20 * 1024, // target: stay under it; 18.3 KiB measured, 8 Dec 2026
+  "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 8 Dec 2026
+  "features/revert.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
+  "features/deploymentDiagram.js": 32 * 1024, // target: stay under it; 29.5 KiB measured, 8 Dec 2026
+  "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 8 Dec 2026
+  "features/lmArchitecture.js": 6 * 1024, // target: stay under it; 3.3 KiB measured, 8 Dec 2026
+  "features/modelDiff.js": 24 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
+  "features/notebook.js": 52 * 1024, // target: stay under it; 48.1 KiB measured, 8 Dec 2026
+  "features/scenario.js": 32 * 1024, // target: stay under it; 30.9 KiB measured, 8 Dec 2026
+  "features/testing.js": 36 * 1024, // target: stay under it; 32.6 KiB measured, 8 Dec 2026
+  // #272: loaded only for a virtual folder; since slice 9 (#333) it runs on the core's language client.
+  "features/virtualServer.js": 10 * 1024, // target: stay under it; 9.3 KiB measured, 8 Dec 2026
+  total: 3840 * 1024, // target: ~3050 KiB, budget 3200 at slice 11; 3045.4 KiB measured, 8 Dec 2026
 };
+
+/** The core's module list from `scripts/build.mjs`, and what `scripts/eager-modules.json` allows. */
+function checkEagerCore() {
+  const metaFile = new URL("../.bundle-meta/extension.json", import.meta.url);
+  if (!existsSync(metaFile)) {
+    console.error(".bundle-meta/extension.json is missing. Run `npm run build` (a `--watch` build does not write it).");
+    process.exit(1);
+  }
+  const meta = JSON.parse(readFileSync(metaFile, "utf8"));
+  const allow = JSON.parse(readFileSync(new URL("./eager-modules.json", import.meta.url), "utf8"));
+  const problems = checkEagerModules(meta, allow, DESKTOP_BUDGETS["extension.js"]);
+  for (const file of staleEagerEntries(meta, allow)) console.log(`note: ${file} is no longer in the core; remove it from scripts/eager-modules.json.`);
+  if (problems.length > 0) {
+    for (const p of problems) console.error(p);
+    process.exit(1);
+  }
+  console.log(`eager modules OK — ${Object.keys(allow).length} listed in scripts/eager-modules.json.`);
+}
 
 function checkDesktopBudgets() {
   let failed = false;
@@ -190,6 +154,31 @@ function checkDesktopBudgets() {
 // wasm-opt -Oz shrinks it further when binaryen is installed, but the budget
 // holds without it so a machine lacking wasm-opt still packages. Raise a budget
 // deliberately, in the PR that needs it.
+// The `src/` modules outside `src/web/` that the web build shares with the desktop (17 on
+// 8 Dec 2026, 18 with `webviewRuntimesCore.ts` since #368; #333). `src/web/extension.ts` is a separate entry that must not import `lazyFeature.ts`
+// (it `require`s `out/features/`), so no module on this list may reach it. A module joining the list is
+// a reviewed line; `scripts/build-web.mjs` writes `.bundle-meta/web-extension.json` for the check.
+const WEB_SHARED_MODULES = [
+  "src/bookSearchCore.ts",
+  "src/diagramHost.ts",
+  "src/domainModelCore.ts",
+  "src/inlineDoc.ts",
+  "src/inlineDocRendering.ts",
+  "src/lmBook.ts",
+  "src/lmBookWebCore.ts",
+  "src/lmRender.ts",
+  "src/lmToolsCore.ts",
+  "src/notebookCore.ts",
+  "src/notebookSerializer.ts",
+  "src/playgroundCommands.ts",
+  "src/playgroundLink.ts",
+  "src/projectRoots.ts",
+  "src/projectRootsCore.ts",
+  "src/sequenceMessages.ts",
+  "src/webviewHost.ts",
+  "src/webviewRuntimesCore.ts", // pure (no `vscode`): names the runtime scripts a page loads; webviewHost reaches it (#368)
+];
+
 const WEB_BUDGETS = {
   "web/extension.js": 600 * 1024,
   "web/server.js": 400 * 1024,
@@ -216,6 +205,10 @@ function checkWeb() {
   // #272: the shim runs in a worker thread: Node builtins only, and no `vscode` (a thread has no host API).
   const shimBad = requiresOf("web/node-worker.js").filter((n) => !builtinModules.includes(n.replace(/^node:/, "")));
   if (shimBad.length > 0) fail(`out/web/node-worker.js requires more than Node builtins: ${JSON.stringify(shimBad)}`);
+
+  const webMeta = new URL("../.bundle-meta/web-extension.json", import.meta.url);
+  if (!existsSync(webMeta)) fail(".bundle-meta/web-extension.json is missing. Run `npm run build:web`.");
+  else for (const p of checkWebShared(JSON.parse(readFileSync(webMeta, "utf8")), WEB_SHARED_MODULES)) fail(p);
 
   for (const [file, budget] of Object.entries(WEB_BUDGETS)) {
     const size = statSync(out(file)).size;

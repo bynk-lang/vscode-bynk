@@ -66,6 +66,7 @@ import { registerImpactView } from "./impactView";
 import { registerQueryView } from "./queryView";
 import { activeProjectRoot, watchProjectRoots } from "./projectRoots";
 import type { LivePanel } from "./livePanel";
+import { activationLine, activationMs, recordActivation } from "./activationTimingCore";
 
 let client: LanguageClient | undefined;
 /** #31: every start and restart goes through this, one at a time. */
@@ -76,7 +77,21 @@ let serverItem: vscode.StatusBarItem | undefined;
 /** #2093: the refresh hub shared by every model view (and their cache). */
 let viewRefresh: ViewRefresh | undefined;
 
+/**
+ * #333: times `activateExtension`, logs `activated in N ms` to the Bynk LSP channel and exposes the
+ * number as `bynk._activationTiming` (not in package.json) for the integration suite. The server
+ * starts in the background (`void startServer`), so this is the extension's own start-up cost.
+ */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  const started = performance.now();
+  await activateExtension(context);
+  const ms = performance.now() - started;
+  recordActivation(ms);
+  output.info(activationLine(ms));
+  context.subscriptions.push(vscode.commands.registerCommand("bynk._activationTiming", () => activationMs()));
+}
+
+async function activateExtension(context: vscode.ExtensionContext): Promise<void> {
   // v10 of vscode-languageclient types `outputChannel` as a `LogOutputChannel`.
   output = vscode.window.createOutputChannel("Bynk LSP", { log: true });
 

@@ -1,0 +1,658 @@
+{
+  "src/activationTimingCore.ts": {
+    "kib": 1,
+    "reason": "activation timing recorded by `activate` (shell 1)"
+  },
+  "src/agentInspect.ts": {
+    "kib": 2,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/agentInspectCore.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/agentStateView.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/applyFixes.ts": {
+    "kib": 3,
+    "reason": "command proxy: apply fixes (shell 2)"
+  },
+  "src/applyFixesCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of apply fixes (shell 2)"
+  },
+  "src/approveReport.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/approveRequirements.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/architectureCoverageCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the architecture panel (shell 6)"
+  },
+  "src/architectureMap.ts": {
+    "kib": 2,
+    "reason": "architecture panel restore hook (shell 6)"
+  },
+  "src/bookSearchCore.ts": {
+    "kib": 2,
+    "reason": "Book search used by a language model tool shell (shell 5)"
+  },
+  "src/capabilityPath.ts": {
+    "kib": 1,
+    "reason": "capability checks for commands (shell 2)"
+  },
+  "src/capabilityPathCore.ts": {
+    "kib": 1,
+    "reason": "pure logic of capability checks (shell 2)"
+  },
+  "src/cli.ts": {
+    "kib": 2,
+    "reason": "runs the `bynk` CLI for commands (shell 2)"
+  },
+  "src/cliCore.ts": {
+    "kib": 1,
+    "reason": "pure logic of the CLI runner (shell 2)"
+  },
+  "src/cliView.ts": {
+    "kib": 1,
+    "reason": "action page host used by command proxies (shell 2)"
+  },
+  "src/client.ts": {
+    "kib": 4,
+    "reason": "language client options and middleware (shell 1)"
+  },
+  "src/clientCheck.ts": {
+    "kib": 4,
+    "reason": "start-up check that the server is usable (shell 1)"
+  },
+  "src/clientCheckCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the start-up check (shell 1)"
+  },
+  "src/clientCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the client start-up (shell 1)"
+  },
+  "src/codelens.ts": {
+    "kib": 1,
+    "reason": "code lens provider (shell 5)"
+  },
+  "src/componentView.ts": {
+    "kib": 1,
+    "reason": "component panel restore hook (shell 6)"
+  },
+  "src/contextNames.ts": {
+    "kib": 1,
+    "reason": "context key names (shell 3)"
+  },
+  "src/contractDiff.ts": {
+    "kib": 3,
+    "reason": "contract diff panel host (shell 6)"
+  },
+  "src/contractDiffFilter.ts": {
+    "kib": 1,
+    "reason": "pure filter of the contract diff panel (shell 6)"
+  },
+  "src/cpuNoteCore.ts": {
+    "kib": 1,
+    "reason": "pure CPU note read by hovers (shell 5)"
+  },
+  "src/debug.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/debugValues.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/dependencies.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/dependenciesCore.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/deploy.ts": {
+    "kib": 8,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/deployPlan.ts": {
+    "kib": 13,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/deployReadiness.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/deployReadinessCore.ts": {
+    "kib": 15,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/devEvents.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/devLogs.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/devLogsView.ts": {
+    "kib": 2,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/devServer.ts": {
+    "kib": 10,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/diagram/sequence/adapter.ts": {
+    "kib": 1,
+    "reason": "diagram adapter shared with the host"
+  },
+  "src/diagram/structure/architecture.ts": {
+    "kib": 1,
+    "reason": "diagram adapter shared with the host"
+  },
+  "src/diagram/structure/component.ts": {
+    "kib": 1,
+    "reason": "diagram adapter shared with the host"
+  },
+  "src/diagram/structure/stateMachine.ts": {
+    "kib": 1,
+    "reason": "diagram adapter shared with the host"
+  },
+  "src/diagramHost.ts": {
+    "kib": 2,
+    "reason": "diagram panel host (shell 6)"
+  },
+  "src/dirtyBuffers.ts": {
+    "kib": 1,
+    "reason": "shared helper: unsaved buffers"
+  },
+  "src/doctor.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/doctorReport.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/documentationView.ts": {
+    "kib": 2,
+    "reason": "documentation panel restore hook (shell 6)"
+  },
+  "src/domainModelCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the domain model panel (shell 6)"
+  },
+  "src/domainModelView.ts": {
+    "kib": 2,
+    "reason": "domain model panel restore hook (shell 6)"
+  },
+  "src/edgeCases.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/edgeCasesCore.ts": {
+    "kib": 10,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/emittedBuild.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/emittedMap.ts": {
+    "kib": 2,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/emittedModules.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/emittedOutput.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/environmentsCore.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/environmentsView.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/escapeHtml.ts": {
+    "kib": 1,
+    "reason": "shared helper: HTML escaping for webviews"
+  },
+  "src/explainView.ts": {
+    "kib": 3,
+    "reason": "explain panel restore hook (shell 6)"
+  },
+  "src/extension.ts": {
+    "kib": 8,
+    "reason": "activation entry (`activate`)"
+  },
+  "src/features.ts": {
+    "kib": 1,
+    "reason": "feature table and registration (shell 2)"
+  },
+  "src/fieldReplacesInsertCore.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/fileDecorations.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/fileDecorationsCore.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/impactCore.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/impactView.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/inlineDoc.ts": {
+    "kib": 2,
+    "reason": "hover provider (shell 5)"
+  },
+  "src/inlineDocRendering.ts": {
+    "kib": 2,
+    "reason": "pure rendering for the hover provider (shell 5)"
+  },
+  "src/lazyCommands.ts": {
+    "kib": 2,
+    "reason": "command ids of the lazy stubs (shell 2)"
+  },
+  "src/lazyFeature.ts": {
+    "kib": 2,
+    "reason": "the lazy-feature loader (shell 2)"
+  },
+  "src/lazyFeatureCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the lazy-feature loader (shell 2)"
+  },
+  "src/lazyFeatures.ts": {
+    "kib": 3,
+    "reason": "lazy-feature stubs (shell 2)"
+  },
+  "src/ledgerDriftCore.ts": {
+    "kib": 3,
+    "reason": "drift state read by the views (shell 4)"
+  },
+  "src/liveFlow.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/livePanel.ts": {
+    "kib": 9,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/lmArchitectureInput.ts": {
+    "kib": 1,
+    "reason": "input of the on-demand architecture tool bundle"
+  },
+  "src/lmRender.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/lmTools.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/lmToolsCore.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/logChannelWindow.ts": {
+    "kib": 1,
+    "reason": "the Bynk LSP output channel (shell 1)"
+  },
+  "src/manifestSchema.ts": {
+    "kib": 1,
+    "reason": "manifest schema registration at start-up"
+  },
+  "src/migrationRenameCore.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/migrationShapeCore.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/migrationStep.ts": {
+    "kib": 10,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/migrationStepCore.ts": {
+    "kib": 8,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/migrationsCore.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/migrationsView.ts": {
+    "kib": 6,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/modelCoverage.ts": {
+    "kib": 2,
+    "reason": "model coverage status read by the views (shell 4)"
+  },
+  "src/modelCoverageCore.ts": {
+    "kib": 4,
+    "reason": "pure logic of model coverage (shell 4)"
+  },
+  "src/modelDiffCore.ts": {
+    "kib": 11,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/notebookCore.ts": {
+    "kib": 16,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/notebookSerializer.ts": {
+    "kib": 2,
+    "reason": "the notebook serializer (shell 5)"
+  },
+  "src/pathInside.ts": {
+    "kib": 1,
+    "reason": "shared helper: keeps paths inside the project"
+  },
+  "src/payloadHintsCore.ts": {
+    "kib": 3,
+    "reason": "hints read by hover and code lens providers (shell 5)"
+  },
+  "src/platformLimits.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/platformLimitsCore.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/playgroundCommands.ts": {
+    "kib": 2,
+    "reason": "command proxies for the playground (shell 2)"
+  },
+  "src/playgroundLink.ts": {
+    "kib": 1,
+    "reason": "link built by a command proxy (shell 2)"
+  },
+  "src/proc.ts": {
+    "kib": 1,
+    "reason": "child process runner shared by commands"
+  },
+  "src/procCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of the process runner"
+  },
+  "src/producerHintsCore.ts": {
+    "kib": 2,
+    "reason": "hints read by hover and code lens providers (shell 5)"
+  },
+  "src/projectCoverageCore.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/projectModel.ts": {
+    "kib": 2,
+    "reason": "the project model the views read (shell 4)"
+  },
+  "src/projectRoots.ts": {
+    "kib": 2,
+    "reason": "project root discovery and context keys (shell 3)"
+  },
+  "src/projectRootsCore.ts": {
+    "kib": 2,
+    "reason": "pure logic of project roots and context keys (shell 3)"
+  },
+  "src/projectTree.ts": {
+    "kib": 15,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/queryCore.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/queryView.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/refinedEval.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/refinedExplorer.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/refreshScheduler.ts": {
+    "kib": 4,
+    "reason": "view refresh scheduling (shell 4)"
+  },
+  "src/refreshScope.ts": {
+    "kib": 2,
+    "reason": "view refresh scope (shell 4)"
+  },
+  "src/renameContract.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/renameContractCore.ts": {
+    "kib": 8,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/renameContractPromptCore.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/replacesSettled.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/replacesSettledCore.ts": {
+    "kib": 2,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/requestTiming.ts": {
+    "kib": 3,
+    "reason": "request timing read by the views"
+  },
+  "src/requestTimingCore.ts": {
+    "kib": 4,
+    "reason": "pure logic of request timing"
+  },
+  "src/requestTraceCore.ts": {
+    "kib": 10,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/requestTraces.ts": {
+    "kib": 2,
+    "reason": "trace store read by the eager views"
+  },
+  "src/routeProvider.ts": {
+    "kib": 1,
+    "reason": "route provider registration (shell 5)"
+  },
+  "src/scaffold.ts": {
+    "kib": 2,
+    "reason": "command proxy: scaffolding (shell 2)"
+  },
+  "src/scenarioCore.ts": {
+    "kib": 22,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/scenarioPromoteCore.ts": {
+    "kib": 19,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/semanticValues.ts": {
+    "kib": 4,
+    "reason": "semantic values provider (shell 5)"
+  },
+  "src/sendRequest.ts": {
+    "kib": 8,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/sendRequestCore.ts": {
+    "kib": 5,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/sequenceDiagram.ts": {
+    "kib": 3,
+    "reason": "sequence diagram panel restore hook (shell 6)"
+  },
+  "src/sequenceMessages.ts": {
+    "kib": 2,
+    "reason": "messages of the sequence diagram host (shell 6)"
+  },
+  "src/server.ts": {
+    "kib": 7,
+    "reason": "starts the language client (shell 1)"
+  },
+  "src/startQueue.ts": {
+    "kib": 1,
+    "reason": "orders server start-ups (shell 1)"
+  },
+  "src/storeHintsCore.ts": {
+    "kib": 2,
+    "reason": "hints read by hover and code lens providers (shell 5)"
+  },
+  "src/subrequestHintsCore.ts": {
+    "kib": 2,
+    "reason": "hints read by hover and code lens providers (shell 5)"
+  },
+  "src/tailGroupsCore.ts": {
+    "kib": 3,
+    "reason": "groups read by the Problems entries (shell 5)"
+  },
+  "src/tailProblems.ts": {
+    "kib": 4,
+    "reason": "production errors on the Problems panel (shell 5)"
+  },
+  "src/tailProblemsCore.ts": {
+    "kib": 5,
+    "reason": "pure logic of the Problems entries (shell 5)"
+  },
+  "src/tailSamplingCore.ts": {
+    "kib": 3,
+    "reason": "sampling read by the Problems entries (shell 5)"
+  },
+  "src/tasks.ts": {
+    "kib": 2,
+    "reason": "task provider (shell 5)"
+  },
+  "src/testCodeLens.ts": {
+    "kib": 1,
+    "reason": "code lens provider (shell 5)"
+  },
+  "src/testResults.ts": {
+    "kib": 1,
+    "reason": "test result state read by the controller (shell 5)"
+  },
+  "src/testStream.ts": {
+    "kib": 3,
+    "reason": "test run stream read by the controller (shell 5)"
+  },
+  "src/testingShell.ts": {
+    "kib": 2,
+    "reason": "Test Explorer controller shell (shell 5)"
+  },
+  "src/tomlRecommendation.ts": {
+    "kib": 1,
+    "reason": "recommendation shown at start-up"
+  },
+  "src/toolchain.ts": {
+    "kib": 2,
+    "reason": "finds the `bynk` toolchain for start-up (shell 1)"
+  },
+  "src/traceStoresCore.ts": {
+    "kib": 2,
+    "reason": "trace stores read by the eager views"
+  },
+  "src/treeNodes.ts": {
+    "kib": 1,
+    "reason": "tree node types read by the contributed views (shell 4)"
+  },
+  "src/viewRefresh.ts": {
+    "kib": 4,
+    "reason": "view refresh wiring (shell 4)"
+  },
+  "src/viewsCodeLens.ts": {
+    "kib": 2,
+    "reason": "code lens provider for views (shell 5)"
+  },
+  "src/virtualActivation.ts": {
+    "kib": 1,
+    "reason": "chooses the server for virtual folders at start-up (shell 1)"
+  },
+  "src/virtualServer.ts": {
+    "kib": 1,
+    "reason": "stub that loads the virtual-folder server on first use (shell 1)"
+  },
+  "src/virtualServerCore.ts": {
+    "kib": 2,
+    "reason": "pure logic for the virtual-folder stub (shell 1)"
+  },
+  "src/virtualWorkspace.ts": {
+    "kib": 1,
+    "reason": "virtual workspace detection (shell 1)"
+  },
+  "src/virtualWorkspaceCore.ts": {
+    "kib": 1,
+    "reason": "pure logic of virtual workspace detection (shell 1)"
+  },
+  "src/webview/state-gen.ts": {
+    "kib": 1,
+    "reason": "state diagram generation shared with the host"
+  },
+  "src/webviewHost.ts": {
+    "kib": 3,
+    "reason": "webview host with the CSP and nonce (shell 6)"
+  },
+  "src/webviewRuntimesCore.ts": {
+    "kib": 1,
+    "reason": "names the runtime scripts a page loads first, read by the panel hosts (shell 6)"
+  },
+  "src/wireContract.ts": {
+    "kib": 4,
+    "reason": "wire contract panel host: to be classified when its feature is split (#333)"
+  },
+  "src/wireDiffCore.ts": {
+    "kib": 9,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/workerAssetsCore.ts": {
+    "kib": 1,
+    "reason": "worker asset names read by the views"
+  },
+  "src/workerGroups.ts": {
+    "kib": 3,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/workerGroupsStore.ts": {
+    "kib": 1,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/workerSizeCore.ts": {
+    "kib": 7,
+    "reason": "legacy: to be split (#333)"
+  },
+  "src/workerSizes.ts": {
+    "kib": 4,
+    "reason": "legacy: to be split (#333)"
+  }
+}

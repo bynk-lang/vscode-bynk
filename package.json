@@ -2328,7 +2328,7 @@
     "check:contract": "node scripts/check-contract.mjs",
     "measure:bundle": "node scripts/measure-bundle.mjs",
     "test:worker": "node --test scripts/node-worker.test.mjs",
-    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/virtual-workspaces.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs",
+    "test:contract": "node --test scripts/contract-lib.test.mjs scripts/manifest-schema.test.mjs scripts/workspace-trust.test.mjs scripts/virtual-workspaces.test.mjs scripts/hotspots.test.mjs scripts/next-server-pin.test.mjs scripts/eager-modules.test.mjs",
     "watch": "node scripts/build.mjs --watch",
     "package": "npm run build && npx @vscode/vsce package",
     "compile-tests": "tsc -p tsconfig.test.json",

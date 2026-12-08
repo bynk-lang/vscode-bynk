@@ -58,6 +58,13 @@ jobs:
       # What the VSIX would ship, after the test build above has run (#39).
       - run: node scripts/check-bundle.mjs --package
       - run: npx --no vsce package --no-dependencies --skip-license
+      # #333: where the bytes go and how long the core takes to load, for the job log only.
+      # Timing is noisy on shared runners, so it never fails the build (the bytes and the
+      # module list are checked above). It rebuilds `out/` and `.bundle-meta/`, so it runs last, after the package
+      # check and `vsce package`, and cannot change what they see.
+      - name: Bundle and activation measurement (informational)
+        continue-on-error: true
+        run: node scripts/measure-bundle.mjs --activation
 
   integration:
     name: Integration tests (pinned release)

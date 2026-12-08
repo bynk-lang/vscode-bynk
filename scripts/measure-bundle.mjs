@@ -10,7 +10,8 @@
 //
 // It runs `scripts/build.mjs` with `BYNK_METAFILE_DIR` set, which writes one esbuild metafile per
 // bundle, then reads them. Sizes are the minified output's `bytesInOutput` per input file, so they
-// are what the parser sees, not the source size. Nothing here is shipped or run by CI.
+// are what the parser sees, not the source size. Nothing here is shipped. CI runs it with `--activation`
+// as the last step of the build job, for the log only (it never fails the build).
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";

@@ -4,7 +4,7 @@
 //
 //   node scripts/build.mjs            minified, once
 //   node scripts/build.mjs --watch    unminified, with sourcemaps, rebuilt on change
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,6 +26,10 @@ if (views.length === 0) throw new Error("no `// @webview-entry` files in src/web
 // (`scripts/measure-bundle.mjs` sets it and reads them back). Unset, the build is unchanged.
 const metafileDir = process.env.BYNK_METAFILE_DIR;
 const common = { absWorkingDir: root, bundle: true, minify: !watch, sourcemap: watch, ...(metafileDir && { metafile: true }) };
+
+// The core's own metafile is always kept (not in `--watch`, which builds unminified): the eager-module
+// check in `scripts/check-bundle.mjs` reads `.bundle-meta/extension.json` (git-ignored, not shipped).
+const writeCoreMeta = !watch;
 
 // Model-diagrams slice 6: the pages that lay out with ELK share the one copy
 // in `out/elk.js` (the `elk` entry, `src/webview/vendor-elk.ts`) instead of
@@ -305,6 +309,7 @@ const builds = [
     entryPoints: ["bynk-core-entry"],
     outfile: "out/extension.js",
     plugins: [coreEntry(shared)],
+    ...(writeCoreMeta && { metafile: true }),
   },
   ...featureBundles.map(({ name, entry, conditions, corePackages }) => ({
     ...nodeOptions,
@@ -328,6 +333,15 @@ if (watch) {
   console.log(`watching out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${[...views.map((v) => v.name), "runtime-diagram", "runtime-markdown"].map((n) => `${n}.js`).join(", ")}`);
 } else {
   const results = await Promise.all(builds.map((options) => esbuild.build(options)));
+  // `{ bytes, modules: { "src/foo.ts": minified bytes } }`: every input of the core with its bytes in the output.
+  const coreAt = builds.findIndex((b) => b.outfile === "out/extension.js");
+  const coreOutput = Object.values(results[coreAt].metafile.outputs).find((o) => Object.keys(o.inputs).length > 0);
+  const coreMeta = {
+    bytes: statSync(path.join(root, "out/extension.js")).size,
+    modules: Object.fromEntries(Object.entries(coreOutput?.inputs ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).map(([file, v]) => [file, v.bytesInOutput])),
+  };
+  mkdirSync(path.join(root, ".bundle-meta"), { recursive: true });
+  writeFileSync(path.join(root, ".bundle-meta/extension.json"), JSON.stringify(coreMeta, null, 1) + "\n");
   if (metafileDir) {
     mkdirSync(metafileDir, { recursive: true });
     results.forEach((result, i) => {

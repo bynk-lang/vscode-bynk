@@ -5,7 +5,7 @@
 // The wasm glue + module come from `npm run fetch:wasm`, which downloads
 // them from the pinned compiler release into `wasm/` (gitignored). They are a
 // build artefact, never committed, the same as the playground's `src/vendor/`.
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 
 import * as esbuild from "esbuild";
 
@@ -32,13 +32,21 @@ const common = {
 
 // The extension host loads the browser entry as CommonJS, with `vscode`
 // provided by the host.
-await esbuild.build({
+const entry = await esbuild.build({
   ...common,
   entryPoints: ["src/web/extension.ts"],
   outfile: "out/web/extension.js",
   format: "cjs",
   external: ["vscode"],
+  metafile: true,
 });
+// Which `src/` modules the browser entry holds, for `scripts/check-bundle.mjs --web` (git-ignored, not shipped).
+const entryOutput = Object.values(entry.metafile.outputs).find((o) => Object.keys(o.inputs).length > 0);
+mkdirSync(`${root}.bundle-meta`, { recursive: true });
+writeFileSync(
+  `${root}.bundle-meta/web-extension.json`,
+  JSON.stringify({ modules: Object.fromEntries(Object.entries(entryOutput?.inputs ?? {}).map(([f, v]) => [f, v.bytesInOutput])) }, null, 1) + "\n",
+);
 
 // The worker is a classic script. The glue's only `import.meta.url` use is its
 // default module path, which the worker never takes (it passes the bytes it
