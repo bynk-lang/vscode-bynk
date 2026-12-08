@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 
 import { BynkNotFoundError } from "./cli";
-import { offerDoctor, reportBynkNotFound } from "./doctor";
+import { offerDoctor, reportBynkNotFound } from "./doctorShell";
 import { coverageFiles, coverageUnavailable } from "./coverageModel";
 import { modelCoverage } from "./modelCoverage";
 import type { FailureOnce } from "./continuousRun";

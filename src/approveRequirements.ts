@@ -21,7 +21,7 @@ import { registerLocalCommand } from "./virtualWorkspace";
 import type { ApprovalsBody, ApprovalsShell } from "./approvalsShell";
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
 import { isActionMessage, renderActionHtml } from "./cliView";
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import {
   APPROVE_CSS,
   ApprovalListing,

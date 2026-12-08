@@ -21,7 +21,7 @@ import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
 import { requestArchitectureModel } from "./architectureMap";
-import { loadDependencies } from "./dependencies";
+import { loadDependencies } from "./dependenciesLoad";
 import { modelCoverage } from "./modelCoverage";
 import { type ModelCoverage, stateCoverage } from "./modelCoverageCore";
 import { agentCoverage, handlerCoverage, handlerMark, type NodeCoverage } from "./projectCoverageCore";

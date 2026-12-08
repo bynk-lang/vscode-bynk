@@ -12,6 +12,9 @@
 // language server or the CLI, so they are desktop-only (`!isWeb` in the
 // manifest); `lmToolsCore.ts` has the two that also run in vscode.dev.
 //
+// This is the body, loaded on the first `invoke` (#333, slice 7). The registrations and each tool's
+// `prepareInvocation` are `lmToolsShell.ts`, which VS Code needs at activation to offer the tools.
+//
 // DECISION B: `bynk_search_book` asks the installed toolchain (`bynk book
 // --search`, over the Book embedded in the binary), so an answer matches the
 // version the user runs; a `bynk` without the bundle falls back to the hosted
@@ -45,7 +48,8 @@ import {
   renderExplanation,
   renderWireContract,
 } from "./lmRender";
-import { maxChars, positionIn, registerCoreLmTools, relPath, resolveFile, textResult } from "./lmToolsCore";
+import { maxChars, positionIn, relPath, resolveFile, textResult } from "./lmToolsCore";
+import type { LmToolBodies } from "./lmToolsShell";
 import { activeProjectRoot, workspaceRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import type { DocModel } from "./webview/docTypes";
@@ -91,10 +95,6 @@ async function projectFile(file: string | undefined): Promise<vscode.Uri> {
 class ExplainTool implements vscode.LanguageModelTool<{ code: string }> {
   constructor(private readonly getClient: GetClient) {}
 
-  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<{ code: string }>) {
-    return { invocationMessage: `Explaining \`${options.input.code}\`` };
-  }
-
   async invoke(options: vscode.LanguageModelToolInvocationOptions<{ code: string }>) {
     const client = clientFor(this.getClient, "explain");
     const code = options.input.code.trim();
@@ -111,10 +111,6 @@ class ExplainTool implements vscode.LanguageModelTool<{ code: string }> {
 
 class DocumentationTool implements vscode.LanguageModelTool<{ file: string }> {
   constructor(private readonly getClient: GetClient) {}
-
-  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<{ file: string }>) {
-    return { invocationMessage: `Reading Bynk documentation for ${options.input.file}` };
-  }
 
   async invoke(options: vscode.LanguageModelToolInvocationOptions<{ file: string }>) {
     const client = clientFor(this.getClient, "documentationModel");
@@ -143,10 +139,6 @@ class ArchitectureTool implements vscode.LanguageModelTool<ArchitectureInput> {
     private readonly getClient: GetClient,
     private readonly hub: ViewRefresh,
   ) {}
-
-  prepareInvocation() {
-    return { invocationMessage: "Reading the Bynk project's architecture" };
-  }
 
   async invoke(options: vscode.LanguageModelToolInvocationOptions<ArchitectureInput>) {
     const client = clientFor(this.getClient, "architectureModel");
@@ -177,12 +169,6 @@ interface WireContractInput {
 class WireContractTool implements vscode.LanguageModelTool<WireContractInput> {
   constructor(private readonly getClient: GetClient) {}
 
-  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<WireContractInput>) {
-    return {
-      invocationMessage: `Reading the wire contract at ${options.input.file}:${options.input.line}`,
-    };
-  }
-
   async invoke(options: vscode.LanguageModelToolInvocationOptions<WireContractInput>) {
     const client = clientFor(this.getClient, "wireContract");
     const uri = await resolveFile(options.input.file);
@@ -203,10 +189,6 @@ class WireContractTool implements vscode.LanguageModelTool<WireContractInput> {
 }
 
 class CheckTool implements vscode.LanguageModelTool<{ file?: string }> {
-  prepareInvocation() {
-    return { invocationMessage: "Running `bynk check`" };
-  }
-
   async invoke(
     options: vscode.LanguageModelToolInvocationOptions<{ file?: string }>,
     token: vscode.CancellationToken,
@@ -297,15 +279,6 @@ class SearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
    *  re-download about 2 MB each time. */
   private hosted: { at: number; loaded: { book: ParsedBook; source: BookSource } } | undefined;
 
-  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BookSearchInput>) {
-    const { query, section } = options.input;
-    return {
-      invocationMessage: typeof section === "string" && section.trim()
-        ? `Reading the Bynk Book section \`${section.trim()}\``
-        : `Searching the Bynk Book for \`${query ?? ""}\``,
-    };
-  }
-
   async invoke(
     options: vscode.LanguageModelToolInvocationOptions<BookSearchInput>,
     token: vscode.CancellationToken,
@@ -340,19 +313,15 @@ class SearchBookTool implements vscode.LanguageModelTool<BookSearchInput> {
   }
 }
 
-/** Register every Bynk language-model tool (desktop). */
-export function registerLmTools(
-  context: vscode.ExtensionContext,
-  getClient: GetClient,
-  hub: ViewRefresh,
-): void {
-  registerCoreLmTools(context);
-  context.subscriptions.push(
-    vscode.lm.registerTool("bynk_explain_diagnostic", new ExplainTool(getClient)),
-    vscode.lm.registerTool("bynk_get_documentation", new DocumentationTool(getClient)),
-    vscode.lm.registerTool("bynk_get_architecture", new ArchitectureTool(getClient, hub)),
-    vscode.lm.registerTool("bynk_get_wire_contract", new WireContractTool(getClient)),
-    vscode.lm.registerTool("bynk_check", new CheckTool()),
-    vscode.lm.registerTool("bynk_search_book", new SearchBookTool()),
-  );
+/** The six tools' implementations, by tool name (#333, slice 7). The registrations, and each tool's one-line
+ *  `prepareInvocation`, are `lmToolsShell.ts` in the core; this body loads on the first `invoke`. */
+export function createLmTools(getClient: GetClient, hub: ViewRefresh): LmToolBodies {
+  return {
+    bynk_explain_diagnostic: new ExplainTool(getClient),
+    bynk_get_documentation: new DocumentationTool(getClient),
+    bynk_get_architecture: new ArchitectureTool(getClient, hub),
+    bynk_get_wire_contract: new WireContractTool(getClient),
+    bynk_check: new CheckTool(),
+    bynk_search_book: new SearchBookTool(),
+  };
 }

@@ -33,7 +33,7 @@ import { type DebugBody, type DebugFilter, bynkKey } from "./debugShell";
 import { devServerRunning, stopDevServer } from "./devServerShell";
 import { launchFailureAction } from "./cliCore";
 import { rejectsSets, type DriverSupport } from "./testStream";
-import { offerDoctor, reportBynkNotFound } from "./doctor";
+import { offerDoctor, reportBynkNotFound } from "./doctorShell";
 import { renderBynkValue, relabelBynkLocals } from "./semanticValues";
 
 // Slice 3 (ADR 0105): per-session `{ emitted-fn → Bynk operation label }` maps, loaded

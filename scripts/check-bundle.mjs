@@ -100,6 +100,13 @@ const DESKTOP_BUDGETS = {
   "features/chatParticipant.js": 20 * 1024, // target: stay under it; 18.3 KiB measured, 8 Dec 2026
   "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 8 Dec 2026
   "features/queryImpact.js": 26 * 1024, // target: stay under it; 24.5 KiB measured, 8 Dec 2026 (the measurement plus 5%; the Query and Impact views)
+  // #333 slice 7: the measurement plus 5%, 8 Dec 2026 (each a body whose shell stays in the core).
+  "features/dependencies.js": 9 * 1024, // target: stay under it; 7.6 KiB measured, 8 Dec 2026
+  "features/doctor.js": 10 * 1024, // target: stay under it; 8.6 KiB measured, 8 Dec 2026
+  "features/emittedOutput.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 8 Dec 2026
+  "features/fileDecorations.js": 9 * 1024, // target: stay under it; 8.5 KiB measured, 8 Dec 2026
+  "features/lmTools.js": 10 * 1024, // target: stay under it; 9.0 KiB measured, 8 Dec 2026
+  "features/renameContract.js": 19 * 1024, // target: stay under it; 17.5 KiB measured, 8 Dec 2026 (the contract-aware rename; the middleware is a shell)
   "features/revert.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
   "features/deploymentDiagram.js": 32 * 1024, // target: stay under it; 29.5 KiB measured, 8 Dec 2026
   "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 8 Dec 2026

@@ -47,7 +47,7 @@ import type { LogLevel } from "./devEvents";
 import { DevLogs } from "./devLogsView";
 import { clearRequestTraces, recordRequestTrace } from "./requestTraces";
 import type { RequestTrace } from "./requestTraceCore";
-import { offerDoctor, reportBynkNotFound } from "./doctor";
+import { offerDoctor, reportBynkNotFound } from "./doctorShell";
 import { bynkPath } from "./tasks";
 import {
   type BynkTaskDefinition,

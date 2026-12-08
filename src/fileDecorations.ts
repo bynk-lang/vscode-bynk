@@ -13,6 +13,10 @@
 // change is undone. A decoration has no command, so the tooltip names
 // **Bynk: Show Contract Diff** rather than linking to it.
 //
+// This is the body, loaded when VS Code first asks for a decoration (#333, slice 7); the provider
+// itself, registered at activation, is `fileDecorationsShell.ts`. See there for why that load is at
+// the first paint.
+//
 // The owning context comes from the same header scan the project sidebar
 // (#2097) uses (`parseUnitHeader`), kept per file and updated from a file
 // watcher; it needs no language-server round trip, so the badges are there
@@ -89,7 +93,7 @@ export class FileDecorations implements vscode.FileDecorationProvider, vscode.Di
   constructor() {
     const watcher = vscode.workspace.createFileSystemWatcher("**/{*.bynk,bynk.toml}");
     this.disposables.push(
-      vscode.window.registerFileDecorationProvider(this),
+      // The provider VS Code asks is the shell's (`fileDecorationsShell.ts`), which forwards to this one.
       watcher,
       watcher.onDidCreate((uri) => void this.fileChanged(uri)),
       watcher.onDidChange((uri) => void this.fileChanged(uri)),

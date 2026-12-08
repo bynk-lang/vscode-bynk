@@ -33,6 +33,14 @@ export const LAZY_COMMANDS = {
   edgeCases: ["bynk.generateEdgeCases"],
   refinedExplorer: ["bynk.exploreRefinedType"],
   openapi: ["bynk.exportOpenapi"],
+  // The remainder (#333, slice 7). The rename middleware and the language model tools register no command; the lens provider,
+  // the `bynk-emitted:` provider and the decoration provider are the shells'. `bynk._fileDecoration` is a test seam.
+  doctor: ["bynk.doctor"],
+  dependencies: ["bynk.addDependency", "bynk.fetchDependencies", "bynk.publish", "bynk.dependencies.upgrade"],
+  emittedOutput: ["bynk.showCompiledOutput"],
+  fileDecorations: ["bynk._fileDecoration"],
+  lmTools: [],
+  renameContract: [],
   // The platform-limit hints (#333, slice 4) register no command: `lazyPlatformLimits` loads them when a Bynk document is open.
   platformLimits: [],
   productionWatch: [

@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, runBynk } from "./cli";
-import { reportBynkNotFound } from "./doctor";
+import { reportBynkNotFound } from "./doctorShell";
 import { budgetLine, budgets, parseBuildReport, rejectsFormatFlag, scopeKey, SIZES_NEED_NEWER_BYNK } from "./workerSizeCore";
 import { type WorkerSizeStore, workerSizeStore } from "./workerSizes";
 

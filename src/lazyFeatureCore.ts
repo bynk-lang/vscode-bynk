@@ -141,3 +141,8 @@ export function chatUnavailableAnswer(): { markdown: string; errorDetails: { mes
   const message = "Bynk: the chat participant could not be loaded; see the error message.";
   return { markdown: `${message}\n`, errorDetails: { message } };
 }
+
+/** What a language model tool answers when its body could not be loaded (the error message says why). */
+export function lmToolUnavailableText(tool: string): string {
+  return `The Bynk tool \`${tool}\` could not be loaded; see the error message in VS Code. Reload the window to try again.\n`;
+}
