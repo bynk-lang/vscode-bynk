@@ -155,7 +155,7 @@ function checkDesktopBudgets() {
 // holds without it so a machine lacking wasm-opt still packages. Raise a budget
 // deliberately, in the PR that needs it.
 // The `src/` modules outside `src/web/` that the web build shares with the desktop (17 on
-// 8 Dec 2026, #333). `src/web/extension.ts` is a separate entry that must not import `lazyFeature.ts`
+// 8 Dec 2026, 18 with `webviewRuntimesCore.ts` since #368; #333). `src/web/extension.ts` is a separate entry that must not import `lazyFeature.ts`
 // (it `require`s `out/features/`), so no module on this list may reach it. A module joining the list is
 // a reviewed line; `scripts/build-web.mjs` writes `.bundle-meta/web-extension.json` for the check.
 const WEB_SHARED_MODULES = [
@@ -176,6 +176,7 @@ const WEB_SHARED_MODULES = [
   "src/projectRootsCore.ts",
   "src/sequenceMessages.ts",
   "src/webviewHost.ts",
+  "src/webviewRuntimesCore.ts", // pure (no `vscode`): names the runtime scripts a page loads; webviewHost reaches it (#368)
 ];
 
 const WEB_BUDGETS = {
