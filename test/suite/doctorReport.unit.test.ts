@@ -17,13 +17,16 @@ import {
   renderDoctorHtml,
 } from "../../src/doctorReport";
 
-// A copy of the compiler repository's bynk/tests/golden/doctor.json at v0.510.34
-// (the driver's `bynk doctor --json` output; the compiler is in-process). Refresh it when the pin moves to a
-// release that changes the report's shape.
-const GOLDEN = fs.readFileSync(
-  path.resolve(__dirname, "../../../test/fixtures/doctor.golden.json"),
-  "utf8",
-);
+// `doctor.golden.json` is the compiler's golden `doctor` output for the pinned
+// release (`npm run check:contract` holds it equal to the contract's `goldens`).
+// `doctor.v0.902.18.json` is the golden from the release before it, kept so the
+// reader keeps accepting an older toolchain's report (the minimum is v0.909.1,
+// and the report's shape has not changed since). Only the wrangler version in
+// the remedy differs between the two.
+const fixture = (name: string): string =>
+  fs.readFileSync(path.resolve(__dirname, "../../../test/fixtures", name), "utf8");
+const GOLDEN = fixture("doctor.golden.json");
+const OLD_GOLDEN = fixture("doctor.v0.902.18.json");
 
 const row = (label: string, remedy: string, level: DoctorRow["level"] = "fail"): DoctorRow => ({
   label,
@@ -33,6 +36,23 @@ const row = (label: string, remedy: string, level: DoctorRow["level"] = "fail"):
 });
 
 describe("parseDoctorReport", () => {
+  for (const [name, text, wranglerPin] of [
+    ["the pinned release's golden", GOLDEN, "wrangler@4.171.0"],
+    ["the older golden", OLD_GOLDEN, "wrangler@4.169.1"],
+  ] as const) {
+    it(`reads ${name}`, () => {
+      const r = parseDoctorReport(text);
+      assert.strictEqual(r.allOk, false);
+      assert.deepStrictEqual(
+        r.capabilities.map((c) => `${c.capability}:${c.level}${c.optional ? "?" : ""}`),
+        ["compile:ok", "test:ok", "deploy:warn", "editor:note?"],
+      );
+      assert.strictEqual(r.compiler.origin, "in-process");
+      assert.ok(r.capabilities[2].rows[1].remedy?.includes(wranglerPin));
+      assert.deepStrictEqual([...offeredCommands(r)], [`npm install -g ${wranglerPin}`]);
+    });
+  }
+
   it("reads the driver's golden report", () => {
     const r = parseDoctorReport(GOLDEN);
     assert.strictEqual(r.allOk, false);
@@ -59,6 +79,10 @@ describe("parseDoctorReport", () => {
   it("refuses text that is not a report", () => {
     assert.throws(() => parseDoctorReport('{"driver":"1"}'));
     assert.throws(() => parseDoctorReport("bynk: error"));
+    // Fail closed: a report whose `capabilities` is not a list, or that is not an object, is no report.
+    for (const bad of ["null", "[]", '"x"', '{"capabilities":{}}', '{"capabilities":"ok"}', '{"capabilities":null}']) {
+      assert.throws(() => parseDoctorReport(bad), bad);
+    }
   });
 });
 
@@ -103,7 +127,7 @@ describe("remedyActions", () => {
   });
 
   it("collects every offered command, which is all the host will run", () => {
-    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4.169.1"]);
+    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4.171.0"]);
   });
 });
 
@@ -122,7 +146,7 @@ describe("renderDoctorHtml", () => {
   });
 
   it("puts remedy buttons on rows that are not ok, and only there", () => {
-    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4.169.1"'));
+    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4.171.0"'));
     assert.ok(html.includes('data-action="setting" data-setting="bynk.executablePath"'));
     assert.strictEqual((html.match(/data-action="copy"/g) ?? []).length, 2);
     assert.ok(html.includes('data-action="rerun"'));
