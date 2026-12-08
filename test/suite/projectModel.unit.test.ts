@@ -6,7 +6,8 @@ import * as assert from "assert";
 import * as fs from "fs";
 import * as path from "path";
 
-import { buildProjectModel, parseUnitHeader, type UnitHeader } from "../../src/projectModel";
+import { parseUnitHeader, type UnitHeader } from "../../src/projectModel";
+import { buildProjectModel } from "../../src/projectModelBuild";
 import type { ArchModel } from "../../src/webview/architectureTypes";
 
 // Compiled to out/test/suite; the fixture stays in test/fixtures.

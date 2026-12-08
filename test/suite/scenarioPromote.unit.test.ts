@@ -3,8 +3,9 @@
 
 import * as assert from "assert";
 
-import { parseScenario } from "../../src/scenarioCore";
-import { promote, summarise, variantFor, type PromoteRoute } from "../../src/scenarioPromoteCore";
+import { parseScenario } from "../../src/scenarioRunCore";
+import type { PromoteRoute } from "../../src/scenarioPromoteCore";
+import { promote, summarise, variantFor } from "../../src/scenarioTestCore";
 import type { WcHttpResponse, WcType } from "../../src/webview/wireContractTypes";
 
 const baseRef = (base: "String" | "Int") => ({ kind: "Base" as const, base, json: base === "Int" ? ("Number" as const) : ("String" as const), guards: [], expected: { kind: "Json" as const, json: "String" as const } });

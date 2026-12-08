@@ -28,13 +28,13 @@ import { agentCoverage, handlerCoverage, handlerMark, type NodeCoverage } from "
 import type { AgentStateModel } from "./webview/stateTypes";
 import type { DepRow } from "./dependenciesCore";
 import {
-  buildProjectModel,
   type EdgeRef,
   parseUnitHeader,
   type ProjectUnit,
   type UnitGroup,
   type UnitHeader,
 } from "./projectModel";
+import { buildProjectModel } from "./projectModelBuild";
 import {
   classSummary,
   errorText,

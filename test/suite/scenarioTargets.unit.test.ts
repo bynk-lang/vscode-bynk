@@ -4,7 +4,8 @@
 
 import * as assert from "assert";
 
-import { parseScenario, runSteps, type RunHost, type Sent } from "../../src/scenarioCore";
+import type { RunHost, Sent } from "../../src/scenarioCore";
+import { parseScenario, runSteps } from "../../src/scenarioRunCore";
 import {
   confirmationFor,
   isLocalUrl,

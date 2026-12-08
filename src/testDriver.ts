@@ -7,7 +7,8 @@ import { UNAVAILABLE_MESSAGE } from "./virtualWorkspaceCore";
 import { killTree, spawnTree } from "./proc";
 import { bynkPath } from "./tasks";
 import { BynkNotFoundError, bynkEnv } from "./cli";
-import { EventReader, RunAssembler, rejectsNdjson, type DriverSupport } from "./testStream";
+import type { DriverSupport } from "./testStream";
+import { EventReader, RunAssembler, rejectsNdjson } from "./testStreamReader";
 import type { JsonSuite, TestRun } from "./testPlan";
 import { testArgs, type TestRunOptions } from "./testArgs";
 

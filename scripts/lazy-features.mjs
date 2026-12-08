@@ -30,8 +30,10 @@ export const coreKeeps = [
   // How a request is sent and its answer worded (#333, slice 4): Send Request (`livePanels`) and the scenario runner both send
   // requests this way. Stateless, 1.2 KiB; a copy in each body would take `scenario.js` over its budget.
   "src/sendRequestHttp.ts",
-  // The scenario grammar and the promotion of a call to a case (#333, slice 5): the scenario runner, the notebook and Generate
-  // Edge Cases each take them. Stateless, but a copy in each body would take `scenario.js` and `notebook.js` over their budgets.
+  // What the scenario runner, the notebook and Generate Edge Cases share of the scenario grammar and of writing a call (#333, slice 5):
+  // route resolution, writing a step, the HttpResult table, writing a call. Stateless; a copy in each body would take `notebook.js` and
+  // `edgeCases.js` over their budgets. Since slice 8 only that shared part is here (1.8 and 6.5 KiB): parsing, running and checking a
+  // scenario (`scenarioRunCore.ts`) and promoting one to a test (`scenarioTestCore.ts`) are in the scenario body alone.
   "src/scenarioCore.ts",
   "src/scenarioPromoteCore.ts",
   // The wire contract diff (#333, slice 6): `modelDiffCore.ts` (in the core for the scratch problems) reaches it, so the core holds

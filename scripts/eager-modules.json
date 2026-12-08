@@ -312,7 +312,7 @@
     "reason": "pure logic of the process runner"
   },
   "src/projectModel.ts": {
-    "kib": 2,
+    "kib": 1,
     "reason": "the project model the views read (shell 4)"
   },
   "src/projectRoots.ts": {
@@ -388,12 +388,12 @@
     "reason": "command proxy: scaffolding (shell 2)"
   },
   "src/scenarioCore.ts": {
-    "kib": 21,
-    "reason": "the scenario runner, the notebook and Generate Edge Cases bodies take the scenario grammar from here (coreKeeps, #333 slice 5)"
+    "kib": 2,
+    "reason": "what Generate Edge Cases, the notebook and the scenario runner share of the scenario grammar: the route resolver and writing a step (coreKeeps, #333 slice 8; parsing, running and checking are `scenarioRunCore.ts`, in the scenario body)"
   },
   "src/scenarioPromoteCore.ts": {
-    "kib": 18,
-    "reason": "the scenario, notebook and edge-case bodies take call writing and promotion from here (coreKeeps, #333 slice 5)"
+    "kib": 7,
+    "reason": "the call writer and the HttpResult table that the scenario, notebook and edge-case bodies share (coreKeeps, #333 slice 8; promote and summarise are `scenarioTestCore.ts`, in the scenario body)"
   },
   "src/sendRequestCore.ts": {
     "kib": 4,
@@ -436,7 +436,7 @@
     "reason": "pure logic of the Problems entries (shell 5)"
   },
   "src/tailSamplingCore.ts": {
-    "kib": 3,
+    "kib": 1,
     "reason": "sampling read by the Problems entries (shell 5)"
   },
   "src/tasks.ts": {
@@ -452,7 +452,7 @@
     "reason": "the last whole-project test run: the testing body records it, the deploy body reads it (coreKeeps, #333 slice 3)"
   },
   "src/testStream.ts": {
-    "kib": 3,
+    "kib": 1,
     "reason": "test run stream read by the controller (shell 5)"
   },
   "src/testingShell.ts": {
