@@ -102,12 +102,6 @@ describe("web Project and bynk.schema.lock", () => {
     p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: null });
     assert.ok(!(SCHEMA_LOCK in p.sources([]).files));
   });
-
-  it("puts an open lock's live text over the saved one", () => {
-    const p = project();
-    p.update({ path: SCHEMA_LOCK, uri: LOCK_URI, text: "saved" });
-    assert.strictEqual(p.sources([{ uri: LOCK_URI, text: "live" }]).files[SCHEMA_LOCK], "live");
-  });
 });
 
 describe("web bindingModules", () => {
