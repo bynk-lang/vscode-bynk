@@ -218,9 +218,11 @@ describe("lazily loaded features, first use (#326)", () => {
       assert.ok(!core().includes(marker), `extension.js carries the Query and Impact body (${marker})`);
       assert.ok(body("queryImpact").includes(marker), `features/queryImpact.js holds the body (${marker})`);
     }
-    // The Project test above showed the Bynk container, which asked each of its views for children, and that loaded the body (the first
-    // test saw nothing loaded and the Project test saw this body unloaded before it focused the view): one load, for both views.
-    assert.ok((await loaded()).includes("queryImpact"), "the views' first getChildren loaded the Query and Impact body");
+    // Showing the view makes VS Code ask for its children: the first call loads the body, for both views. Whether it was loaded before
+    // depends on what ran earlier (the Project test above shows the whole container, and asserts this body unloaded until it does), so
+    // this test focuses the view itself and waits, and holds when run alone.
+    await vscode.commands.executeCommand("bynk.query.focus");
+    await waitFor(loaded, (v): v is string[] => v.includes("queryImpact"), "the Query and Impact body to load", 30_000);
     // Both answer (the seams are the body's), and a command of the body runs.
     const impact = await vscode.commands.executeCommand<string[]>("bynk._impactAnswer");
     assert.ok(Array.isArray(impact) && impact[0]?.includes("Show Impact"), JSON.stringify(impact));
