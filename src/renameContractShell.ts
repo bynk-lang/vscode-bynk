@@ -37,10 +37,18 @@ export async function textOf(uri: vscode.Uri): Promise<vscode.TextDocument | und
   }
 }
 
-/** Whether any text edit of `edit` lands on a line that could hold a contract-aware declaration. Reads
- *  documents only; no request. */
-export async function touchesCandidateLine(edit: vscode.WorkspaceEdit): Promise<boolean> {
-  for (const [uri, edits] of edit.entries()) {
+/** How long the shell spends reading documents for the check. The body's own classification has the same bound
+ *  (`CLASSIFY_BUDGET_MS` in `renameContractPromptCore.ts`, which the core does not import); a rename that spans many
+ *  files that are not open must not hold the rename up. */
+export const CANDIDATE_BUDGET_MS = 1500;
+
+/** Whether any text edit of `edit` lands on a line that could hold a contract-aware declaration, current document
+ *  first (the common case, already open). Reads documents only; no request. `stop` ends the scan between documents. */
+export async function touchesCandidateLine(edit: vscode.WorkspaceEdit, current: vscode.Uri, stop: { stopped: boolean } = { stopped: false }): Promise<boolean> {
+  const here = current.toString();
+  const entries = [...edit.entries()].sort(([a], [b]) => Number(b.toString() === here) - Number(a.toString() === here));
+  for (const [uri, edits] of entries) {
+    if (stop.stopped) return false;
     if (edits.length === 0) continue;
     const doc = await textOf(uri);
     if (!doc) continue;
@@ -65,7 +73,21 @@ export async function provideRename(
   const serverEdit = await next();
   // A refused or empty edit goes back as it is, as the body does.
   if (!serverEdit || serverEdit.size === 0) return serverEdit;
-  if (!(await touchesCandidateLine(serverEdit))) return serverEdit;
+  // Bounded like the body's classification: if the documents cannot be read in time, the server's edit stands, which is
+  // what the body does when its own check runs out (fail closed).
+  const stop = { stopped: false };
+  let timer: NodeJS.Timeout | undefined;
+  const budget = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), CANDIDATE_BUDGET_MS);
+  });
+  const verdict = await Promise.race([touchesCandidateLine(serverEdit, document.uri, stop).catch(() => false), budget]);
+  clearTimeout(timer);
+  if (verdict === "timeout") {
+    stop.stopped = true;
+    deps.log(`[rename] reading the edited documents took over ${CANDIDATE_BUDGET_MS} ms; renaming without the contract check.`);
+    return serverEdit;
+  }
+  if (!verdict) return serverEdit;
   const loaded = await body();
   if (!loaded) return serverEdit;
   return loaded.provideContractAwareRename(deps, document, position, newName, token, () => serverEdit);

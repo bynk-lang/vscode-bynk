@@ -43,6 +43,7 @@ import {
 import { reportBynkNotFound } from "./doctorShell";
 import { isManifestPath } from "./manifestSchema";
 import { loadDependencies } from "./dependenciesLoad";
+import { upgradeLensesEnabled } from "./dependenciesShell";
 
 let output: vscode.OutputChannel | undefined;
 
@@ -99,10 +100,6 @@ async function searchPackage(pkg: string, root: string): Promise<SearchResult | 
   return r.code === 0 ? parseSearch(r.stdout) : undefined;
 }
 
-function enabled(): boolean {
-  return vscode.workspace.getConfiguration("bynk").get<boolean>("dependencies.upgradeLenses", true);
-}
-
 /** The directory holding `document`'s `bynk.toml`. */
 function manifestDir(document: vscode.TextDocument): string {
   return vscode.Uri.joinPath(document.uri, "..").fsPath;
@@ -111,16 +108,12 @@ function manifestDir(document: vscode.TextDocument): string {
 export class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.emitter.event;
-  private readonly sub: vscode.Disposable;
   /** The locked versions `bynk deps` reported, by manifest directory. */
   private readonly locks = new Map<string, Promise<DepRow[] | undefined>>();
   private readonly pending = new Set<string>();
 
-  constructor(readonly cache: SearchCache) {
-    this.sub = vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("bynk.dependencies.upgradeLenses")) this.emitter.fire();
-    });
-  }
+  // The setting redraws the lenses from the shell's own listener (`dependenciesShell.ts`), so this has none.
+  constructor(readonly cache: SearchCache) {}
 
   /** Forget the locked versions (after an add, fetch or upgrade). */
   invalidate(): void {
@@ -129,7 +122,7 @@ export class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disp
   }
 
   async provideCodeLenses(document: vscode.TextDocument): Promise<vscode.CodeLens[]> {
-    if (!enabled() || !isManifestPath(document.fileName) || document.uri.scheme !== "file") return [];
+    if (!upgradeLensesEnabled() || !isManifestPath(document.fileName) || document.uri.scheme !== "file") return [];
     const dir = manifestDir(document);
     let rows = this.locks.get(dir);
     if (!rows) {
@@ -166,7 +159,6 @@ export class UpgradeLensProvider implements vscode.CodeLensProvider, vscode.Disp
   }
 
   dispose(): void {
-    this.sub.dispose();
     this.emitter.dispose();
   }
 }
