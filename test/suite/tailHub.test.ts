@@ -179,6 +179,32 @@ describe("Bynk production watch (#223/#224, slice 1)", function () {
     assert.strictEqual(pids().length, 1, "no second process");
   });
 
+  it("watches two environments of one project at once on a bynk that gives each run its own build directory (bynk-lang/bynk#5112)", async () => {
+    process.env.BYNK_FAKE_VERSION = "0.909.12";
+    try {
+      await vscode.commands.executeCommand("bynk.production.watch", WATCH);
+      await waitFor(summary, (s) => s.sessions.length === 1, "the first watch", 30_000);
+      await waitFor(pids, (l) => l.length === 1, "the first `bynk tail` to log its start", 30_000);
+      const said: string[] = [];
+      window.showInformationMessage = (m: string) => (said.push(m), Promise.resolve(undefined));
+      await vscode.commands.executeCommand("bynk.production.watch", { environment: "production", context: "shop.pay" });
+      await waitFor(summary, (s) => s.sessions.length === 2, "the second watch", 30_000);
+      await waitFor(pids, (l) => l.length === 2, "the second `bynk tail` to log its start", 30_000);
+      assert.deepStrictEqual(
+        (await summary()).sessions.map((s) => s.environment).sort(),
+        ["production", "staging"],
+      );
+      assert.ok(!said.some((m) => /already being watched/.test(m)), `said: ${said.join(" | ")}`);
+      // The same environment again is still one run: it would read the same Workers twice.
+      await vscode.commands.executeCommand("bynk.production.watch", { environment: "staging", context: "shop.pay" });
+      assert.ok(said.some((m) => /staging is already being watched/.test(m)), `said: ${said.join(" | ")}`);
+      await new Promise((r) => setTimeout(r, 1000)); // time enough for a third process to have logged
+      assert.strictEqual(pids().length, 2, "no third process");
+    } finally {
+      delete process.env.BYNK_FAKE_VERSION;
+    }
+  });
+
   it("a start that fails before it begins shows the failure and the status item, and Stop clears it", async () => {
     process.env.BYNK_FAKE_TAIL = "login";
     const errors: string[] = [];

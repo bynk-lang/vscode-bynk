@@ -8,7 +8,7 @@
 
 import * as vscode from "vscode";
 
-import { findProjectRoot, projectContexts, spawnBynk } from "./cli";
+import { bynkVersionOutput, findProjectRoot, projectContexts, spawnBynk } from "./cli";
 import type { RequestTrace } from "./requestTraceCore";
 import { clearProductionTraces, recordProductionTraces, setProductionInfoProvider } from "./requestTraces";
 import { readTraceSample, type Sampling, tracesPrecheck } from "./tailSamplingCore";
@@ -16,7 +16,7 @@ import { pickEnvironment } from "./deploy";
 import { readLedger } from "./deploymentOverlayCore";
 import { isInside } from "./pathInside";
 import type { ProductionErrorsUi } from "./tailProblems";
-import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, TailHubCore, type WatchRequest } from "./tailHubCore";
+import { consentText, describeStatus, type Notice, noticeText, readSettings, resolveWatchContext, runsMayOverlap, TailHubCore, type WatchRequest } from "./tailHubCore";
 import { whenHappened } from "./tailOrderCore";
 import { registerLocalCommand } from "./virtualWorkspace";
 import { workerScopes } from "./workerGroups";
@@ -42,8 +42,13 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
 
   /** What `bynk.toml` said about each watched environment's `trace_sample` when its watch started. */
   const sampling = new Map<string, Sampling>();
+  /** Whether the installed `bynk` gives each `bynk tail` run a build directory of its own
+   *  (bynk-lang/bynk#5112), read when a watch is started; until then, and when `bynk --version` cannot
+   *  be read, a project has one run. */
+  let overlappingRuns = false;
   const hub: TailHubCore = new TailHubCore({
     settings,
+    overlappingRuns: () => overlappingRuns,
     spawn: (args, root) => spawnBynk(args, root),
     notify: (n) => announce(n),
     onChange: () => {
@@ -59,7 +64,7 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       for (const received of batch) {
         const { event } = received;
         if (event.event !== "request") continue;
-        const worker = event.trace.worker ?? hub.soleWorker(root);
+        const worker = event.trace.worker ?? hub.soleWorker(root, environment);
         if (worker === undefined) continue;
         const safeWorker = worker.replace(/[:\s]/g, "_").slice(0, 128);
         traces.push({ ...event.trace, receivedAt: whenHappened(received), source: { kind: "production", environment, worker: safeWorker } });
@@ -195,6 +200,9 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
       void vscode.window.showErrorMessage("Bynk: no bynk.toml found in the workspace.");
       return { started: false };
     }
+    // Whether another environment of this project may be watched alongside one that already is depends on
+    // the `bynk` installed (bynk-lang/bynk#5112), so it is read before anything is asked.
+    overlappingRuns = runsMayOverlap(await bynkVersionOutput(root.fsPath));
     const room = hub.canStart(root.fsPath);
     if (!room.ok) {
       void vscode.window.showInformationMessage(`Bynk: ${room.reason}`);
@@ -205,9 +213,16 @@ export function registerProductionWatch(context: vscode.ExtensionContext, proble
         ? preset.environment
         : await pickEnvironment(root, { placeHolder: "Which deployed environment should be watched?", recordedOnly: true });
     if (!environment) return { started: false };
+    // Where runs may overlap, only the same environment is refused, and that is known only now.
+    const roomHere = hub.canStart(root.fsPath, environment);
+    if (!roomHere.ok) {
+      void vscode.window.showInformationMessage(`Bynk: ${roomHere.reason}`);
+      return { started: false };
+    }
 
-    // The Workers of a project are one run (3.1): `bynk tail --context a,b` builds once and follows each,
-    // and a second run would delete the first one's build directory. A group is one choice.
+    // The Workers of a project are one run per environment (3.1): `bynk tail --context a,b` builds once and
+    // follows each. On a `bynk` older than #5112 a second run would delete the first one's build directory.
+    // A group is one choice.
     const asked = [...(typeof preset?.context === "string" ? [preset.context] : []), ...(Array.isArray(preset?.contexts) ? preset.contexts.filter((c): c is string => typeof c === "string") : [])];
     let ctxs: string[] | undefined;
     if (asked.length > 0) {
