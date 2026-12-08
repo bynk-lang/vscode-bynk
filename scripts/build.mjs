@@ -4,6 +4,7 @@
 //
 //   node scripts/build.mjs            minified, once
 //   node scripts/build.mjs --watch    unminified, with sourcemaps, rebuilt on change
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +22,10 @@ const featureBundles = [...lazyFeatures, ...onDemandBundles];
 const views = webviewEntries();
 if (views.length === 0) throw new Error("no `// @webview-entry` files in src/webview/");
 
-const common = { absWorkingDir: root, bundle: true, minify: !watch, sourcemap: watch };
+// `BYNK_METAFILE_DIR=<dir>` also writes each bundle's esbuild metafile to `<dir>/<bundle>.json`
+// (`scripts/measure-bundle.mjs` sets it and reads them back). Unset, the build is unchanged.
+const metafileDir = process.env.BYNK_METAFILE_DIR;
+const common = { absWorkingDir: root, bundle: true, minify: !watch, sourcemap: watch, ...(metafileDir && { metafile: true }) };
 
 // Model-diagrams slice 6: the pages that lay out with ELK share the one copy
 // in `out/elk.js` (the `elk` entry, `src/webview/vendor-elk.ts`) instead of
@@ -148,6 +152,14 @@ if (watch) {
   for (const options of builds) await (await esbuild.context(options)).watch();
   console.log(`watching out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 } else {
-  await Promise.all(builds.map((options) => esbuild.build(options)));
+  const results = await Promise.all(builds.map((options) => esbuild.build(options)));
+  if (metafileDir) {
+    mkdirSync(metafileDir, { recursive: true });
+    results.forEach((result, i) => {
+      const outfile = path.relative(path.join(root, "out"), path.resolve(root, builds[i].outfile)).split(path.sep).join("/");
+      const file = path.join(metafileDir, `${outfile.replace(/\//g, "__")}.json`);
+      writeFileSync(file, JSON.stringify(result.metafile));
+    });
+  }
   console.log(`built out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
 }
