@@ -7,6 +7,9 @@
 // Nothing here reads a local path, so it works on any file system provider.
 
 import * as vscode from "vscode";
+// The desktop bundle (`out/features/virtualServer.js`, #333) swaps this import for the core's
+// `vscode-languageclient/node`, so use only the API the browser and Node clients share: the
+// constructor taking a function that returns `MessageTransports`, and the common base class.
 import {
   LanguageClient,
   type DocumentSelector,

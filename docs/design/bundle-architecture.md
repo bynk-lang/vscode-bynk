@@ -268,6 +268,17 @@ exports an object, so it could be allowed by name; or (b) a `features/lsp.js` ch
 (the web build's own `src/` share measures 40.4 KiB). **Saves ~365 KiB of the total, 0 of `extension.js`.**
 Needs a spike, since the browser and Node clients differ in transport setup and defaults.
 
+*Done (slice 9, option (a)).* The spike showed it works, and `virtualServer.js` is **9.1 KiB**, not 45:
+the web build's 40 KiB share was mostly its own client. The core entry exports `__bynkPackages`
+(`vscode-languageclient/node`, named by the bundle's `corePackages` in `server-bundles.mjs`), and the
+bundle's build takes the package from there by name; `src/web/wasmClient.ts` is unchanged and still the
+web build's client. What differs from the browser client: the Node client has no reader for a worker
+thread (two small classes over `AbstractMessageReader` and `AbstractMessageWriter` stand in for
+`BrowserMessageReader` and `BrowserMessageWriter`); its constructor checks the host version (the core
+already does); `processId` in `initialize` is the extension host's, not `null` (the worker ignores it);
+stop and restart look for a child process, and there is none. The common base class means options and
+middleware behave alike. A package may be shared by name only if its `module.exports` is an object.
+
 **Webview pages (432.7 KiB duplicated).** Two options, both with the page contract (CSP, nonce, message
 checks) unchanged:
 

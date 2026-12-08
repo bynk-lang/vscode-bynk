@@ -173,3 +173,10 @@ test("a feature that takes a name the core does not export is refused when the f
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("coreEntrySource keeps __bynkPackages next to __bynkCore (slice 9)", () => {
+  const src = coreEntrySource(["src/a.ts"], new Map([["src/a.ts", names("one")]]), [{ name: "vscode-languageclient", id: "p0" }]);
+  assert.match(src, /import \* as p0 from "vscode-languageclient";/);
+  assert.match(src, /export const __bynkPackages = \{ "vscode-languageclient": p0 \};/);
+  assert.match(coreEntrySource([], new Map()), /export const __bynkPackages = \{  \};/);
+});

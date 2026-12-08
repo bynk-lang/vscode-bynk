@@ -96,9 +96,9 @@ const DESKTOP_BUDGETS = {
   "features/notebook.js": 52 * 1024, // target: stay under it; 48.1 KiB measured, 8 Dec 2026
   "features/scenario.js": 32 * 1024, // target: stay under it; 30.9 KiB measured, 8 Dec 2026
   "features/testing.js": 36 * 1024, // target: stay under it; 32.6 KiB measured, 8 Dec 2026
-  // #272: loaded only for a virtual folder; it duplicates the core's language client.
-  "features/virtualServer.js": 448 * 1024, // target: ~45 KiB, budget 64 at slice 9; 409.5 KiB measured, 8 Dec 2026
-  total: 3840 * 1024, // target: ~3050 KiB, budget 3200 at slice 11; 3836.3 KiB measured, 8 Dec 2026
+  // #272: loaded only for a virtual folder; since slice 9 (#333) it runs on the core's language client.
+  "features/virtualServer.js": 10 * 1024, // target: stay under it; 9.3 KiB measured, 8 Dec 2026
+  total: 3840 * 1024, // target: ~3050 KiB, budget 3200 at slice 11; 3045.4 KiB measured, 8 Dec 2026
 };
 
 /** The core's module list from `scripts/build.mjs`, and what `scripts/eager-modules.json` allows. */

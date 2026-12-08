@@ -157,8 +157,9 @@ export function missingFromCore(feature, used, exported) {
  *
  * @param {string[]} shared  the shared modules, sorted
  * @param {Map<string, { names: Set<string>, whole: boolean }>} usage
+ * @param {{ name: string, id: string }[]} [pkgs]  packages the features take from the core by name (`corePackages` in `server-bundles.mjs`)
  */
-export function coreEntrySource(shared, usage) {
+export function coreEntrySource(shared, usage, pkgs = []) {
   const lines = ['export * from "./src/extension.ts";'];
   const members = [];
   shared.forEach((file, i) => {
@@ -180,6 +181,8 @@ export function coreEntrySource(shared, usage) {
     members.push(`${JSON.stringify(file)}: { ${names.map((n, j) => `get ${JSON.stringify(n)}() { return m${i}_${j}; }`).join(", ")} }`);
   });
   lines.push(`export const __bynkCore = { ${members.join(", ")} };`);
+  for (const { name, id } of pkgs) lines.push(`import * as ${id} from ${JSON.stringify(name)};`);
+  lines.push(`export const __bynkPackages = { ${pkgs.map(({ name, id }) => `${JSON.stringify(name)}: ${id}`).join(", ")} };`);
   return lines.join("\n");
 }
 
