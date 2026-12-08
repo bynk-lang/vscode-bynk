@@ -169,3 +169,35 @@ describe("formatAge", () => {
     assert.strictEqual(formatAge(-5), "just now");
   });
 });
+
+describe("ErrorGroups: a frame in place of the message (#357)", () => {
+  const line = (frames: string[], message = "    at fault (../../__bynk_runtime/errors.ts:123:13)") =>
+    JSON.stringify({ event: "exception", worker: "w", context: "c", outcome: "exception", method: "GET", route: "/x", status: 500, name: "Error", message, frames });
+  const add = (g: ErrorGroups, frames: string[], message?: string) => {
+    const e = parseTailEvent(line(frames, message), { now: T0 });
+    assert.ok(e?.event === "exception");
+    return g.add("prod", e, T0);
+  };
+  it("groups by name and the real top frame, with no message shown", () => {
+    const g = new ErrorGroups();
+    const a = add(g, ["at http_POST (src/a.bynk:10:1)"]);
+    add(g, ["at http_POST (src/a.bynk:10:1)"]);
+    assert.strictEqual(g.size, 1);
+    assert.strictEqual(a.normalised, "");
+    assert.deepStrictEqual(a.top, { file: "src/a.bynk", line: 10, col: 1 });
+    assert.strictEqual(a.occurrences[0].message, "");
+    assert.strictEqual(a.occurrences[0].noMessage, true);
+  });
+  it("does not merge throws from different places", () => {
+    const g = new ErrorGroups();
+    add(g, ["at http_POST (src/a.bynk:10:1)"]);
+    add(g, ["at http_POST (src/b.bynk:20:1)"]);
+    assert.strictEqual(g.size, 2);
+  });
+  it("tells apart groups with no .bynk frame by their first frame", () => {
+    const g = new ErrorGroups();
+    add(g, [], "at x (a.js:1:1)");
+    add(g, [], "at y (b.js:2:2)");
+    assert.strictEqual(g.size, 2);
+  });
+});

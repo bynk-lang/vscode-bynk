@@ -86,6 +86,8 @@ export interface TailException {
   nameDetail?: string;
   /** Redacted and truncated (P6); empty in `hidden` mode. */
   message: string;
+  /** True when bynk's `message` was a stack frame, not text (bynk-lang/bynk#5185): there is no message. */
+  noMessage?: true;
   /** Cleaned frames, at most `MAX_FRAMES`; frames into generated code stay as bynk gave them. */
   frames: string[];
 }
@@ -134,6 +136,13 @@ function plain(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const text = truncateChars(stripControl(v).trim(), 128);
   return text === "" ? undefined : text;
+}
+
+/** A V8 stack frame: `at fn (file:line:col)` or `at file:line:col`, one line. `at capacity` is text. */
+const STACK_FRAME = /^at\s+(?:[^\n]*\(\S*:\d+(?::\d+)?\)|[^\s()]+:\d+(?::\d+)?)$/;
+
+export function isStackFrame(text: string): boolean {
+  return STACK_FRAME.test(text.trim());
 }
 
 function strings(v: unknown): string[] {
@@ -201,8 +210,11 @@ export function parseTailEvent(line: string, opts: ParseOptions): TailEvent | un
       const mode = opts.messages ?? "redacted";
       const rawName = str(raw.name);
       const name = safeName(rawName);
-      const frames = (Array.isArray(raw.frames) ? raw.frames : [])
-        .filter((f): f is string => typeof f === "string")
+      // bynk v0.909.1 sends the first frame as `message` and leaves it out of `frames` (bynk-lang/bynk#5185):
+      // it is no message, and it is the real top frame.
+      const messageIsFrame = isStackFrame(text);
+      const rawFrames = (Array.isArray(raw.frames) ? raw.frames : []).filter((f): f is string => typeof f === "string");
+      const frames = (messageIsFrame ? [text, ...rawFrames] : rawFrames)
         .slice(0, MAX_FRAMES)
         .map(cleanFrame)
         .filter((f) => f !== "");
@@ -216,7 +228,8 @@ export function parseTailEvent(line: string, opts: ParseOptions): TailEvent | un
         status: parseStatus(raw.status),
         at: parseEventTime(raw.at, opts.now),
         name,
-        message: redactMessage(text, mode),
+        message: messageIsFrame ? "" : redactMessage(text, mode),
+        ...(messageIsFrame ? { noMessage: true as const } : {}),
         frames,
       };
       if (rawName !== null && rawName !== name && mode === "redacted") {

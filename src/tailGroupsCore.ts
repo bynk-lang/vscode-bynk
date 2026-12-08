@@ -23,6 +23,8 @@ export interface Occurrence {
   status: number | null;
   outcome: string | null;
   message: string;
+  /** There is no message (bynk sent a stack frame in its place), as opposed to one hidden by setting. */
+  noMessage?: true;
   nameDetail?: string;
   frames: string[];
 }
@@ -70,7 +72,8 @@ export function topBynkFrame(frames: readonly string[]): FrameRef | undefined {
 }
 
 function groupKey(environment: string, e: TailException, top: FrameRef | undefined, normalised: string): string {
-  const where = top ? `${top.file}:${top.line}` : "-";
+  // With no `.bynk` frame, the first frame still tells throws from different places apart.
+  const where = top ? `${top.file}:${top.line}` : e.frames[0] !== undefined ? `~${e.frames[0]}` : "-";
   return [environment, e.worker, e.name, where, normalised].join("\u0000");
 }
 
@@ -137,6 +140,7 @@ export class ErrorGroups {
       status: e.status,
       outcome: e.outcome,
       message: e.message,
+      ...(e.noMessage ? { noMessage: true as const } : {}),
       ...(e.nameDetail !== undefined ? { nameDetail: e.nameDetail } : {}),
       frames: e.frames,
     };
