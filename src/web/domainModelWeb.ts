@@ -54,7 +54,6 @@ export function registerWebDomainModel(
     renderWebviewHtml({
       webview,
       scriptUri: webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "domain.js")),
-      vendorScriptUris: [webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "elk.js"))],
       nonce: getNonce(),
       title: "Bynk Domain Model",
       globalName: "__BYNK_DOMAIN_MODEL__",
