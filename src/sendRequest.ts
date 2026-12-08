@@ -35,7 +35,7 @@ import {
   type SrPayload,
   type SrResult,
 } from "./sendRequestCore";
-import { sendRequestRoute } from "./edgeCasesCore";
+import { sendRequestRoute } from "./edgeCaseRouteCore";
 import type { ViewRefresh } from "./viewRefresh";
 import { workerGroupsFor } from "./workerGroupsStore";
 import { requestWireContract } from "./wireContract";

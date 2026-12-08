@@ -31,6 +31,10 @@
 //   chatParticipant    the participant itself, its followups and its icon, so @bynk is
 //                      offered from the start; the handler loads on its first request, and
 //                      so does the "apply fix" command it offers.
+//   edgeCases          the opt-in code lens above an HTTP handler (`edgeCasesShell.ts`): it draws from the
+//                      document symbols and runs the command, so only the command loads the body.
+//   refinedExplorer    the client capability and the hover middleware that trusts the "Try values…" link
+//                      (`refinedExplorerShell.ts`); the command and the panel load when it first runs.
 //   openapi, revert   nothing else: one command each.
 //   productionWatch    the `bynk.production.watching` context key, and the Problems entries, the
 //                      code lens and the Production Errors tree (a contributed view and a provider),
@@ -52,6 +56,7 @@ import type { LanguageClient } from "vscode-languageclient/node";
 import { type ApprovalsShell, registerApprovalsShell } from "./approvalsShell";
 import type * as Approvals from "./approveRequirements";
 import type * as ChatParticipant from "./chatParticipant";
+import type * as EdgeCases from "./edgeCases";
 import type * as Deploy from "./deployBody";
 import type * as DeploymentDiagram from "./deploymentDiagram";
 import { type DebugBody, registerDebugShell } from "./debugShell";
@@ -61,7 +66,9 @@ import { registerDevServerShell } from "./devServerShell";
 import { type LivePanelsShell, registerLivePanelsShell } from "./livePanelsShell";
 import type * as LivePanels from "./livePanelsBody";
 import type * as PlatformLimits from "./platformLimits";
+import type * as RefinedExplorer from "./refinedExplorer";
 import type { DriverSupport } from "./testStream";
+import { registerEdgeCasesLens } from "./edgeCasesShell";
 import { type EnvironmentsShell, registerEnvironmentsShell } from "./environmentsShell";
 import { lazyFeature, loadedLazyFeatures, requireFeature } from "./lazyFeature";
 import { LAZY_COMMANDS } from "./lazyCommands";
@@ -235,6 +242,29 @@ export function lazyPlatformLimits(context: vscode.ExtensionContext, hub: ViewRe
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration("bynk.platform.limitHints") && trigger()),
   );
   trigger();
+}
+
+/** Generate Edge Cases (#333, slice 5). Only the opt-in code lens above an HTTP handler is eager (`edgeCasesShell.ts`;
+ *  it runs the command and loads nothing); the command and its notebook and scenario writers load on its first use. */
+export function lazyEdgeCases(context: vscode.ExtensionContext, hub: ViewRefresh): void {
+  registerEdgeCasesLens(context, hub);
+  lazyFeature<typeof EdgeCases>(context, {
+    name: "edgeCases",
+    label: "Generate Edge Cases",
+    commands: LAZY_COMMANDS.edgeCases,
+    register: (m) => m.registerEdgeCases(context, hub),
+  });
+}
+
+/** The refined-type explorer (#333, slice 5). The hover capability and the hover middleware that trusts its link are
+ *  eager (`refinedExplorerShell.ts`, used by `extension.ts`); the command and the panel load on first use. */
+export function lazyRefinedExplorer(context: vscode.ExtensionContext, client: () => LanguageClient | undefined): void {
+  lazyFeature<typeof RefinedExplorer>(context, {
+    name: "refinedExplorer",
+    label: "Explore Refined Type",
+    commands: LAZY_COMMANDS.refinedExplorer,
+    register: (m) => m.registerRefinedExplorer(context, client),
+  });
 }
 
 /** Not in package.json: which lazy features have loaded, for the integration tests. */

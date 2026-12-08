@@ -159,13 +159,9 @@
     "kib": 2,
     "reason": "domain model panel restore hook (shell 6)"
   },
-  "src/edgeCases.ts": {
-    "kib": 6,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/edgeCasesCore.ts": {
-    "kib": 10,
-    "reason": "legacy: to be split (#333)"
+  "src/edgeCasesShell.ts": {
+    "kib": 1,
+    "reason": "the opt-in Edge cases code lens, which runs the command and needs no body to be drawn (#333 slice 5)"
   },
   "src/emittedBuild.ts": {
     "kib": 1,
@@ -244,8 +240,8 @@
     "reason": "pure logic of the lazy-feature loader (shell 2)"
   },
   "src/lazyFeatures.ts": {
-    "kib": 4,
-    "reason": "lazy-feature stubs (shell 2)"
+    "kib": 5,
+    "reason": "lazy-feature stubs (shell 2); two more, Generate Edge Cases and the refined-type explorer, at #333 slice 5"
   },
   "src/ledgerDriftCore.ts": {
     "kib": 3,
@@ -379,13 +375,9 @@
     "kib": 7,
     "reason": "legacy: to be split (#333)"
   },
-  "src/refinedEval.ts": {
-    "kib": 3,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/refinedExplorer.ts": {
-    "kib": 4,
-    "reason": "legacy: to be split (#333)"
+  "src/refinedExplorerShell.ts": {
+    "kib": 1,
+    "reason": "the client capability and the hover middleware that trusts the Try values link (#333 slice 5)"
   },
   "src/refreshScheduler.ts": {
     "kib": 3,
@@ -441,11 +433,11 @@
   },
   "src/scenarioCore.ts": {
     "kib": 21,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the scenario runner, the notebook and Generate Edge Cases bodies take the scenario grammar from here (coreKeeps, #333 slice 5)"
   },
   "src/scenarioPromoteCore.ts": {
     "kib": 18,
-    "reason": "legacy: to be split (#333)"
+    "reason": "the scenario, notebook and edge-case bodies take call writing and promotion from here (coreKeeps, #333 slice 5)"
   },
   "src/sendRequestCore.ts": {
     "kib": 4,

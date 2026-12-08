@@ -49,7 +49,7 @@ import { registerSequenceDiagram } from "./sequenceDiagram";
 import { registerDocumentationView } from "./documentationView";
 import { capabilityPathClientFeature } from "./capabilityPath";
 import { explainClientFeature } from "./explainView";
-import { refinedExplorerClientFeature, trustExplorerLink } from "./refinedExplorer";
+import { refinedExplorerClientFeature, trustExplorerLink } from "./refinedExplorerShell";
 import { registerArchitectureMap } from "./architectureMap";
 import { registerDomainModel } from "./domainModelView";
 import { registerComponentView } from "./componentView";

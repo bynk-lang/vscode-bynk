@@ -10,15 +10,14 @@ import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, runBynk } from "./cli";
 import { dirtyBuffers } from "./dirtyBuffers";
-import { buildNotebook, findRoute, isEdgeCaseRoute, type EdgeCaseRoute, buildScenario, candidatesFor, candidateValue, edgeCaseCells, notebookFileName, numberedName, probesFor, scenarioFileName, refinedFields, successLine, typesOf, validSample, type RefinedField, type TypeVerdicts, type Verdict } from "./edgeCasesCore";
+import { findRoute, isEdgeCaseRoute, type EdgeCaseRoute } from "./edgeCaseRouteCore";
+import { buildNotebook, buildScenario, candidatesFor, candidateValue, edgeCaseCells, notebookFileName, numberedName, probesFor, scenarioFileName, refinedFields, successLine, typesOf, validSample, type RefinedField, type TypeVerdicts, type Verdict } from "./edgeCasesCore";
 import { commandTarget } from "./livePanel";
 import { decodeEval, decodeRefined, evalArgs, refinedSource, serializeNotebook, type RefinedCell } from "./notebookCore";
 import { projectRootFor } from "./projectRoots";
 import { projectRoutes } from "./routeProvider";
 import { actorClause, writeCall } from "./scenarioPromoteCore";
-import { isHttpHandler } from "./livePanelsShell";
 import type { ViewRefresh } from "./viewRefresh";
-import { registerHandlerLens } from "./viewsCodeLens";
 import { requestWireContract } from "./wireContract";
 import type { RefinedModel } from "./webview/refinedTypes";
 
@@ -60,16 +59,6 @@ export function registerEdgeCases(context: vscode.ExtensionContext, hub: ViewRef
   context.subscriptions.push(
     registerLocalCommand("bynk.generateEdgeCases", (uriArg?: unknown, positionArg?: unknown) => generate(hub, uriArg, positionArg)),
   );
-  // Off by default: every HTTP handler already carries `Send request` and the
-  // server's own lenses. The command is in the palette.
-  registerHandlerLens(context, hub, {
-    setting: "edgeCases.codeLens",
-    enabledByDefault: false,
-    title: "Edge cases",
-    tooltip: "Generate a notebook of boundary values for this route's refined inputs",
-    command: "bynk.generateEdgeCases",
-    filter: (document, h) => isHttpHandler(document, h.symbol.range),
-  });
 }
 
 async function generate(hub: ViewRefresh, uriArg: unknown, positionArg: unknown): Promise<vscode.Uri | undefined> {

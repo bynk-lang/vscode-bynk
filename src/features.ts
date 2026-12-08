@@ -28,7 +28,6 @@ import { registerClient } from "./client";
 import { registerClientCheck } from "./clientCheck";
 import { registerDependencies } from "./dependencies";
 import { registerDoctor } from "./doctor";
-import { registerEdgeCases } from "./edgeCases";
 import { registerEmittedOutput } from "./emittedOutput";
 import { registerExplainView } from "./explainView";
 import { registerFileDecorations } from "./fileDecorations";
@@ -36,17 +35,18 @@ import { registerInlineDocRendering } from "./inlineDocRendering";
 import { registerLmTools } from "./lmTools";
 import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
-import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
 import {
   lazyChatParticipant,
   lazyDebug,
   lazyDeploy,
   lazyDevServer,
+  lazyEdgeCases,
   lazyModelDiff,
   lazyNotebook,
   lazyOpenapi,
   lazyPlatformLimits,
+  lazyRefinedExplorer,
   lazyRevert,
   lazyScenario,
   registerLazySeam,
@@ -96,7 +96,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #2095: "Bynk: Doctor", offered by failures elsewhere, never run on activation.
   ({ context }) => registerDoctor(context),
   // #229: "Generate Edge Cases…", boundary values for a route's refined inputs, as a notebook.
-  ({ context, viewRefresh }) => registerEdgeCases(context, viewRefresh),
+  ({ context, viewRefresh }) => lazyEdgeCases(context, viewRefresh),
   // #2471: "Show Compiled Output", highlighted both ways through the source map.
   ({ context, viewRefresh }) => registerEmittedOutput(context, viewRefresh),
   // #2098: "Explain Diagnostic Code…" and the server's "Explain …" quick fix.
@@ -121,7 +121,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #2480: share a selection or a single-file program as a playground link.
   ({ context }) => registerPlaygroundCommands(context),
   // #2470: the "Refined Type" explorer.
-  ({ context, client }) => registerRefinedExplorer(context, client),
+  ({ context, client }) => lazyRefinedExplorer(context, client),
   // #227: the quick fix that deletes a `replaces` clause the compiler says is settled.
   ({ context }) => registerReplacesSettled(context),
   // #222: "Revert…", a dry run, a confirmation, then `bynk revert`.

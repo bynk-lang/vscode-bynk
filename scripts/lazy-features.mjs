@@ -24,6 +24,10 @@ export const coreKeeps = [
   // How a request is sent and its answer worded (#333, slice 4): Send Request (`livePanels`) and the scenario runner both send
   // requests this way. Stateless, 1.2 KiB; a copy in each body would take `scenario.js` over its budget.
   "src/sendRequestHttp.ts",
+  // The scenario grammar and the promotion of a call to a case (#333, slice 5): the scenario runner, the notebook and Generate
+  // Edge Cases each take them. Stateless, but a copy in each body would take `scenario.js` and `notebook.js` over their budgets.
+  "src/scenarioCore.ts",
+  "src/scenarioPromoteCore.ts",
   "src/workerGroups.ts",
   "src/workerGroupsStore.ts",
 ];
@@ -35,11 +39,13 @@ export const lazyFeatures = [
   { name: "deploymentDiagram", entry: "src/deploymentDiagram.ts" },
   { name: "debug", entry: "src/debug.ts" },
   { name: "devServer", entry: "src/devServer.ts" },
+  { name: "edgeCases", entry: "src/edgeCases.ts" },
   { name: "livePanels", entry: "src/livePanelsBody.ts" },
   { name: "modelDiff", entry: "src/modelDiff.ts" },
   { name: "notebook", entry: "src/notebook.ts" },
   { name: "openapi", entry: "src/openapi.ts" },
   { name: "platformLimits", entry: "src/platformLimits.ts" },
+  { name: "refinedExplorer", entry: "src/refinedExplorer.ts" },
   { name: "productionWatch", entry: "src/tailHub.ts" },
   { name: "projectTree", entry: "src/projectTree.ts" },
   { name: "revert", entry: "src/revert.ts" },

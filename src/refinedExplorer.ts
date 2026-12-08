@@ -1,25 +1,23 @@
-// #2470: "Bynk: Explore Refined Type" — the refined-type explorer panel.
+// #2470: "Bynk: Explore Refined Type" — the refined-type explorer panel, the body
+// of the `refinedExplorer` lazy feature (#333, slice 5).
 //
 // The hover on a refined type carries a "Try values…" link to the command
-// below (offered only to a client that advertises
-// `experimental.refinedTypeExplorerCommand`, see `refinedExplorerClientFeature`;
-// the hover middleware in `extension.ts` trusts that one command, since a
-// server's Markdown cannot run commands otherwise). The command asks the server
+// below. The capability that offers the link and the hover middleware that trusts
+// it stay eager, in `refinedExplorerShell.ts`; this body loads when the command
+// first runs. The command asks the server
 // for `bynk/refinedTypeModel` — the base, the clauses with their structured
 // predicates, and a seeded list of examples — and opens a panel. The panel posts each
 // candidate back here, where `refinedEval.ts` checks it.
 
 import * as vscode from "vscode";
 import { registerLocalCommand } from "./virtualWorkspace";
-import type { LanguageClient, StaticFeature } from "vscode-languageclient/node";
+import type { LanguageClient } from "vscode-languageclient/node";
 
 import { checkCandidate } from "./refinedEval";
+import { EXPLORE_COMMAND } from "./refinedExplorerShell";
 import { commandTarget } from "./livePanel";
 import { getNonce, renderWebviewHtml } from "./webviewHost";
 import type { CheckMessage, RefinedModel, RefinedPayload } from "./webview/refinedTypes";
-
-/** The command id; the hover link names it (`EXPLORE_COMMAND`). */
-export const EXPLORE_COMMAND = "bynk.exploreRefinedType";
 
 const REFINED_CSS = `
   h1 { font-size: 1.2em; }
@@ -38,32 +36,6 @@ const REFINED_CSS = `
   .rx-bad { color: var(--vscode-errorForeground); }
   .rx-verdict ul { margin: 4px 0 0; }
 `;
-
-/** The client capability that tells the server this client runs
- *  `bynk.exploreRefinedType`, so a refined type's hover may link to it. */
-export function refinedExplorerClientFeature(): StaticFeature {
-  return {
-    fillClientCapabilities(capabilities) {
-      capabilities.experimental = {
-        ...(capabilities.experimental as Record<string, unknown> | undefined),
-        refinedTypeExplorerCommand: true,
-      };
-    },
-    initialize() {},
-    getState: () => ({ kind: "static" }),
-    clear() {},
-  };
-}
-
-/** `provideHover` middleware: let the "Try values…" link run its one command. */
-export function trustExplorerLink(hover: vscode.Hover | null | undefined): vscode.Hover | null | undefined {
-  for (const c of hover?.contents ?? []) {
-    if (c instanceof vscode.MarkdownString && c.value.includes(`command:${EXPLORE_COMMAND}?`)) {
-      c.isTrusted = { enabledCommands: [EXPLORE_COMMAND] };
-    }
-  }
-  return hover;
-}
 
 export function registerRefinedExplorer(
   context: vscode.ExtensionContext,

@@ -208,6 +208,36 @@ describe("lazily loaded features, first use (#326)", () => {
     await vscode.commands.executeCommand("bynk.environments.refresh");
   });
 
+  // #333, slice 5. Each of these is cold whatever ran before it: only its own command loads either body (the Edge cases lens
+  // draws without it, and the scenario's code actions only offer the command), and each checks that first.
+  it("Generate Edge Cases' body is not in extension.js, and its command is what loads it (#333)", async function () {
+    this.timeout(60_000);
+    const markers = ["the language server hasn't described the project's handlers yet", "no boundary value could be derived for"];
+    for (const marker of markers) {
+      assert.ok(!core().includes(marker), `extension.js carries the edge cases body (${marker})`);
+      assert.ok(body("edgeCases").includes(marker), `features/edgeCases.js holds the edge cases body (${marker})`);
+    }
+    assert.ok(!(await loaded()).includes("edgeCases"), "the edge cases body is not loaded yet");
+    // A file that is shown nowhere names no handler: the body loads, runs, and says so, without touching a project.
+    const gone = vscode.Uri.file(path.join(dir, "src", "gone.bynk")).toString();
+    assert.strictEqual(await vscode.commands.executeCommand("bynk.generateEdgeCases", gone), undefined);
+    assert.ok((await loaded()).includes("edgeCases"), "the command loaded the edge cases body");
+  });
+
+  it("the refined-type explorer's body is not in extension.js, its hover capability and link are, and its command loads the body (#333)", async function () {
+    this.timeout(60_000);
+    const marker = "that is not a refined type with a predicate to explore";
+    assert.ok(!core().includes(marker), "extension.js carries the explorer body");
+    assert.ok(body("refinedExplorer").includes(marker), "features/refinedExplorer.js holds the explorer body");
+    // What a hover needs stays eager, so showing one loads nothing.
+    assert.ok(core().includes("refinedTypeExplorerCommand"), "the client capability is in extension.js");
+    assert.ok(!body("refinedExplorer").includes("refinedTypeExplorerCommand"), "the body does not repeat it");
+    assert.ok(!(await loaded()).includes("refinedExplorer"), "the explorer body is not loaded yet");
+    const gone = vscode.Uri.file(path.join(dir, "src", "gone.bynk")).toString();
+    assert.strictEqual(await vscode.commands.executeCommand("bynk.exploreRefinedType", gone), undefined);
+    assert.ok((await loaded()).includes("refinedExplorer"), "the command loaded the explorer body");
+  });
+
   it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {
     this.timeout(180_000);
     assert.ok(!(await loaded()).includes("notebook"), "the notebook feature is not loaded yet");
