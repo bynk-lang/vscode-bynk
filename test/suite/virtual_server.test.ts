@@ -78,9 +78,13 @@ describe("the virtual folder's server on the shared language client (#333)", () 
   const subscriptions: vscode.Disposable[] = [];
   const output = vscode.window.createOutputChannel("Bynk virtual test", { log: true });
 
-  before(function () {
-    // The bundles are built by `npm test`'s pretest; the web assets by `npm run build:web`.
-    if (!fs.existsSync(bundle)) this.skip();
+  before(() => {
+    // Needs `npm run fetch:wasm` and `npm run build:web` (the worker's files in `out/web/`) as well as
+    // `npm run build`. It fails, not skips, without them: CI builds them, and a skip would hide a gap.
+    assert.ok(
+      fs.existsSync(bundle) && fs.existsSync(path.join(root, "out", "web", "bynk_wasm_bg.wasm")),
+      "out/features/virtualServer.js and out/web/ are missing: run `npm run build`, `npm run fetch:wasm` and `npm run build:web`",
+    );
     provider = vscode.workspace.registerFileSystemProvider(SCHEME, new ProjectFs(fixture), { isReadonly: false });
     Object.defineProperty(vscode.workspace, "workspaceFolders", {
       configurable: true,
@@ -167,7 +171,7 @@ describe("the virtual folder's server on the shared language client (#333)", () 
     this.timeout(30_000);
     assert.ok(server, "the server started");
     await server.stop();
-    await server.stop().catch(() => {});
+    await assert.doesNotReject(server.stop());
     server = undefined;
   });
 });
