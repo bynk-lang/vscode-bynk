@@ -230,6 +230,15 @@ exports of only what the lazy bodies import. The unused exports are then tree-sh
    `edgeCasesCore` reaches it), put the second half in a module that only the body imports. Saves up to
    **~50 KiB** more.
 
+**Step 1 landed (slice 1).** `scripts/core-exports.mjs` builds each feature as ESM with the shared
+modules external, reads the `import { … } from` statements esbuild prints for them, and `coreEntry`
+exports those names only, as getters (so a binding a module reassigns stays live). Measured: `extension.js`
+969.6 to 958.5 KiB (-11.1 KiB, not the 19 KiB upper bound: the getters cost 5 KiB, and a name any one
+feature takes keeps its code). A namespace use, `export *` or a dynamic `import()` of a shared module
+exports it whole; a default import is refused. After each feature builds, the build probes it again and
+fails if it takes a name the core does not export (the `--watch` case, where the exports are fixed at
+start-up), so the miss is a build error, not a first-load error.
+
 Combined, up to **~70 KiB** from the core, with no change to the 50 shared modules' instance identity
 (that is what the sharing is for) and no feature duplicated. Risk: a feature that imports a name that
 the probe missed fails at its first load. The existing `lazyFeatures` host tests catch that, and the

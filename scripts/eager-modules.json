@@ -151,10 +151,6 @@
     "kib": 10,
     "reason": "legacy: to be split (#333)"
   },
-  "src/diagram/sequence/adapter.ts": {
-    "kib": 1,
-    "reason": "diagram adapter shared with the host"
-  },
   "src/diagram/structure/architecture.ts": {
     "kib": 1,
     "reason": "diagram adapter shared with the host"
@@ -252,7 +248,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/fileDecorationsCore.ts": {
-    "kib": 4,
+    "kib": 3,
     "reason": "legacy: to be split (#333)"
   },
   "src/impactCore.ts": {
@@ -296,7 +292,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/livePanel.ts": {
-    "kib": 9,
+    "kib": 8,
     "reason": "legacy: to be split (#333)"
   },
   "src/lmArchitectureInput.ts": {
@@ -304,7 +300,7 @@
     "reason": "input of the on-demand architecture tool bundle"
   },
   "src/lmRender.ts": {
-    "kib": 6,
+    "kib": 5,
     "reason": "legacy: to be split (#333)"
   },
   "src/lmTools.ts": {
@@ -340,7 +336,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/migrationsCore.ts": {
-    "kib": 7,
+    "kib": 6,
     "reason": "legacy: to be split (#333)"
   },
   "src/migrationsView.ts": {
@@ -352,15 +348,15 @@
     "reason": "model coverage status read by the views (shell 4)"
   },
   "src/modelCoverageCore.ts": {
-    "kib": 4,
+    "kib": 2,
     "reason": "pure logic of model coverage (shell 4)"
   },
   "src/modelDiffCore.ts": {
-    "kib": 11,
+    "kib": 10,
     "reason": "legacy: to be split (#333)"
   },
   "src/notebookCore.ts": {
-    "kib": 16,
+    "kib": 15,
     "reason": "legacy: to be split (#333)"
   },
   "src/notebookSerializer.ts": {
@@ -440,7 +436,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/refreshScheduler.ts": {
-    "kib": 4,
+    "kib": 3,
     "reason": "view refresh scheduling (shell 4)"
   },
   "src/refreshScope.ts": {
@@ -492,11 +488,11 @@
     "reason": "command proxy: scaffolding (shell 2)"
   },
   "src/scenarioCore.ts": {
-    "kib": 22,
+    "kib": 21,
     "reason": "legacy: to be split (#333)"
   },
   "src/scenarioPromoteCore.ts": {
-    "kib": 19,
+    "kib": 18,
     "reason": "legacy: to be split (#333)"
   },
   "src/semanticValues.ts": {
@@ -508,7 +504,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/sendRequestCore.ts": {
-    "kib": 5,
+    "kib": 4,
     "reason": "legacy: to be split (#333)"
   },
   "src/sequenceDiagram.ts": {
@@ -580,7 +576,7 @@
     "reason": "finds the `bynk` toolchain for start-up (shell 1)"
   },
   "src/traceStoresCore.ts": {
-    "kib": 2,
+    "kib": 1,
     "reason": "trace stores read by the eager views"
   },
   "src/treeNodes.ts": {
@@ -648,11 +644,11 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/workerSizeCore.ts": {
-    "kib": 7,
+    "kib": 6,
     "reason": "legacy: to be split (#333)"
   },
   "src/workerSizes.ts": {
-    "kib": 4,
+    "kib": 3,
     "reason": "legacy: to be split (#333)"
   }
 }
