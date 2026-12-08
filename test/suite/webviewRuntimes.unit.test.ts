@@ -7,6 +7,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vm from "node:vm";
 
+import { JSDOM } from "jsdom";
+
+import { renderModelDiffHtml } from "../../src/modelDiffHtml";
+
 import { PAGE_RUNTIMES, RUNTIME_SCRIPTS, runtimeScriptsFor, runtimeUrlsFor } from "../../src/webviewRuntimesCore";
 
 describe("runtimeScriptsFor", () => {
@@ -76,7 +80,8 @@ const built = fs.existsSync(path.join(out, "architecture.js"));
     return { root, threw };
   }
 
-  const pages = Object.entries(PAGE_RUNTIMES).filter(([, needs]) => needs.length > 0);
+  // The model diff is a soft page: it keeps its tables (see the next suite).
+  const pages = Object.entries(PAGE_RUNTIMES).filter(([page, needs]) => needs.length > 0 && page !== "model-diff.js");
 
   it("covers every page that takes a shared script", () => {
     assert.ok(pages.length >= 7, "the pages with shared scripts");
@@ -105,5 +110,84 @@ const built = fs.existsSync(path.join(out, "architecture.js"));
     }
     assert.strictEqual(typeof (sandbox.__BYNK_DIAGRAM__ as Record<string, unknown>)["src/diagram/style.ts"], "object");
     assert.strictEqual(typeof sandbox.__BYNK_MARKDOWN_IT__, "function");
+  });
+});
+
+(built ? describe : describe.skip)("the model diff page without its shared scripts", () => {
+  const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 7 } };
+  const diff = {
+    warnings: ["A dependency was not fetched."],
+    sections: [{ id: "contracts" as const, title: "Contracts", entries: [{ change: "changed" as const, element: "contract", name: "Orders", detail: "a field", loc: { uri: "file:///w/o.bynk", range } }] }],
+  };
+  const graphs = { architecture: { model: { nodes: [{ name: "shop", kind: "Context", loc: { uri: "file:///w/o.bynk", range }, capabilities: [], providers: [], services: [], agents: [] }], edges: [] }, marks: { nodes: {}, members: {}, edges: {} } }, agents: [] };
+
+  /** The host's real HTML for the page, with the bundle run the way the webview runs it, given `globals`. */
+  function open(globals: Record<string, unknown>, scripts: string[] = []): { dom: JSDOM; posted: unknown[]; errors: unknown[] } {
+    const html = renderModelDiffHtml(diff, { against: "main", nonce: "N", cspSource: "csp", scriptUri: "x/model-diff.js", runtimeUris: [], graphs: graphs as never });
+    const dom = new JSDOM(html, { runScripts: "outside-only" });
+    const posted: unknown[] = [];
+    const errors: unknown[] = [];
+    const win = dom.window as unknown as Record<string, unknown> & { eval(code: string): unknown };
+    win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => void posted.push(m), setState() {} });
+    win.__BYNK_MODEL_DIFF__ = graphs;
+    Object.assign(win, globals);
+    try {
+      for (const script of [...scripts, "model-diff.js"]) win.eval(fs.readFileSync(path.join(out, script), "utf8"));
+    } catch (e) {
+      errors.push(e);
+    }
+    return { dom, posted, errors };
+  }
+
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+
+  it("keeps the heading, warnings and tables, says where the diagrams would be, and does not throw", async () => {
+    const { dom, errors } = open({});
+    await settle();
+    assert.deepStrictEqual(errors, []);
+    const doc = dom.window.document;
+    assert.match(doc.querySelector("h1")?.textContent ?? "", /Model diff/);
+    assert.match(doc.querySelector("p.warning")?.textContent ?? "", /not fetched/);
+    assert.strictEqual(doc.querySelectorAll("tr[data-uri]").length, 1, "the table is still there");
+    const holder = doc.getElementById("diff-architecture")?.textContent ?? "";
+    assert.match(holder, /could not load elk\.js and runtime-diagram\.js, so the diagrams cannot be drawn/);
+    assert.ok(!doc.body.textContent?.includes("Loading"), "nothing is left saying it is loading");
+  });
+
+  it("still opens a row's source", async () => {
+    const { dom, posted } = open({});
+    await settle();
+    (dom.window.document.querySelector("tr[data-uri] td.name") as HTMLElement).click();
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(posted)), [{ type: "reveal", uri: "file:///w/o.bynk", range }]);
+  });
+
+  it("names only the script that is missing", async () => {
+    const { dom } = open({ __BYNK_ELK__: function Elk() {} });
+    await settle();
+    const text = dom.window.document.getElementById("diff-architecture")?.textContent ?? "";
+    assert.match(text, /could not load runtime-diagram\.js, so/);
+    assert.ok(!text.includes("elk.js"));
+  });
+
+  it("draws the diagrams when the scripts are there", async function () {
+    this.timeout(20_000);
+    const { dom, errors } = open({}, ["elk.js", "runtime-diagram.js"]);
+    assert.deepStrictEqual(errors, []);
+    const holder = dom.window.document.getElementById("diff-architecture");
+    for (let i = 0; i < 300 && !holder?.querySelector("svg"); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(holder?.querySelector("svg"), "the architecture map is drawn");
+    assert.ok(!(holder?.textContent ?? "").includes("could not load"));
+  });
+});
+
+(built ? describe : describe.skip)("a page without a #root that cannot load its shared script", () => {
+  it("adds the message ahead of what the host rendered, not over it", () => {
+    const dom = new JSDOM("<body><h1>Kept</h1><table><tr><td>row</td></tr></table></body>", { runScripts: "outside-only" });
+    const win = dom.window as unknown as { eval(code: string): unknown };
+    assert.throws(() => win.eval(fs.readFileSync(path.join(out, "architecture.js"), "utf8")), /could not load/);
+    const body = dom.window.document.body;
+    assert.match(body.firstElementChild?.textContent ?? "", /^Bynk: this view could not load/);
+    assert.strictEqual(body.querySelector("h1")?.textContent, "Kept");
+    assert.strictEqual(body.querySelectorAll("td").length, 1);
   });
 });

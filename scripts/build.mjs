@@ -92,13 +92,26 @@ const sharedMarkdown = {
   },
 };
 
-/** Run first in a page: if a script the page needs did not load, say so in the view and stop. */
-function runtimeGuard(needs) {
+/** Pages that are useful without their shared scripts: the model diff's tables and row clicks are drawn by the
+ *  host and wired by the page, and only its diagrams need ELK and the engine. */
+const SOFT_PAGES = new Set(["model-diff"]);
+
+/** Run first in a page: if a script the page needs did not load, say so in the view and stop. A soft page
+ *  (`SOFT_PAGES`) does not stop: it gets `globalThis.__BYNK_MISSING_RUNTIMES__`, the files that did not load,
+ *  and says so where it would have drawn. Neither overwrites a page without a `#root`: the message goes
+ *  first, ahead of what the host rendered. */
+function runtimeGuard(needs, soft) {
   if (needs.length === 0) return undefined;
   const files = needs.map((n) => RUNTIME_FILES[n]);
-  const checks = needs.map((n) => `globalThis.${RUNTIME_GLOBALS[n]}`).join("&&");
   const message = `Bynk: this view could not load ${files.join(" and ")}, so it cannot be shown. Close it and open it again; if it keeps happening, reinstall the extension.`;
-  return { js: `if(!(${checks})){var e=document.getElementById("root")||document.body;e.textContent=${JSON.stringify(message)};throw new Error(${JSON.stringify(message)})}` };
+  if (soft) {
+    const missing = needs.map((n) => `globalThis.${RUNTIME_GLOBALS[n]}?null:${JSON.stringify(RUNTIME_FILES[n])}`);
+    return { js: `globalThis.__BYNK_MISSING_RUNTIMES__=[${missing.map((m) => `(${m})`).join(",")}].filter(Boolean);` };
+  }
+  const checks = needs.map((n) => `globalThis.${RUNTIME_GLOBALS[n]}`).join("&&");
+  return {
+    js: `if(!(${checks})){var e=document.getElementById("root");if(e)e.textContent=${JSON.stringify(message)};else{e=document.createElement("p");e.textContent=${JSON.stringify(message)};document.body.prepend(e)}throw new Error(${JSON.stringify(message)})}`,
+  };
 }
 
 const nodeOptions = {
@@ -249,6 +262,8 @@ const markdownEntry = {
 };
 
 // The table the hosts load the runtimes by must say what the pages import (`src/webviewRuntimesCore.ts`).
+// Like the shared sets above, this is checked once at startup: `--watch` does not re-check `PAGE_RUNTIMES`
+// when a page starts importing another runtime, so restart it (or run a plain build) after such a change.
 async function hostTable() {
   const built = await esbuild.build({ absWorkingDir: root, entryPoints: ["src/webviewRuntimesCore.ts"], bundle: true, format: "esm", write: false, logLevel: "silent" });
   return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
@@ -284,7 +299,7 @@ const builds = [
   })),
   ...views.map(({ entry, name }) => ({
     ...pageOptions(entry, name),
-    ...(name !== "elk" && { banner: runtimeGuard(pageNeeds.get(name)) }),
+    ...(name !== "elk" && { banner: runtimeGuard(pageNeeds.get(name), SOFT_PAGES.has(name)) }),
     plugins: name === "elk" ? [] : [sharedElk, sharedMarkdown, sharedDiagram(diagramShared)],
   })),
   { ...pageOptions("bynk-runtime-diagram", "runtime-diagram"), plugins: [diagramEntry(diagramShared), sharedElk] },
