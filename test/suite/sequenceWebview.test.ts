@@ -13,6 +13,7 @@ import * as assert from "assert";
 import * as vscode from "vscode";
 
 import type { SequenceModel, SequencePayload } from "../../src/webview/types";
+import { runtimeUrlsFor } from "../../src/webviewRuntimesCore";
 import { truthy, waitFor } from "./util";
 
 const EXT_ID = "bynk-lang.bynk-vscode";
@@ -77,7 +78,7 @@ function debugHtml(webview: vscode.Webview, scriptUri: vscode.Uri, payload: Sequ
 <body>
 <div id="root">Loading…</div>
 <script nonce="${n}">window.__BYNK_SEQUENCE_MODEL__ = ${json}; window.__BYNK_SEQUENCE_DEBUG__ = true;</script>
-<script nonce="${n}" src="${scriptUri.toString()}"></script>
+${runtimeUrlsFor(scriptUri.toString()).map((url) => `<script nonce="${n}" src="${url}"></script>\n`).join("")}<script nonce="${n}" src="${scriptUri.toString()}"></script>
 </body>
 </html>`;
 }

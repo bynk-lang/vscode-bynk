@@ -48,7 +48,6 @@ export function registerDomainModel(context: vscode.ExtensionContext, hub: ViewR
     viewType: "bynkDomainModel",
     commandLabel: "Show Domain Model",
     script: "domain.js",
-    vendorScripts: ["elk.js"],
     globalName: "__BYNK_DOMAIN_MODEL__",
     followsCursor: false,
     title: () => "Bynk Domain Model",

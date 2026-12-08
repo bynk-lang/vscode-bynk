@@ -55,10 +55,27 @@ function checkNode() {
 }
 
 // Desktop budgets in bytes, minified. Raise one deliberately, in the PR that
-// needs it. A page is small because ELK is shared: a page over budget is
-// usually one that bundled its own copy (see `sharedElk` in build.mjs).
+// needs it. A page is small because ELK, the diagram engine and markdown-it are
+// shared: a page over budget is usually one that bundled its own copy (see
+// `sharedElk` and the runtimes in build.mjs).
 const DESKTOP_BUDGETS = {
-  page: 256 * 1024,
+  // A page not named below. The ten pages that share the diagram engine, ELK and markdown-it (#333,
+  // slice 10) have their own budget: the measurement plus 5%, 8 December 2026.
+  page: 64 * 1024,
+  "architecture.js": 14 * 1024, // 12.5 KiB
+  "component.js": 11 * 1024, // 10.0 KiB
+  "deployment.js": 33 * 1024, // 30.6 KiB
+  "docview.js": 5 * 1024, // 4.7 KiB: markdown-it is in `runtime-markdown.js`
+  "domain.js": 31 * 1024, // 28.7 KiB
+  "explainview.js": 2 * 1024, // 1.3 KiB: markdown-it is in `runtime-markdown.js`
+  "model-diff.js": 5 * 1024, // 3.9 KiB
+  "state.js": 18 * 1024, // 16.6 KiB
+  "timing.js": 22 * 1024, // 20.0 KiB
+  "webview.js": 37 * 1024, // 35.0 KiB
+  // The scripts the pages load first (`src/webviewRuntimesCore.ts`): `src/diagram/*` and what only it
+  // needs, and `markdown-it` with its dependencies. Each was a copy in every page that used it.
+  "runtime-diagram.js": 75 * 1024, // 71.1 KiB
+  "runtime-markdown.js": 103 * 1024, // 97.3 KiB
   "elk.js": 1792 * 1024, // elkjs 0.12 is ~1.45 MiB
   // 1032 KiB (was 1024): the deployment diagram's overlay (#266) adds ~5 KiB of host
   // logic (skeleton, drift, stale rules and watchers); main was 1021 KiB.

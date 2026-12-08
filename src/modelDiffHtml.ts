@@ -62,10 +62,9 @@ export interface ModelDiffPage {
   /** #153: the bundle (`out/model-diff.js`) that draws `graphs` and handles row
    *  clicks, and what it draws. Without them the page is the tables alone. */
   scriptUri?: string;
-  /** The shared ELK bundle (`out/elk.js`), loaded before `scriptUri`: the
-   *  bundle lays its diagrams out with it (model-diagrams slice 6). Needed
-   *  whenever `scriptUri` is set. */
-  elkUri?: string;
+  /** The shared scripts (`runtimeUrlsFor(scriptUri)`: ELK and the diagram engine), loaded in order before
+   *  `scriptUri`: the bundle draws and lays out its diagrams with them. Needed whenever `scriptUri` is set. */
+  runtimeUris?: string[];
   graphs?: DiffGraphs;
 }
 
@@ -90,9 +89,9 @@ function graphSections(g: DiffGraphs): string {
 function script(page: ModelDiffPage): string {
   if (page.scriptUri) {
     const json = JSON.stringify(page.graphs ?? { architecture: null, agents: [] }).replace(/</g, "\\u003c");
-    const elk = page.elkUri ? `<script nonce="${page.nonce}" src="${escapeHtml(page.elkUri)}"></script>\n` : "";
+    const shared = (page.runtimeUris ?? []).map((uri) => `<script nonce="${page.nonce}" src="${escapeHtml(uri)}"></script>\n`).join("");
     return `<script nonce="${page.nonce}">window.__BYNK_MODEL_DIFF__ = ${json};</script>
-${elk}<script nonce="${page.nonce}" src="${escapeHtml(page.scriptUri)}"></script>`;
+${shared}<script nonce="${page.nonce}" src="${escapeHtml(page.scriptUri)}"></script>`;
   }
   return `<script nonce="${page.nonce}">
   const vscode = acquireVsCodeApi();

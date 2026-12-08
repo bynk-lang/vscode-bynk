@@ -56,6 +56,7 @@ import { wireHandlerKey, type WireHandler } from "./wireDiffCore";
 import { activeProjectRoot, projectRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
 import { getNonce, isRevealMessage, revealLocation } from "./webviewHost";
+import { runtimeUrlsFor } from "./webviewRuntimesCore";
 import type { ArchModel } from "./webview/architectureTypes";
 import type { CdModel } from "./webview/contractDiffTypes";
 import type { AgentStateModel } from "./webview/stateTypes";
@@ -312,7 +313,7 @@ export function registerModelDiff(
   let panel: vscode.WebviewPanel | undefined;
   /** The project last served, for a run that starts with no Bynk editor active. */
   let lastRoot: vscode.Uri | undefined;
-  const show = (html: (nonce: string, cspSource: string, scriptUri: string, elkUri: string) => string): void => {
+  const show = (html: (nonce: string, cspSource: string, scriptUri: string, runtimeUris: string[]) => string): void => {
     if (!panel) {
       panel = vscode.window.createWebviewPanel(
         "bynkModelDiff",
@@ -328,10 +329,7 @@ export function registerModelDiff(
     const scriptUri = panel.webview
       .asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "model-diff.js"))
       .toString();
-    const elkUri = panel.webview
-      .asWebviewUri(vscode.Uri.joinPath(context.extensionUri, "out", "elk.js"))
-      .toString();
-    panel.webview.html = html(getNonce(), panel.webview.cspSource, scriptUri, elkUri);
+    panel.webview.html = html(getNonce(), panel.webview.cspSource, scriptUri, runtimeUrlsFor(scriptUri));
     panel.reveal(undefined, false);
   };
 
@@ -463,8 +461,8 @@ export function registerModelDiff(
       graphs.linked = false;
     }
     if (warnings.length > 0) result = { ...result, warnings };
-    show((nonce, cspSource, scriptUri, elkUri) =>
-      renderModelDiffHtml(result, { against: from.label, to: to?.label, nonce, cspSource, scriptUri, elkUri, graphs }),
+    show((nonce, cspSource, scriptUri, runtimeUris) =>
+      renderModelDiffHtml(result, { against: from.label, to: to?.label, nonce, cspSource, scriptUri, runtimeUris, graphs }),
     );
     // For tests; the palette ignores it.
     return { ...result, graphs };
