@@ -180,9 +180,10 @@ function coreEntry(shared, usage) {
 }
 
 /**
- * After a feature builds, read what it takes from the shared modules again and fail the build if the core
- * does not export a name of it (a name the first probe missed, for instance one added while `--watch` runs,
- * which fixes the core's exports at start-up): that would otherwise fail when the feature is first used.
+ * `--watch` only: `shared` and the core's exports are fixed at start-up, but a feature is rebuilt when it changes
+ * and may then take a name the core was built without, which would fail when the feature is first used. After
+ * each rebuild, read what the feature takes again and fail the build if the core does not export a name of it.
+ * A one-shot build reads the same sources `sharedUsage` just read, so it cannot differ and does not run this.
  */
 function checkCoreNames({ name, entry, conditions }, usage) {
   return {
@@ -339,7 +340,7 @@ const builds = [
     entryPoints: [feature.entry],
     outfile: `out/features/${feature.name}.js`,
     external: ["vscode", "../extension.js"],
-    plugins: [fromCore(shared, feature.corePackages), checkCoreNames(feature, coreUsage)],
+    plugins: [fromCore(shared, feature.corePackages), ...(watch ? [checkCoreNames(feature, coreUsage)] : [])],
   })),
   ...views.map(({ entry, name }) => ({
     ...pageOptions(entry, name),

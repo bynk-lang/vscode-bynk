@@ -235,9 +235,10 @@ modules external, reads the `import { … } from` statements esbuild prints for 
 exports those names only, as getters (so a binding a module reassigns stays live). Measured: `extension.js`
 969.6 to 958.5 KiB (-11.1 KiB, not the 19 KiB upper bound: the getters cost 5 KiB, and a name any one
 feature takes keeps its code). A namespace use, `export *` or a dynamic `import()` of a shared module
-exports it whole; a default import is refused. After each feature builds, the build probes it again and
-fails if it takes a name the core does not export (the `--watch` case, where the exports are fixed at
-start-up), so the miss is a build error, not a first-load error.
+exports it whole; a default import is refused. In `--watch`, where the core's
+exports are fixed at start-up, each rebuilt feature is probed again and the build fails if it takes a
+name the core does not export, so that miss is a build error, not a first-load error. A one-shot build
+reads the same sources twice and cannot differ, so it does not re-probe.
 
 Combined, up to **~70 KiB** from the core, with no change to the 50 shared modules' instance identity
 (that is what the sharing is for) and no feature duplicated. Risk: a feature that imports a name that
