@@ -44,6 +44,8 @@ export const LAZY_COMMANDS = {
     "bynk._productionSummary",
     "bynk._productionLogDir",
   ],
+  // The Query and Impact views (#333, slice 6): their commands and test seams. `bynk.showQuery` only focuses the view, so it is the shell's.
+  queryImpact: ["bynk.showImpact", "bynk.query.refresh", "bynk.query.pickCapability", "bynk.query.open", "bynk._impactAnswer", "bynk._queryAnswer"],
   projectTree: [
     "bynk.project.refresh",
     "bynk.migrate.showAgentState",

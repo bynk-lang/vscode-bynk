@@ -44,9 +44,9 @@ import type { AgentStateModel } from "./webview/stateTypes";
 import { group, note, nodesAsText, type ResultNode, resultItem, rows } from "./treeNodes";
 import { revealLocation } from "./webviewHost";
 
-type QueryId = "events" | "capabilities" | "reachability" | "untested";
+export type QueryId = "events" | "capabilities" | "reachability" | "untested";
 
-type Node = { type: "query"; id: QueryId } | ResultNode;
+export type Node = { type: "query"; id: QueryId } | ResultNode;
 
 const QUERIES: Record<QueryId, { label: string; tip: string; icon: string }> = {
   events: { label: "Events", tip: "Who emits each event, and who subscribes", icon: "broadcast" },
@@ -324,12 +324,11 @@ async function agentState(
   }
 }
 
+/** Register the body of the Query view. The view itself is the shell's (`queryImpactShell.ts`); `bynk.showQuery`, which only focuses it, is too. */
 export function registerQueryView(context: vscode.ExtensionContext, hub: ViewRefresh): QueryTreeProvider {
   const provider = new QueryTreeProvider(hub);
-  const view = vscode.window.createTreeView("bynk.query", { treeDataProvider: provider, showCollapseAll: true });
   context.subscriptions.push(
     provider,
-    view,
     hub.onDidRefresh(() => provider.refresh()),
     hub.onDidStartClient(() => provider.refresh()),
     vscode.window.onDidChangeActiveTextEditor(() => void provider.activeProjectMayHaveChanged()),
@@ -338,7 +337,6 @@ export function registerQueryView(context: vscode.ExtensionContext, hub: ViewRef
     registerLocalCommand("bynk.query.pickCapability", () => provider.pickCapability()),
     // Test seam (not contributed): a query's answer as text.
     registerLocalCommand("bynk._queryAnswer", (id: QueryId) => provider.snapshot(id)),
-    registerLocalCommand("bynk.showQuery", () => vscode.commands.executeCommand("bynk.query.focus")),
     registerLocalCommand("bynk.query.open", (uri?: unknown, range?: unknown) => {
       if (typeof uri !== "string" || !isRange(range)) return;
       return revealLocation(uri, range);

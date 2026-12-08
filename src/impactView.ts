@@ -283,15 +283,14 @@ async function readClientConfig(root: vscode.Uri): Promise<ClientConfig> {
   }
 }
 
-export function registerImpactView(context: vscode.ExtensionContext, hub: ViewRefresh, tests: TestApi): ImpactTreeProvider {
+/** Register the body of the Impact view. The view itself is the shell's (`queryImpactShell.ts`), which hands it over. */
+export function registerImpactView(context: vscode.ExtensionContext, hub: ViewRefresh, tests: TestApi, view: vscode.TreeView<ResultNode>): ImpactTreeProvider {
   const provider = new ImpactTreeProvider(hub, tests);
-  const view = vscode.window.createTreeView("bynk.impact", { treeDataProvider: provider, showCollapseAll: true });
   provider.onTitle((t) => {
     view.title = t ? `Impact: ${t}` : "Impact";
   });
   context.subscriptions.push(
     provider,
-    view,
     hub.onDidRefresh(() => void provider.reload()),
     registerLocalCommand("bynk.showImpact", async (uriArg?: unknown, positionArg?: unknown) => {
       const editor = vscode.window.activeTextEditor;

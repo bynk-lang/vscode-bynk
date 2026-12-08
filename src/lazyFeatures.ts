@@ -45,6 +45,9 @@
 //                      document scheme and the State Migrations commands (`projectTreeShell.ts`).
 //                      Its provider loads the body on the first `getChildren`: a view restored
 //                      visible loads it at start-up, one in a closed container never does.
+//   queryImpact        the `bynk.query` and `bynk.impact` views and `bynk.showQuery`, which only focuses one
+//                      (`queryImpactShell.ts`). Their providers load the body on the first `getChildren`; the
+//                      commands, the answers and the rows' tree items load with it.
 //   scenario           nothing else: its CodeLens and code actions are for `bynk-http`
 //                      documents, so the first one open loads it (already open ones at
 //                      activation too). Anything that needs the routes of a project
@@ -76,6 +79,9 @@ import { chatUnavailableAnswer } from "./lazyFeatureCore";
 import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
+import type * as QueryImpact from "./queryImpactBody";
+import { type ImpactShell, type QueryShell, registerQueryImpactShell } from "./queryImpactShell";
+import type { TestApi } from "./testing";
 import type * as ProjectTree from "./projectTree";
 import { SourceClock } from "./sourceClock";
 import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
@@ -333,6 +339,23 @@ export function lazyProjectTree(context: vscode.ExtensionContext, hub: ViewRefre
     },
   });
   shell = registerProjectTreeShell(context, hub, approvals, () => feature.ensureLoaded());
+}
+
+export function lazyQueryImpact(context: vscode.ExtensionContext, hub: ViewRefresh, tests: TestApi): void {
+  let shells: { query: QueryShell; impact: ImpactShell } | undefined;
+  const feature = lazyFeature<typeof QueryImpact>(context, {
+    name: "queryImpact",
+    label: "Query and Impact views",
+    commands: LAZY_COMMANDS.queryImpact,
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shells) throw new Error("Query and Impact view shells not registered");
+      const body = m.registerQueryImpactBody(context, hub, tests, shells.impact.view);
+      shells.query.bind(body.query);
+      shells.impact.bind(body.impact);
+    },
+  });
+  shells = registerQueryImpactShell(context, () => feature.ensureLoaded());
 }
 
 export function lazyProductionWatch(context: vscode.ExtensionContext): void {

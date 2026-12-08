@@ -28,6 +28,10 @@ export const coreKeeps = [
   // Edge Cases each take them. Stateless, but a copy in each body would take `scenario.js` and `notebook.js` over their budgets.
   "src/scenarioCore.ts",
   "src/scenarioPromoteCore.ts",
+  // The wire contract diff (#333, slice 6): `modelDiffCore.ts` (in the core for the scratch problems) reaches it, so the core holds
+  // it for the model diff body, and the Impact view (`queryImpact`) asks which handlers carry a type. Stateless; without the entry the probe,
+  // which tree-shakes the core to the scratch problems, does not see it as the core's and the Impact body bundles 2.6 KiB of it again.
+  "src/wireDiffCore.ts",
   "src/workerGroups.ts",
   "src/workerGroupsStore.ts",
 ];
@@ -48,6 +52,7 @@ export const lazyFeatures = [
   { name: "refinedExplorer", entry: "src/refinedExplorer.ts" },
   { name: "productionWatch", entry: "src/tailHub.ts" },
   { name: "projectTree", entry: "src/projectTree.ts" },
+  { name: "queryImpact", entry: "src/queryImpactBody.ts" },
   { name: "revert", entry: "src/revert.ts" },
   { name: "scenario", entry: "src/scenario.ts" },
   { name: "testing", entry: "src/testingBody.ts" },
