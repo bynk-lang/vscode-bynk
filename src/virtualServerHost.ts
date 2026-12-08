@@ -9,23 +9,46 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
 import * as vscode from "vscode";
-import { BrowserMessageReader, BrowserMessageWriter, type MessageTransports } from "vscode-languageclient/browser";
+import { AbstractMessageReader, AbstractMessageWriter, Emitter, type DataCallback, type Disposable, type Message, type MessageTransports } from "vscode-languageclient/node";
 
 import { desktopStatus, missingAssetsMessage, type ServerPlan, virtualDocumentSelector } from "./virtualServerCore";
 import { startWasmServer, type WasmServer } from "./web/wasmClient";
 
-/** A worker thread as the client's reader and writer expect a port. */
-function portOf(worker: Worker): ConstructorParameters<typeof BrowserMessageReader>[0] {
-  return {
-    addEventListener: (type: string, listener: (event: unknown) => void) => {
-      if (type === "error") worker.on("error", listener);
-    },
-    set onmessage(fn: ((event: { data: unknown }) => void) | null) {
-      worker.removeAllListeners("message");
-      if (fn) worker.on("message", (data) => fn({ data }));
-    },
-    postMessage: (message: unknown) => worker.postMessage(message),
-  } as unknown as ConstructorParameters<typeof BrowserMessageReader>[0];
+/** The client side of a worker thread's port, as a message reader. The client in this bundle is
+ *  the core's Node `LanguageClient` (`vscode-languageclient/node`, shared by the build, #333), whose
+ *  package has no reader for a worker thread, so these two are the thread's `postMessage` and
+ *  `message` as `MessageTransports`. */
+export class WorkerMessageReader extends AbstractMessageReader {
+  private readonly data = new Emitter<Message>();
+
+  constructor(worker: Pick<Worker, "on">) {
+    super();
+    worker.on("message", (message: Message) => this.data.fire(message));
+    worker.on("error", (error: unknown) => this.fireError(error));
+  }
+
+  listen(callback: DataCallback): Disposable {
+    return this.data.event(callback);
+  }
+}
+
+/** The client side of a worker thread's port, as a message writer. */
+export class WorkerMessageWriter extends AbstractMessageWriter {
+  private errors = 0;
+
+  constructor(private readonly worker: Pick<Worker, "postMessage">) {
+    super();
+  }
+
+  async write(message: Message): Promise<void> {
+    try {
+      this.worker.postMessage(message);
+    } catch (error) {
+      this.fireError(error, message, ++this.errors);
+    }
+  }
+
+  end(): void {}
 }
 
 /** Start the server for the plan's virtual folders. Throws, with a message fit to show,
@@ -78,8 +101,7 @@ export async function startNodeServer(
         else output.warn(`[virtual] worker exited (code ${code})`);
       });
       worker = w;
-      const port = portOf(w);
-      return Promise.resolve({ reader: new BrowserMessageReader(port), writer: new BrowserMessageWriter(port) });
+      return Promise.resolve({ reader: new WorkerMessageReader(w), writer: new WorkerMessageWriter(w) });
     },
   });
   start.catch(() => {}); // when the worker's death wins the race below, this one is not awaited

@@ -131,12 +131,10 @@ const DESKTOP_BUDGETS = {
   "features/notebook.js": 52 * 1024, // 47.4 KiB
   "features/scenario.js": 32 * 1024, // 28.5 KiB
   "features/testing.js": 36 * 1024, // 32.7 KiB measured: the Test Explorer's handlers, discovery and commands (#333)
-  // #272: the wasm language server's client for virtual folders on desktop. Loaded only when a
-  // workspace folder is virtual, so `extension.js` does not grow for it (the browser language
-  // client, the project reader and the worker host live here).
-  "features/virtualServer.js": 448 * 1024, // 409 KiB measured: the browser language client duplicates the core's Node one
-  // 3840 KiB (was 3584): `features/virtualServer.js` (#272) adds ~409 KiB to the package; the
-  // sessions that load it are the ones with a virtual folder, and `extension.js` is unchanged.
+  // #272: the wasm language server's host for virtual folders on desktop. Loaded only when a
+  // workspace folder is virtual, so `extension.js` does not grow for it. The client is the core's
+  // (#333 slice 9), so this holds only the worker host, the project reader and two transports.
+  "features/virtualServer.js": 10 * 1024, // 9.1 KiB measured (409.5 before it shared the client), plus the policy's 5%
   total: 3840 * 1024,
 };
 
