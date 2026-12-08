@@ -6,9 +6,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+// Refuse a stage that is, contains or lies inside the repository: it is deleted and rewritten.
+function checkedStage(value, root) {
+  if (!value || value.startsWith("--")) throw new Error("--stage <dir> is required: a scratch folder outside the repository");
+  const dir = path.resolve(value);
+  const down = path.relative(root, dir); // dir relative to the repo
+  const up = path.relative(dir, root); // the repo relative to dir
+  const within = (r) => r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
+  if (within(down) || within(up)) throw new Error(`--stage ${dir} is the repository, inside it or above it; use a scratch folder elsewhere`);
+  return dir;
+}
 const i = process.argv.indexOf("--stage");
-if (i < 0 || !process.argv[i + 1]) throw new Error("--stage <dir> is required");
-const stage = path.resolve(process.argv[i + 1]);
+const stage = checkedStage(i < 0 ? undefined : process.argv[i + 1], root);
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));

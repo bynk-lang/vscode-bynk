@@ -6,7 +6,16 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const [, , version, stage, outdir] = process.argv;
+const [, , version, stageArg, outdir] = process.argv;
+// The runner rewrites <stage>/package.json: refuse the repository itself, anything inside it or above it.
+const root = path.resolve(__dirname, "../../..");
+if (!version || !stageArg || !outdir) { console.error("usage: host-run.cjs <vscode-version> <stage-dir> <result-dir>"); process.exit(2); }
+const stage = path.resolve(stageArg);
+const within = (r) => r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
+if (within(path.relative(root, stage)) || within(path.relative(stage, root))) {
+  console.error("stage " + stage + " is the repository, inside it or above it; use the folder build-esm.mjs or stage-baseline.mjs staged elsewhere");
+  process.exit(2);
+}
 const { runTests } = require(path.join(__dirname, "../../../node_modules/@vscode/test-electron"));
 
 fs.mkdirSync(outdir, { recursive: true });

@@ -31,7 +31,17 @@ const arg = (name, dflt) => {
 };
 const flag = (name) => process.argv.includes(`--${name}`);
 
-const stage = path.resolve(arg("stage") ?? (() => { throw new Error("--stage <dir> is required"); })());
+// Refuse a stage that is, contains or lies inside the repository: it is deleted and rewritten.
+function checkedStage(value, root) {
+  if (!value || value.startsWith("--")) throw new Error("--stage <dir> is required: a scratch folder outside the repository");
+  const dir = path.resolve(value);
+  const down = path.relative(root, dir); // dir relative to the repo
+  const up = path.relative(dir, root); // the repo relative to dir
+  const within = (r) => r === "" || (!r.startsWith("..") && !path.isAbsolute(r));
+  if (within(down) || within(up)) throw new Error(`--stage ${dir} is the repository, inside it or above it; use a scratch folder elsewhere`);
+  return dir;
+}
+const stage = checkedStage(arg("stage"), root);
 const entryKind = arg("entry", "esm");
 const ext = arg("ext", "js");
 const splitting = !flag("no-split");
@@ -182,7 +192,6 @@ const files = [];
 const rel = (p) => path.relative(out, p).split(path.sep).join("/");
 // The static-import closure of an output file: what loads when it does (`import()` edges are not followed).
 const outputs = Object.fromEntries(metas.flatMap((m) => Object.entries(m.meta.outputs).map(([k, v]) => [path.relative(root, path.resolve(root, k)), v])));
-const outputKey = (p) => path.relative(root, p).split(path.sep).join("/");
 function closure(file) {
   const seen = new Set();
   (function visit(f) {
