@@ -4,7 +4,7 @@
 
 import * as assert from "assert";
 
-import { findRoute, isEdgeCaseRoute, sendRequestRoute, stepRoute } from "../../src/edgeCaseRoute";
+import { findRoute, isEdgeCaseRoute, sendRequestRoute, stepRoute } from "../../src/edgeCaseRouteCore";
 import { buildNotebook, buildScenario, candidateValue, candidatesFor, numberedName, probesFor, notebookFileName, scenarioFileName, refinedFields, successLine, validSample, type BuildInput, type TypeVerdicts, type Verdict } from "../../src/edgeCasesCore";
 import { parseScenario } from "../../src/scenarioCore";
 import { actorClause, writeCall, type PromoteRoute } from "../../src/scenarioPromoteCore";

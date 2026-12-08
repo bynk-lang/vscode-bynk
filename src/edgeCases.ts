@@ -10,7 +10,7 @@ import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, runBynk } from "./cli";
 import { dirtyBuffers } from "./dirtyBuffers";
-import { findRoute, isEdgeCaseRoute, type EdgeCaseRoute } from "./edgeCaseRoute";
+import { findRoute, isEdgeCaseRoute, type EdgeCaseRoute } from "./edgeCaseRouteCore";
 import { buildNotebook, buildScenario, candidatesFor, candidateValue, edgeCaseCells, notebookFileName, numberedName, probesFor, scenarioFileName, refinedFields, successLine, typesOf, validSample, type RefinedField, type TypeVerdicts, type Verdict } from "./edgeCasesCore";
 import { commandTarget } from "./livePanel";
 import { decodeEval, decodeRefined, evalArgs, refinedSource, serializeNotebook, type RefinedCell } from "./notebookCore";
