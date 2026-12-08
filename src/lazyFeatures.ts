@@ -12,10 +12,10 @@
 //                      the migrations sweep, Measure Worker Sizes) loads when a command runs or the view asks.
 //   deploymentDiagram  nothing else: one command and four test seams.
 //   devServer          the `bynk` task provider and the session state other features read
-//                      (`devServerShell.ts`), and the `bynk` debug configuration provider and
-//                      tracker factory (`debugShell.ts`). The session, its status bar item (shown
-//                      only while one runs), the logs and the commands, and the debugger's logic,
-//                      load when a command runs, a task starts or a debug session is configured.
+//                      (`devServerShell.ts`). The session, its status bar item (shown only while one
+//                      runs), the logs and the commands load when a command runs or a task starts.
+//   debug              the `bynk` debug configuration provider and tracker factory (`debugShell.ts`);
+//                      the debugger's logic loads when a debug session is configured.
 //   livePanels         the restore hooks of the Send Request and agent state panels and the Send
 //                      request code lens (`livePanelsShell.ts`); the panels load with a command or
 //                      when VS Code restores one.
@@ -55,7 +55,8 @@ import type * as ChatParticipant from "./chatParticipant";
 import type * as Deploy from "./deployBody";
 import type * as DeploymentDiagram from "./deploymentDiagram";
 import { type DebugBody, registerDebugShell } from "./debugShell";
-import type * as DevServer from "./devServerBody";
+import type * as Debug from "./debug";
+import type * as DevServer from "./devServer";
 import { registerDevServerShell } from "./devServerShell";
 import { type LivePanelsShell, registerLivePanelsShell } from "./livePanelsShell";
 import type * as LivePanels from "./livePanelsBody";
@@ -167,22 +168,33 @@ export function lazyApprovals(context: vscode.ExtensionContext): ApprovalsShell 
   return shell;
 }
 
-/** The dev server and Bynk debugging (#333, slice 4): the `bynk` task provider, the session state other features read,
- *  the `bynk` debug configuration provider and the tracker factory stay eager (`devServerShell.ts`, `debugShell.ts`);
- *  the session, the status bar item, the logs, the commands and the debugger's logic load when a command runs, a task
- *  starts or a debug session is configured. */
-export function lazyDevServer(context: vscode.ExtensionContext, approvals: ApprovalState, driverSupport: DriverSupport): void {
-  let bindDebug: ((body: DebugBody) => void) | undefined;
+/** The dev server (#333, slice 4): the `bynk` task provider and the session state other features read stay eager
+ *  (`devServerShell.ts`); the session, the status bar item, the logs and the commands load when a command runs or a
+ *  task starts. */
+export function lazyDevServer(context: vscode.ExtensionContext, approvals: ApprovalState): void {
   const feature = lazyFeature<typeof DevServer>(context, {
     name: "devServer",
     label: "dev server",
     commands: LAZY_COMMANDS.devServer,
-    register: (m) => {
-      if (!bindDebug) throw new Error("debug shell not registered");
-      m.registerDevServerBody(context, approvals, driverSupport, bindDebug);
-    },
+    register: (m) => m.registerDevServer(context, approvals),
   });
   registerDevServerShell(context, () => feature.ensureLoaded());
+}
+
+/** Bynk debugging (#333, slice 4): the `bynk` debug configuration provider and the tracker factory stay eager
+ *  (`debugShell.ts`); the debugger's logic loads when a debug session is configured. Its own body, so a debug session
+ *  does not load the dev server, nor the other way round. */
+export function lazyDebug(context: vscode.ExtensionContext, driverSupport: DriverSupport): void {
+  let bindDebug: ((body: DebugBody) => void) | undefined;
+  const feature = lazyFeature<typeof Debug>(context, {
+    name: "debug",
+    label: "debugger",
+    commands: LAZY_COMMANDS.debug,
+    register: (m) => {
+      if (!bindDebug) throw new Error("debug shell not registered");
+      bindDebug(m.registerDebug(context, driverSupport));
+    },
+  });
   bindDebug = registerDebugShell(context, () => feature.ensureLoaded());
 }
 

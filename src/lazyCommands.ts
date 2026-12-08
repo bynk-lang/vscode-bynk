@@ -14,8 +14,9 @@ export const LAZY_COMMANDS = {
     "bynk._deploymentPageMessage",
     "bynk._cancelDeploymentPlan",
   ],
-  // The dev server (#333, slice 4): its commands and the dev logs'. Debugging has no command of its own: VS Code asks
-  // `debugShell.ts` for a configuration, which loads this.
+  // Debugging (#333, slice 4) has no command of its own: VS Code asks `debugShell.ts` for a configuration, which loads it.
+  debug: [],
+  // The dev server (#333, slice 4): its commands and the dev logs'.
   devServer: [
     "bynk.showLogs",
     "bynk.filterLogs",

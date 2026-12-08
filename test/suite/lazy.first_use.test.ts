@@ -122,16 +122,24 @@ describe("lazily loaded features, first use (#326)", () => {
     }
   });
 
-  it("the debug configuration provider is eager, and the body answers it (#333)", async function () {
+  it("the debugger's body is not in extension.js, and a debug session being configured is what loads it, not the dev server's (#333)", async function () {
     if (process.platform === "win32") this.skip();
     this.timeout(60_000);
-    // The dev server test loaded the body that debugging shares; the provider still answers, from the body, and a
-    // `bynk` that cannot inspect is a refusal (no session), not a thrown error in the debug UI.
+    const marker = "Stop the running dev server and debug?";
+    assert.ok(!core().includes(marker), "extension.js carries the debugger body");
+    assert.ok(body("debug").includes(marker), "features/debug.js holds the debugger body");
+    // Debugging is its own body, so this is cold whatever ran before it: nothing else loads it.
+    const before = await loaded();
+    assert.ok(!before.includes("debug"), "the debugger is not loaded yet");
     const fake = await useFakeBynk();
     try {
+      // The provider and the tracker factory are the eager shell; starting a session calls the provider, which loads the body.
       const started = await vscode.debug.startDebugging(undefined, { type: "bynk", request: "launch", name: "cold", mode: "test" });
-      assert.strictEqual(started, false, "the stand-in has no inspector, so the provider declines and no session starts");
-      assert.ok(fake.read().some((e) => e.argv?.[0] === "test" && e.argv.includes("--inspect")), "the provider ran `bynk test --inspect`");
+      assert.ok((await loaded()).includes("debug"), "configuring a session loaded the debugger body");
+      assert.strictEqual(before.includes("devServer"), (await loaded()).includes("devServer"), "and it did not load the dev server's");
+      // The body's resolve ran: it shelled `bynk test --inspect`, and the stand-in has no inspector, so the provider declines.
+      assert.ok(fake.read().some((e) => e.argv?.[0] === "test" && e.argv.includes("--inspect")), "the body's resolve ran `bynk test --inspect`");
+      assert.strictEqual(started, false, "no session starts without an inspector");
     } finally {
       await fake.restore();
     }

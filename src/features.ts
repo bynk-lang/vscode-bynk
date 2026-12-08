@@ -40,6 +40,7 @@ import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
 import {
   lazyChatParticipant,
+  lazyDebug,
   lazyDeploy,
   lazyDevServer,
   lazyModelDiff,
@@ -83,14 +84,15 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context }) => registerClient(context),
   // #132: warn when the generated TypeScript client is stale.
   ({ context, viewRefresh }) => registerClientCheck(context, viewRefresh),
+  // v0.72: one-click debugging through the JavaScript debugger (ADR 0104); the provider is a shell (#333, slice 4).
+  ({ context, driverSupport }) => lazyDebug(context, driverSupport),
   // #2472: Add Dependency…, Fetch Dependencies, upgrade lenses, Publish….
   ({ context }) => registerDependencies(context),
   // #2101: plan-first deploy; #150: the Environments view (deployed, drift and migrations per environment);
   // the State Migrations sweep and Measure Worker Sizes. The body loads on first use (#333, slice 3).
   ({ context, approvals, viewRefresh, client }) => lazyDeploy(context, approvals, viewRefresh, client),
-  // #2094: run and manage `bynk dev`; v0.72: one-click debugging through the JavaScript debugger (ADR 0104).
-  // The task provider and the debug provider are shells; the body loads on first use (#333, slice 4).
-  ({ context, approvals, driverSupport }) => lazyDevServer(context, approvals, driverSupport),
+  // #2094: run and manage `bynk dev`. The task provider is a shell; the body loads on first use (#333, slice 4).
+  ({ context, approvals }) => lazyDevServer(context, approvals),
   // #2095: "Bynk: Doctor", offered by failures elsewhere, never run on activation.
   ({ context }) => registerDoctor(context),
   // #229: "Generate Edge Cases…", boundary values for a route's refined inputs, as a notebook.

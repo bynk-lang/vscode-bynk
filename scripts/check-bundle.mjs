@@ -87,7 +87,8 @@ const DESKTOP_BUDGETS = {
   "extension.js": 970 * 1024, // target: ~700 KiB, budget 740 at slice 11; 968.7 KiB measured, 8 Dec 2026
   // #333 slice 4: the measurement plus 5%, 8 Dec 2026.
   "features/approvals.js": 12 * 1024, // target: stay under it; 10.9 KiB measured, 8 Dec 2026
-  "features/devServer.js": 29 * 1024, // target: stay under it; 27.0 KiB measured, 8 Dec 2026 (the dev server and debugging)
+  "features/debug.js": 12 * 1024, // target: stay under it; 11.2 KiB measured, 8 Dec 2026
+  "features/devServer.js": 18 * 1024, // target: stay under it; 17.0 KiB measured, 8 Dec 2026
   "features/livePanels.js": 20 * 1024, // target: stay under it; 18.8 KiB measured, 8 Dec 2026 (Send Request and the agent state view)
   "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 8 Dec 2026
   "features/deploy.js": 56 * 1024, // target: stay under it; 52.7 KiB measured, 8 Dec 2026 (the measurement plus 5%)

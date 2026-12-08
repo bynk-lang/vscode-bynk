@@ -12,8 +12,8 @@
 //   - test  → `bynk test --inspect`  (Node `--inspect-brk`, type-stripped `.ts`)
 //   - dev   → `bynk dev  --inspect`  (workerd via `wrangler dev --inspector-port`)
 //
-// #333 slice 4: this is part of the dev server's body (`out/features/devServer.js`: the two share one
-// `bynk dev` decision, DECISION C below). The configuration provider and the tracker factory VS Code
+// #333 slice 4: this is the debug body (`out/features/debug.js`). It reads the dev server's state through
+// `devServerShell.ts` (DECISION C below), so the two bodies do not load each other. The configuration provider and the tracker factory VS Code
 // asks for are `debugShell.ts`, which loads the body on the first resolve; this hands the shell the
 // provider's logic and the tracker's through `DebugBody`.
 

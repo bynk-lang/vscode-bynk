@@ -1,8 +1,7 @@
 // #333 slice 4: what stays eager of Bynk debugging (v0.72, ADR 0104). VS Code asks for a debug
 // configuration provider for the `bynk` type when a session starts (F5, `launch.json`, the Test Explorer's
 // Debug profile) and for a tracker factory for every debug session of any type. Both are shells here:
-// the provider's first call loads the body (`debug.ts`, part of `out/features/devServer.js`, which shares
-// the `bynk dev` decision with the dev server) and answers from it; the tracker factory answers `undefined`
+// the provider's first call loads the body (`debug.ts`, `out/features/debug.js`) and answers from it; the tracker factory answers `undefined`
 // for any session that is not Bynk's and, for one that is, from the body, which that session's own
 // configuration resolve has already loaded.
 //
@@ -76,10 +75,8 @@ export function registerDebugShell(context: vscode.ExtensionContext, load: () =>
   context.subscriptions.push(
     vscode.debug.registerDebugConfigurationProvider(BYNK_TYPE, {
       resolveDebugConfiguration: async (folder, config) => {
-        if (!(await load()) || !body) {
-          void vscode.window.showErrorMessage("Bynk debug: the debugger could not be loaded; see the error message.");
-          return undefined;
-        }
+        // A body that cannot load is already reported by `lazyFeature`; the session just does not start.
+        if (!(await load()) || !body) return undefined;
         return body.resolveDebugConfiguration(folder, config);
       },
     }),

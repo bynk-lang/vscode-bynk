@@ -181,7 +181,8 @@ describe("the lazy features' stubs match their source (#326)", () => {
     approvals: ["src/approveRequirements.ts"],
     chatParticipant: ["src/chatParticipant.ts"],
     deploy: ["src/deployBody.ts", "src/deploy.ts", "src/environmentsView.ts", "src/migrationsView.ts", "src/workerSizesMeasure.ts"],
-    devServer: ["src/devServer.ts", "src/debug.ts"],
+    debug: ["src/debug.ts"],
+    devServer: ["src/devServer.ts"],
     livePanels: ["src/sendRequest.ts", "src/agentStateView.ts"],
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
@@ -230,8 +231,8 @@ describe("the lazy features' stubs match their source (#326)", () => {
     const text = read("scripts/lazy-features.mjs");
     const entries = [...text.matchAll(/name:\s*"([^"]+)",\s*entry:\s*"([^"]+)"/g)].map((m) => ({ name: m[1], entry: m[2] }));
     assert.deepStrictEqual(entries.map((f) => f.name).sort(), Object.keys(LAZY_COMMANDS).sort());
-    // An entry registers the feature itself, or is a thin module that calls the registrations (`devServerBody.ts`, `livePanelsBody.ts`).
-    const THIN_ENTRIES: Record<string, string> = { devServer: "src/devServerBody.ts", livePanels: "src/livePanelsBody.ts" };
+    // An entry registers the feature itself, or is a thin module that calls the registrations (`livePanelsBody.ts`).
+    const THIN_ENTRIES: Record<string, string> = { livePanels: "src/livePanelsBody.ts" };
     for (const f of entries) {
       assert.ok(SOURCES[f.name as keyof typeof SOURCES].includes(f.entry) || THIN_ENTRIES[f.name] === f.entry, `${f.entry} registers ${f.name}`);
     }
