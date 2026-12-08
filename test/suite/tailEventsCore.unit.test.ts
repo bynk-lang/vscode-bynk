@@ -317,9 +317,9 @@ describe("parseTailEvent: a message that is a stack frame (#357, bynk-lang/bynk#
     assert.deepStrictEqual(multi.frames, []);
   });
   it("keeps 'at capacity' and other prose as messages", () => {
-    for (const m of ["at capacity", "at the limit (see docs)", "at 5 o'clock"]) {
+    for (const m of ["at capacity", "at the limit (see docs)", "at 5 o'clock", "at 10:30", "at most 3 retries for alice@example.com (attempt:3)", "at f (a.ts:1)", "at f (a:1:2)"]) {
       const e = exc(ex({ message: m, frames: ["at f (src/a.bynk:1:1)"] }));
-      assert.strictEqual(e.message, m);
+      assert.ok(e.message.startsWith(m.slice(0, 8)) && !e.message.includes("alice@example.com"));
       assert.strictEqual(e.noMessage, undefined);
       assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
     }
@@ -330,5 +330,11 @@ describe("parseTailEvent: a message that is a stack frame (#357, bynk-lang/bynk#
     assert.strictEqual(e.noMessage, undefined);
     assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
     assert.strictEqual(exc(ex({ message: "boom" }), "hidden").message, "");
+  });
+  it("shows nothing for a frame-shaped message in hidden mode", () => {
+    const e = exc(ex({ message: FRAME, frames: ["at f (src/a.bynk:1:1)"] }), "hidden");
+    assert.strictEqual(e.message, "");
+    assert.strictEqual(e.noMessage, undefined);
+    assert.deepStrictEqual(e.frames, ["at f (src/a.bynk:1:1)"]);
   });
 });

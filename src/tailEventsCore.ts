@@ -138,8 +138,10 @@ function plain(v: unknown): string | undefined {
   return text === "" ? undefined : text;
 }
 
-/** A V8 stack frame: `at fn (file:line:col)` or `at file:line:col`, one line. `at capacity` is text. */
-const STACK_FRAME = /^at\s+(?:[^\n]*\(\S*:\d+(?::\d+)?\)|[^\s()]+:\d+(?::\d+)?)$/;
+/** A V8 stack frame: `at fn (file:line:col)` or `at file:line:col`, one line, `line:col` and a file-like path
+ *  required. Anything looser would move Worker text into `frames`, which are not redacted. */
+const FRAME_FILE = String.raw`[^\s()]*[./\\][^\s()]*:\d+:\d+`;
+const STACK_FRAME = new RegExp(String.raw`^at (?:(?:async |new )?[^\s()]+(?: \[as [^\s\]]+\])? \(${FRAME_FILE}\)|${FRAME_FILE})$`);
 
 export function isStackFrame(text: string): boolean {
   return STACK_FRAME.test(text.trim());
@@ -212,7 +214,8 @@ export function parseTailEvent(line: string, opts: ParseOptions): TailEvent | un
       const name = safeName(rawName);
       // bynk v0.909.1 sends the first frame as `message` and leaves it out of `frames` (bynk-lang/bynk#5185):
       // it is no message, and it is the real top frame.
-      const messageIsFrame = isStackFrame(text);
+      // Never in `hidden` mode: text is not moved into frames there, whatever it looks like.
+      const messageIsFrame = mode !== "hidden" && isStackFrame(text);
       const rawFrames = (Array.isArray(raw.frames) ? raw.frames : []).filter((f): f is string => typeof f === "string");
       const frames = (messageIsFrame ? [text, ...rawFrames] : rawFrames)
         .slice(0, MAX_FRAMES)

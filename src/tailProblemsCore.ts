@@ -227,7 +227,7 @@ function frameNode(id: string, text: string, root: string | undefined, realpath:
 
 function occurrenceNode(g: ErrorGroup, o: Occurrence, i: number, now: number, root: string | undefined, realpath: ((p: string) => string | undefined) | undefined): TreeModel {
   const where = [o.method, o.route, o.status !== null ? String(o.status) : undefined].filter((x): x is string => !!x).join(" ");
-  const label = o.message !== "" ? o.message : o.noMessage ? g.name : "(message hidden)";
+  const label = o.message !== "" ? o.message : o.noMessage ? "(no message)" : "(message hidden)";
   return {
     id: `${g.id}#${i}`,
     kind: "occurrence",
