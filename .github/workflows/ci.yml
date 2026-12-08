@@ -43,6 +43,12 @@ jobs:
         run: npm run check:contract
       - run: npm run build
       - run: node scripts/check-bundle.mjs
+      # #333: where the bytes go and how long the core takes to load, for the job log only.
+      # Timing is noisy on shared runners, so it never fails the build (the bytes and the
+      # module list are checked above). It rebuilds `out/` with metafiles; the output is the same.
+      - name: Bundle and activation measurement (informational)
+        continue-on-error: true
+        run: node scripts/measure-bundle.mjs --activation
       - name: Stage the pinned bynk-wasm module
         run: npm run fetch:wasm
       - run: npm run build:web

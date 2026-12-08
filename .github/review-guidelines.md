@@ -54,6 +54,23 @@ already report, since CI runs it.
 - Logic that can be tested without VS Code lives in a `…Core.ts` module with
   no `vscode` import. The module beside it does the VS Code wiring. Flag
   logic added to the wiring that could be pure.
+- **A new feature is lazy by default** (`docs/design/bundle-architecture.md`,
+  section 3). Its `register…` function lives in its own module and is reached
+  only through `lazyFeature`: a stub in `lazyFeatures.ts`, its commands in
+  `LAZY_COMMANDS`, an entry in `scripts/lazy-features.mjs`, a budget in
+  `scripts/check-bundle.mjs`. Eager code may `import type` from it and nothing
+  else (the build refuses a value import). A shell stays eager only for what
+  VS Code asks for at activation (the language client, command proxies,
+  context keys, a contributed view's shell, providers it calls without a
+  command, a webview panel's restore hook, a status bar item), and it imports
+  nothing from the body but types. A feature with no command to proxy (a
+  language model tool, a service) is an on-demand bundle
+  (`scripts/server-bundles.mjs`). Flag a diff that adds a module to the core
+  (a new line in `scripts/eager-modules.json`, which `check-bundle.mjs`
+  enforces) without saying why it must load at activation, and a PR that
+  raises a bundle budget for a feature; a raise is its own PR, with the
+  maintainer's approval and the measurement. A module the web build shares
+  (`WEB_SHARED_MODULES`) must not import `lazyFeature`.
 - Commands, views and settings are declared in `package.json`
   (`contributes`) as well as in code. A new one needs both, with a title a
   user would understand, and a `when` clause where it only applies sometimes.

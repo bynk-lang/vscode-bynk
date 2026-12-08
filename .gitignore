@@ -14,3 +14,4 @@ wasm/
 coverage/
 # Written and removed by test/suite/chat.test.ts; ignored in case a run leaves it behind.
 test/fixtures/workspace/src/chat_fix.bynk
+.bundle-meta/
