@@ -2,8 +2,24 @@
 // first use (#326). `src/lazyFeatures.ts` has the stub for each; the entry is
 // the module that holds the feature's `register…` function. A new entry needs
 // a stub there and a budget in `check-bundle.mjs`.
+// Modules the core keeps for the lazy bodies to share (#333, slice 3). `scripts/build.mjs` counts a module
+// as the core's when `src/extension.ts` reaches it, and a lazy body then takes its instance from the core
+// instead of bundling a copy. A module that only lazy bodies import (the plan runner's queue, which every
+// plan and revert dry run goes through, or the parsers three bodies share) would be a copy in each body,
+// and a copy of state is a bug (two plans overlapping). List it here and the core holds one instance,
+// exporting only the names the bodies take (as for any shared module). Keep this short: each entry is
+// bytes in `extension.js` that the lazy bodies need.
+export const coreKeeps = [
+  "src/deployPlan.ts",
+  "src/ledgerDriftCore.ts",
+  "src/pickEnvironment.ts",
+  "src/planQueueCore.ts",
+  "src/planRunner.ts",
+];
+
 export const lazyFeatures = [
   { name: "chatParticipant", entry: "src/chatParticipant.ts" },
+  { name: "deploy", entry: "src/deployBody.ts" },
   { name: "deploymentDiagram", entry: "src/deploymentDiagram.ts" },
   { name: "modelDiff", entry: "src/modelDiff.ts" },
   { name: "notebook", entry: "src/notebook.ts" },

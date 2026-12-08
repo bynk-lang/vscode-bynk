@@ -22,9 +22,9 @@ import * as vscode from "vscode";
 
 import { BynkNotFoundError, findProjectRoot } from "./cli";
 import { requestDriftRows } from "./contractDiff";
-import { pickEnvironment } from "./deploy";
+import { pickEnvironment } from "./pickEnvironment";
 import { deployArgs, lockEnvironments, planOutcomeKeepingPlan, validEnvironmentName } from "./deployPlan";
-import { isPlanLockEvent, runPlanReadOnly } from "./deployReadiness";
+import { isPlanLockEvent, runPlanReadOnly } from "./planRunner";
 import {
   failedPayload,
   knownFrom,

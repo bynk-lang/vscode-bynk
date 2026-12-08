@@ -371,6 +371,12 @@ Everything else is a body: the model reading, rendering, hosts, runners, parsers
 > A feature with no command to proxy (a language model tool, a service) is an on-demand bundle
 > (`server-bundles.mjs`), required where it is used.
 
+Two lazy bodies that share a module the core does not use (the plan runner's queue, which every plan
+and revert dry run goes through, is the case) would each bundle a copy, and a copy of state is a bug.
+`coreKeeps` in `scripts/lazy-features.mjs` lists such modules: the build counts them as the core's, so
+the bodies take one instance from it (slice 3 keeps `deployPlan`, `planRunner`, `pickEnvironment`,
+`planQueueCore` and `ledgerDriftCore` this way). Keep the list short; each entry is bytes in `extension.js`.
+
 This is what `.github/review-guidelines.md` should say under "pure logic in a `…Core.ts` module": a
 feature PR whose diff adds a module to the core says why.
 

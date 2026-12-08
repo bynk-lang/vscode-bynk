@@ -17,7 +17,7 @@ import { requestDriftRows } from "./contractDiff";
 import { buildEnvironmentsTree, type EnvTreeNode } from "./environmentsCore";
 import { readWorkerGroups } from "./workerGroupsStore";
 import { findProjectRoot } from "./cli";
-import { sharedMigrationsStore } from "./migrationsView";
+import { sharedMigrationsStore } from "./migrationsStore";
 import type { ViewRefresh } from "./viewRefresh";
 import { onDidChangeWorkerSizes, sizesFor } from "./workerSizes";
 import type { CdService } from "./webview/contractDiffTypes";
@@ -27,7 +27,7 @@ interface Loaded {
   tree: EnvTreeNode[];
 }
 
-class EnvironmentsProvider implements vscode.TreeDataProvider<EnvTreeNode>, vscode.Disposable {
+export class EnvironmentsProvider implements vscode.TreeDataProvider<EnvTreeNode>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<EnvTreeNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private loaded: Promise<Loaded | undefined> | undefined;
@@ -137,18 +137,19 @@ async function readLock(root: vscode.Uri): Promise<string | undefined> {
   }
 }
 
+/** The body's registration (#333 slice 3): the view and its shell are `environmentsShell.ts`, which
+ *  loads this on the first `getChildren` and takes the provider this returns. */
 export function registerEnvironments(
   context: vscode.ExtensionContext,
   hub: ViewRefresh,
   client: () => LanguageClient | undefined,
-): void {
+  view: vscode.TreeView<EnvTreeNode>,
+): EnvironmentsProvider {
   const provider = new EnvironmentsProvider(hub, client);
-  const view = vscode.window.createTreeView("bynk.environments", { treeDataProvider: provider });
   const env = (node?: EnvTreeNode): string | undefined =>
     node && "environment" in node.data ? node.data.environment : undefined;
   context.subscriptions.push(
     provider,
-    view,
     provider.attach(view),
     // The lock and the locks' watchers feed the hub; so do source edits, which move drift.
     hub.onDidRefresh(() => provider.invalidate()),
@@ -215,5 +216,5 @@ export function registerEnvironments(
             : undefined,
       ),
     ),
-  );
+  );  return provider;
 }

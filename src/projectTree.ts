@@ -45,7 +45,7 @@ import {
   retirableSteps,
   type ClassStatus,
 } from "./migrationsCore";
-import { type MigrationsStore, sharedMigrationsStore } from "./migrationsView";
+import { type MigrationsStore, sharedMigrationsStore } from "./migrationsStore";
 import { type PendingClass, pendingClasses, pendingLabel, runCompareShape, runWriteStep, type StepHost, trackSteps } from "./migrationStep";
 import { accessibleLabel } from "./migrationStepCore";
 import { projectRootFor } from "./projectRoots";

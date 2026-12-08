@@ -14,7 +14,7 @@ import { registerLocalCommand } from "./virtualWorkspace";
 
 import { BynkNotFoundError, findProjectRoot, projectContexts, spawnBynk } from "./cli";
 import { lockEnvironments, validContextName, validEnvironmentName } from "./deployPlan";
-import { runExclusiveWithPlans, runPlanReadOnly } from "./deployReadiness";
+import { runExclusiveWithPlans, runPlanReadOnly } from "./planRunner";
 import { reportBynkNotFound } from "./doctor";
 import { type RevertTarget, confirmation, ledgerNames, presetProblem, presetShape, credentialsMessage, formatRevertPlan, mentionsMissingCredentials, refusalSummary, revertArgs, revertOutcome, revertScopeFor } from "./revertCore";
 import { bynkPath } from "./tasks";

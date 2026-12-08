@@ -89,13 +89,35 @@ describe("lazily loaded features, first use (#326)", () => {
     assert.ok(fs.readFileSync(path.join(out, "features", "projectTree.js"), "utf8").includes(marker), "features/projectTree.js holds the body");
     // Activation registered the view and left it closed (the first test above saw no feature loaded).
     assert.ok(!(await loaded()).includes("projectTree"), "the project tree body is not loaded yet");
+    assert.ok(!(await loaded()).includes("deploy"), "the deploy body (the Environments view's) is not loaded yet");
     // Showing the view makes VS Code call getChildren: the first call loads the body, as a view restored visible does at start-up.
+    // The Environments view is in the same container, so VS Code asks it too.
     await vscode.commands.executeCommand("bynk.project.focus");
-    await waitFor(loaded, (v): v is string[] => v.includes("projectTree"), "the project tree body to load", 30_000);
+    await waitFor(loaded, (v): v is string[] => v.includes("projectTree") && v.includes("deploy"), "the project tree and deploy bodies to load", 30_000);
     // It answers (a snapshot is a test seam of the body), and a command of the body runs.
     const rows = await vscode.commands.executeCommand<unknown[]>("bynk._projectTreeSnapshot", 1, false);
     assert.ok(Array.isArray(rows));
     await vscode.commands.executeCommand("bynk.project.refresh");
+  });
+
+  it("the deploy body is not in extension.js, and the Environments view asking for its children is what loads it (#333)", async function () {
+    this.timeout(60_000);
+    // Strings only the body holds: the view, its shell and the size status bar item are eager; Measure Worker Sizes and the readiness panel are not.
+    const markers = ["building to measure Worker sizes", "Ready to deploy"];
+    const out = path.resolve(__dirname, "../../../out");
+    const core = fs.readFileSync(path.join(out, "extension.js"), "utf8");
+    const body = fs.readFileSync(path.join(out, "features", "deploy.js"), "utf8");
+    for (const marker of markers) {
+      assert.ok(!core.includes(marker), `extension.js carries the deploy body (${marker})`);
+      assert.ok(body.includes(marker), `features/deploy.js holds the deploy body (${marker})`);
+    }
+    // The Project test above showed the Bynk container: VS Code asked the Environments view for its children too, and that loaded the
+    // body (no command had run; the first test saw none loaded, and the Project test saw the body unloaded before it focused the view).
+    assert.ok((await loaded()).includes("deploy"), "the Environments view's first getChildren loaded the deploy body");
+    // It answers (the snapshot is a test seam of the body), and a command of the body runs.
+    const rows = await vscode.commands.executeCommand<unknown[]>("bynk._environmentsSnapshot");
+    assert.ok(Array.isArray(rows));
+    await vscode.commands.executeCommand("bynk.environments.refresh");
   });
 
   it("opening a .bynknb as the first use loads the notebook feature, offers its kernel and runs a cell", async function () {

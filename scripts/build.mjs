@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 import { coreEntrySource, mergeUsage, missingFromCore, probeFeatureImports } from "./core-exports.mjs";
-import { lazyFeatures } from "./lazy-features.mjs";
+import { coreKeeps, lazyFeatures } from "./lazy-features.mjs";
 import { onDemandBundles } from "./server-bundles.mjs";
 import { webviewEntries } from "./webview-entries.mjs";
 
@@ -142,7 +142,14 @@ const inputsOf = (result) =>
 
 async function sharedWithCore() {
   const probe = (options) => esbuild.build({ ...options, sourcemap: false, write: false, metafile: true, logLevel: "silent" });
-  const core = inputsOf(await probe({ ...nodeOptions, entryPoints: ["src/extension.ts"], outfile: "out/extension.js" }));
+  // `coreKeeps` (`scripts/lazy-features.mjs`) are modules no eager code uses but several bodies share: the probe
+  // counts them as the core's, as the final core's entry then exports the names the bodies take from them.
+  const coreProbe = {
+    contents: ["src/extension.ts", ...coreKeeps].map((file, i) => `export * as m${i} from ${JSON.stringify(`./${file}`)};`).join("\n"),
+    resolveDir: root,
+    loader: "ts",
+  };
+  const core = inputsOf(await probe({ ...nodeOptions, stdin: coreProbe, outfile: "out/extension.js" }));
   const shared = new Set();
   for (const { name, entry, conditions } of featureBundles) {
     if (core.has(entry)) throw new Error(`${entry} is in the core bundle: src/extension.ts reaches it other than as a type, so \`out/features/${name}.js\` would not be lazy`);

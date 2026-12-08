@@ -28,12 +28,10 @@ import { registerClient } from "./client";
 import { registerClientCheck } from "./clientCheck";
 import { registerDebug } from "./debug";
 import { registerDependencies } from "./dependencies";
-import { registerDeploy } from "./deploy";
 import { registerDevServer } from "./devServer";
 import { registerDoctor } from "./doctor";
 import { registerEdgeCases } from "./edgeCases";
 import { registerEmittedOutput } from "./emittedOutput";
-import { registerEnvironments } from "./environmentsView";
 import { registerExplainView } from "./explainView";
 import { registerFileDecorations } from "./fileDecorations";
 import { registerInlineDocRendering } from "./inlineDocRendering";
@@ -43,7 +41,7 @@ import { registerWorkerSizes } from "./workerSizes";
 import { registerPlaygroundCommands } from "./playgroundCommands";
 import { registerRefinedExplorer } from "./refinedExplorer";
 import { registerReplacesSettled } from "./replacesSettled";
-import { lazyChatParticipant, lazyModelDiff, lazyNotebook, lazyOpenapi, lazyRevert, lazyScenario, registerLazySeam } from "./lazyFeatures";
+import { lazyChatParticipant, lazyDeploy, lazyModelDiff, lazyNotebook, lazyOpenapi, lazyRevert, lazyScenario, registerLazySeam } from "./lazyFeatures";
 import { registerTasks } from "./tasks";
 import { registerTomlRecommendation } from "./tomlRecommendation";
 import { registerToolchain } from "./toolchain";
@@ -81,8 +79,9 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context, driverSupport }) => registerDebug(context, driverSupport),
   // #2472: Add Dependency…, Fetch Dependencies, upgrade lenses, Publish….
   ({ context }) => registerDependencies(context),
-  // #2101: plan-first deploy.
-  ({ context, approvals, viewRefresh, client }) => registerDeploy(context, approvals, viewRefresh, client),
+  // #2101: plan-first deploy; #150: the Environments view (deployed, drift and migrations per environment);
+  // the State Migrations sweep and Measure Worker Sizes. The body loads on first use (#333, slice 3).
+  ({ context, approvals, viewRefresh, client }) => lazyDeploy(context, approvals, viewRefresh, client),
   // #2094: run and manage `bynk dev`.
   ({ context, approvals }) => registerDevServer(context, approvals),
   // #2095: "Bynk: Doctor", offered by failures elsewhere, never run on activation.
@@ -91,8 +90,6 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context, viewRefresh }) => registerEdgeCases(context, viewRefresh),
   // #2471: "Show Compiled Output", highlighted both ways through the source map.
   ({ context, viewRefresh }) => registerEmittedOutput(context, viewRefresh),
-  // #150: the Environments view: deployed, drift and migrations per environment.
-  ({ context, viewRefresh, client }) => registerEnvironments(context, viewRefresh, client),
   // #2098: "Explain Diagnostic Code…" and the server's "Explain …" quick fix.
   ({ context, client }) => registerExplainView(context, client),
   // #2478: Explorer badges for each file's context, tints for failed tests and breaks.

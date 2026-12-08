@@ -2,7 +2,7 @@
 // nothing that builds the tree: the `bynk.project` view (restored visible or hidden), its
 // badge, the provider that loads the body (`projectTree.ts`, `out/features/projectTree.js`)
 // on its first `getChildren`, the manifest watcher, the stored-shape document scheme and
-// the State Migrations commands (`migrationsView.ts`, which slice 3 moves).
+// the State Migrations store. Its commands moved to the deploy body in slice 3.
 //
 // The commands of the body are proxies from `lazyFeatures.ts` (`lazyProjectTree`); the body's
 // registration hands its provider to `bind`. This module imports the body for its types only.
@@ -10,47 +10,17 @@
 import * as vscode from "vscode";
 
 import type { ApprovalState } from "./approveRequirements";
-import { registerMigrations, sharedMigrationsStore } from "./migrationsView";
-import type { ProjectNode, ProjectTreeProvider } from "./projectTree";
+import { DeferredTreeProvider } from "./deferredTreeProvider";
+import { sharedMigrationsStore } from "./migrationsStore";
+import type { ProjectNode } from "./projectTree";
 import { clearProjectRoots } from "./projectRoots";
-import { DeferredTree, LOCKED_SHAPE_SCHEME } from "./projectTreeShellCore";
+import { LOCKED_SHAPE_SCHEME } from "./projectTreeShellCore";
 import type { ViewRefresh } from "./viewRefresh";
 
 /** The provider VS Code calls; it answers from the body once that has loaded. */
-export class ProjectTreeShell implements vscode.TreeDataProvider<ProjectNode>, vscode.Disposable {
-  private readonly emitter = new vscode.EventEmitter<ProjectNode | undefined>();
-  readonly onDidChangeTreeData = this.emitter.event;
-  private readonly tree: DeferredTree<ProjectNode, vscode.TreeItem>;
-  private sub: vscode.Disposable | undefined;
+export class ProjectTreeShell extends DeferredTreeProvider<ProjectNode> {
   /** Set once the view exists; the body's `attach` follows its visibility. */
   view!: vscode.TreeView<unknown>;
-
-  constructor(ensure: () => Promise<boolean>) {
-    this.tree = new DeferredTree(ensure, () => new vscode.TreeItem(""));
-  }
-
-  /** The body's registration hands its provider over: its repaints are the view's. */
-  bind(body: ProjectTreeProvider): void {
-    this.tree.bind(body);
-    this.sub = body.onDidChangeTreeData((e) => this.emitter.fire(e));
-  }
-
-  get isBound(): boolean {
-    return this.tree.isBound;
-  }
-
-  getChildren(node?: ProjectNode): Promise<ProjectNode[]> {
-    return this.tree.children(node);
-  }
-
-  getTreeItem(node: ProjectNode): vscode.TreeItem {
-    return this.tree.item(node);
-  }
-
-  dispose(): void {
-    this.sub?.dispose();
-    this.emitter.dispose();
-  }
 }
 
 /** Serve the read-only documents of Compare Stored Shape. */
@@ -67,8 +37,8 @@ export function registerProjectTreeShell(
   approvals: ApprovalState | undefined,
   ensure: () => Promise<boolean>,
 ): ProjectTreeShell {
-  // #2468: the State Migrations node's store and commands.
-  registerMigrations(context, sharedMigrationsStore());
+  // #2468: the State Migrations node's store (its commands are the deploy body's, #333 slice 3).
+  context.subscriptions.push(sharedMigrationsStore());
   const shell = new ProjectTreeShell(ensure);
   const view = vscode.window.createTreeView<ProjectNode>("bynk.project", {
     treeDataProvider: shell,

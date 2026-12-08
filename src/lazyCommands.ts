@@ -36,6 +36,27 @@ export const LAZY_COMMANDS = {
     "bynk._sawExternalChange",
     "bynk._projectTreeState",
   ],
+  // The deploy family (#333, slice 3): plan-first deploy and its readiness check, the Environments
+  // view's commands, the State Migrations sweep and Measure Worker Sizes.
+  deploy: [
+    "bynk.deploy",
+    "bynk.showDeployPlan",
+    "bynk.checkDeployReadiness",
+    "bynk.tailLogs",
+    "bynk._deployReadiness",
+    "bynk.measureWorkerSizes",
+    "bynk.migrate.refresh",
+    "bynk.migrate.sweep",
+    "bynk.environments.refresh",
+    "bynk.environments.showPlan",
+    "bynk.environments.checkReadiness",
+    "bynk.environments.deploy",
+    "bynk.environments.tail",
+    "bynk.environments.revert",
+    "bynk.environments.sweep",
+    "bynk.environments.showContractDiff",
+    "bynk._environmentsSnapshot",
+  ],
   revert: ["bynk.revert"],
   notebook: ["bynk.notebook.new", "bynk.notebook.insertHandlerCall", "bynk.notebook.chooseUnit", "bynk.notebook.promoteCell", "bynk.notebook.promoteNotebook"],
   testing: [

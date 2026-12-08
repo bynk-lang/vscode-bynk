@@ -17,12 +17,12 @@ import {
   lockEnvironments,
   parseDeployPlan,
   planOutcome,
-  renderPlanHtml,
   settledState,
   tailArgs,
   validContextName,
   validEnvironmentName,
 } from "../../src/deployPlan";
+import { renderPlanHtml } from "../../src/deployPlanView";
 
 // The plan's shape follows `bynk/src/deploy/plan.rs` (`Plan`, `ContextPlan`):
 // a multi-context staging plan with every kind of row and orphan.
