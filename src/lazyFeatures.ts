@@ -46,6 +46,7 @@ import type * as ModelDiff from "./modelDiff";
 import type * as Notebook from "./notebook";
 import type * as Openapi from "./openapi";
 import type * as ProjectTree from "./projectTree";
+import { SourceClock } from "./sourceClock";
 import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
 import type { ApprovalState } from "./approveRequirements";
 import type * as Revert from "./revert";
@@ -73,6 +74,9 @@ export function lazyDeploy(
   client: () => LanguageClient | undefined,
 ): void {
   let shell: EnvironmentsShell | undefined;
+  // From activation, not from the body's load: a test run is stale if a source was saved after it began.
+  const sources = new SourceClock(hub);
+  context.subscriptions.push({ dispose: () => sources.dispose() });
   const feature = lazyFeature<typeof Deploy>(context, {
     name: "deploy",
     label: "deploy",
@@ -80,7 +84,7 @@ export function lazyDeploy(
     register: (m) => {
       // Set before anything can trigger the load; a throw here is reported as a failed start.
       if (!shell) throw new Error("Environments view shell not registered");
-      shell.bind(m.registerDeployBody(context, approvals, hub, client, shell.view));
+      shell.bind(m.registerDeployBody(context, approvals, hub, client, shell.view, sources));
     },
   });
   shell = registerEnvironmentsShell(context, () => feature.ensureLoaded());

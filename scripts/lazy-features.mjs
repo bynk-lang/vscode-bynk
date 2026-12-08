@@ -15,6 +15,8 @@ export const coreKeeps = [
   "src/pickEnvironment.ts",
   "src/planQueueCore.ts",
   "src/planRunner.ts",
+  // The last whole-project test run: `testRun.ts` (the testing body) records it, `deployReadiness.ts` (the deploy body) reads it.
+  "src/testResults.ts",
 ];
 
 export const lazyFeatures = [

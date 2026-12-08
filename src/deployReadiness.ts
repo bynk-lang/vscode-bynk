@@ -38,6 +38,7 @@ import { sharedMigrationsStore } from "./migrationsStore";
 import { isPlanLockEvent, runPlanReadOnly } from "./planRunner";
 import { lastTestRun } from "./testResults";
 import { recordPlanSizes } from "./workerSizes";
+import type { SourceClock } from "./sourceClock";
 import type { ViewRefresh } from "./viewRefresh";
 import { readWorkerGroups } from "./workerGroupsStore";
 
@@ -61,13 +62,14 @@ export class DeployReadiness implements vscode.Disposable {
   private readonly running = new Map<string, Promise<ReadinessEntry | undefined>>();
   private panel: vscode.WebviewPanel | undefined;
   private state: PanelState | undefined;
-  private lastSourceChange = 0;
   private recheck: ReturnType<typeof setTimeout> | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
     private readonly hub: ViewRefresh,
     private readonly client: () => LanguageClient | undefined,
+    /** When a source last changed, counted from activation (the shell's: #333 slice 3). */
+    private readonly sources: SourceClock,
   ) {
     const invalidate = (): void => {
       this.cache.invalidate();
@@ -76,10 +78,7 @@ export class DeployReadiness implements vscode.Disposable {
     // A save of a `.bynk` file or the manifest, once per real change: the only
     // thing that makes the last test run stale.
     this.disposables.push(
-      hub.onDidChangeSource(() => {
-        this.lastSourceChange = Date.now();
-        invalidate();
-      }),
+      hub.onDidChangeSource(() => invalidate()),
     );
     // The locks the checks read: what is live changes after a deploy, and the
     // schema lock when `bynk check` or a build records a change. Neither is a
@@ -173,7 +172,7 @@ export class DeployReadiness implements vscode.Disposable {
       lock,
       groups,
       tests: run
-        ? { kind: "ran", passed: run.passed, failed: run.failed, skipped: run.skipped, stale: run.startedAt < this.lastSourceChange }
+        ? { kind: "ran", passed: run.passed, failed: run.failed, skipped: run.skipped, stale: run.startedAt < this.sources.lastChange }
         : { kind: "none" },
     };
     const entry: ReadinessEntry = {

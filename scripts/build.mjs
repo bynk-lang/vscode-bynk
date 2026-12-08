@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 import { coreEntrySource, mergeUsage, missingFromCore, probeFeatureImports } from "./core-exports.mjs";
+import { duplicatedState } from "./duplicated-state.mjs";
 import { coreKeeps, lazyFeatures } from "./lazy-features.mjs";
 import { onDemandBundles } from "./server-bundles.mjs";
 import { webviewEntries } from "./webview-entries.mjs";
@@ -151,13 +152,18 @@ async function sharedWithCore() {
   };
   const core = inputsOf(await probe({ ...nodeOptions, stdin: coreProbe, outfile: "out/extension.js" }));
   const shared = new Set();
+  const features = new Map();
   for (const { name, entry, conditions } of featureBundles) {
     if (core.has(entry)) throw new Error(`${entry} is in the core bundle: src/extension.ts reaches it other than as a type, so \`out/features/${name}.js\` would not be lazy`);
     const feature = inputsOf(await probe({ ...nodeOptions, ...(conditions && { conditions }), entryPoints: [entry], outfile: `out/features/${name}.js` }));
     // Only our own modules are shared: a package is duplicated, since the core would export it
     // wrapped for ESM (`__toESM`), which breaks a package whose `module.exports` is a function.
     for (const file of feature) if (core.has(file) && file.startsWith("src/")) shared.add(file);
+    features.set(name, feature);
   }
+  // A module two bodies both bundle, and the core does not hold, is a copy in each; for one with state of its own
+  // (a module-level `Map`, `let` or emitter) that is two stores, and one body never sees what the other wrote.
+  for (const message of duplicatedState(features, core)) throw new Error(message);
   return [...shared].sort();
 }
 

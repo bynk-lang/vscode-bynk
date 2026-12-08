@@ -90,6 +90,23 @@ describe("Bynk deploy readiness (#221)", () => {
     assert.ok(!runs("migrate").some((e) => e.argv?.[1] !== "status"), "only `migrate status`, never a sweep");
   });
 
+  it("sees the whole-project test run the Test Explorer recorded: the testing and deploy bodies share one store (#333)", async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(90_000);
+    // The testing body records the run and the deploy body reads it, in separate bundles: a copy of the store in each would leave this "warn".
+    const refresh = vscode.commands.executeCommand("testing.refreshTests");
+    await refresh;
+    await vscode.commands.executeCommand("testing.runAll");
+    const deadline = Date.now() + 60_000;
+    let seenStatus: string | undefined;
+    for (let i = 0; Date.now() < deadline; i++) {
+      seenStatus = status(await report(`tested-${i}`), "tests");
+      if (seenStatus === "pass") break;
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+    assert.strictEqual(seenStatus, "pass", "the recorded run reached the readiness check");
+  });
+
   it("recomputes after a source is saved", async function () {
     if (process.platform === "win32") this.skip();
     this.timeout(60_000);

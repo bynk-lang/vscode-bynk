@@ -503,6 +503,10 @@
     "kib": 7,
     "reason": "starts the language client (shell 1)"
   },
+  "src/sourceClock.ts": {
+    "kib": 1,
+    "reason": "when a source last changed, from activation, for the deploy readiness staleness check (#333 slice 3)"
+  },
   "src/startQueue.ts": {
     "kib": 1,
     "reason": "orders server start-ups (shell 1)"
@@ -538,6 +542,10 @@
   "src/testCodeLens.ts": {
     "kib": 1,
     "reason": "code lens provider (shell 5)"
+  },
+  "src/testResults.ts": {
+    "kib": 1,
+    "reason": "the last whole-project test run: the testing body records it, the deploy body reads it (coreKeeps, #333 slice 3)"
   },
   "src/testStream.ts": {
     "kib": 3,

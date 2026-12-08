@@ -14,6 +14,7 @@ import { type EnvironmentsProvider, registerEnvironments } from "./environmentsV
 import type { EnvTreeNode } from "./environmentsCore";
 import { registerMigrations } from "./migrationsView";
 import { sharedMigrationsStore } from "./migrationsStore";
+import type { SourceClock } from "./sourceClock";
 import type { ViewRefresh } from "./viewRefresh";
 import { registerMeasureWorkerSizes } from "./workerSizesMeasure";
 
@@ -26,8 +27,9 @@ export function registerDeployBody(
   hub: ViewRefresh,
   client: () => LanguageClient | undefined,
   environmentsView: vscode.TreeView<EnvTreeNode>,
+  sources: SourceClock,
 ): EnvironmentsProvider {
-  registerDeploy(context, approvals, hub, client);
+  registerDeploy(context, approvals, hub, client, sources);
   registerMigrations(context, sharedMigrationsStore());
   registerMeasureWorkerSizes(context);
   return registerEnvironments(context, hub, client, environmentsView);

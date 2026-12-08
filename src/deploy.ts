@@ -43,6 +43,7 @@ import { recordPlanSizes } from "./workerSizes";
 import { reportBynkNotFound } from "./doctor";
 import { bynkPath } from "./tasks";
 import { type ReadinessReport, verdictLine } from "./deployReadinessCore";
+import type { SourceClock } from "./sourceClock";
 import type { ViewRefresh } from "./viewRefresh";
 import { resolveScope, workerScopes } from "./workerGroups";
 import { readWorkerGroups } from "./workerGroupsStore";
@@ -60,8 +61,9 @@ export function registerDeploy(
   approvals: ApprovalState,
   hub: ViewRefresh,
   client: () => LanguageClient | undefined,
+  sources: SourceClock,
 ): void {
-  const view = new DeployView(approvals, new DeployReadiness(hub, client));
+  const view = new DeployView(approvals, new DeployReadiness(hub, client, sources));
   context.subscriptions.push(
     view,
     // #221: the check on its own, for a chosen environment.
