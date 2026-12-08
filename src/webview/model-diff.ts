@@ -124,8 +124,16 @@ async function main(): Promise<void> {
     agents: [],
   }) as Graphs;
   linked = graphs.linked !== false;
-  ensureDiagramStyles(document);
   const arch = document.getElementById("diff-architecture");
+  // The build's guard for this page (`SOFT_PAGES`): a shared script did not load, so the diagrams cannot be
+  // drawn, but the tables above are the host's and their rows still open their source.
+  const missing = (globalThis as unknown as { __BYNK_MISSING_RUNTIMES__?: string[] }).__BYNK_MISSING_RUNTIMES__ ?? [];
+  if (missing.length > 0) {
+    const message = `Bynk: this view could not load ${missing.join(" and ")}, so the diagrams cannot be drawn. The tables are complete. Close this view and open it again; if it keeps happening, reinstall the extension.`;
+    for (const holder of [arch, document.getElementById("diff-states")]) if (holder) holder.textContent = message;
+    return;
+  }
+  ensureDiagramStyles(document);
   if (arch && graphs.architecture) await drawArchitecture(arch, graphs.architecture);
   const states = document.getElementById("diff-states");
   if (states) {

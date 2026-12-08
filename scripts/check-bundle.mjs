@@ -62,10 +62,27 @@ function checkNode() {
 
 // Desktop budgets in bytes, minified: one line each with its target, its measurement and the date
 // (the history of raises is in git). A feature PR does not raise a budget; see
-// docs/design/bundle-architecture.md section 4. A page is small because ELK is shared: a page
-// over budget is usually one that bundled its own copy (see `sharedElk` in build.mjs).
+// docs/design/bundle-architecture.md section 4. A page is small because ELK, the diagram engine and
+// markdown-it are shared: a page over budget is usually one that bundled its own copy (see `sharedElk`
+// and the runtimes in build.mjs).
 const DESKTOP_BUDGETS = {
-  page: 256 * 1024, // target: stay under it; largest page 101.5 KiB (docview.js), 8 Dec 2026
+  // A page not named below. The ten pages that share the diagram engine, ELK and markdown-it (#333,
+  // slice 10) have their own budget: the measurement plus 5%, 8 Dec 2026.
+  page: 64 * 1024, // target: stay under it
+  "architecture.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
+  "component.js": 11 * 1024, // target: stay under it; 10.0 KiB measured, 8 Dec 2026
+  "deployment.js": 33 * 1024, // target: stay under it; 30.6 KiB measured, 8 Dec 2026
+  "docview.js": 5 * 1024, // target: stay under it; 4.7 KiB measured, 8 Dec 2026
+  "domain.js": 31 * 1024, // target: stay under it; 28.7 KiB measured, 8 Dec 2026
+  "explainview.js": 2 * 1024, // target: stay under it; 1.3 KiB measured, 8 Dec 2026
+  "model-diff.js": 5 * 1024, // target: stay under it; 3.9 KiB measured, 8 Dec 2026
+  "state.js": 18 * 1024, // target: stay under it; 16.6 KiB measured, 8 Dec 2026
+  "timing.js": 22 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
+  "webview.js": 37 * 1024, // target: stay under it; 35.0 KiB measured, 8 Dec 2026
+  // The scripts the pages load first (`src/webviewRuntimesCore.ts`): `src/diagram/*` and what only it
+  // needs, and `markdown-it` with its dependencies. Each was a copy in every page that used it.
+  "runtime-diagram.js": 75 * 1024, // target: stay under it; 71.1 KiB measured, 8 Dec 2026
+  "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 8 Dec 2026
   "elk.js": 1792 * 1024, // target: 1536 KiB budget at slice 11; 1461.4 KiB measured, 8 Dec 2026
   "extension.js": 970 * 1024, // target: ~700 KiB, budget 740 at slice 11; 968.7 KiB measured, 8 Dec 2026
   "features/productionWatch.js": 40 * 1024, // target: stay under it; 37.6 KiB measured, 8 Dec 2026

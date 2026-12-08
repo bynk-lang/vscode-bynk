@@ -623,6 +623,10 @@
     "kib": 3,
     "reason": "webview host with the CSP and nonce (shell 6)"
   },
+  "src/webviewRuntimesCore.ts": {
+    "kib": 1,
+    "reason": "names the runtime scripts a page loads first, read by the panel hosts (shell 6)"
+  },
   "src/wireContract.ts": {
     "kib": 4,
     "reason": "wire contract panel host: to be classified when its feature is split (#333)"

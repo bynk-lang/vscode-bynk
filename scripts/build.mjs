@@ -48,6 +48,76 @@ const sharedElk = {
     }));
   },
 };
+
+// #333, slice 10: the pages also share the diagram engine and `markdown-it`, each built once as a
+// script the host loads before the page (`src/webviewRuntimesCore.ts` is the table of which page
+// needs which). A page takes them from a global, exactly as it takes ELK:
+//   - `out/runtime-diagram.js` holds `src/diagram/*` and the other modules the pages share with it
+//     (`sharedModules`), as `globalThis.__BYNK_DIAGRAM__`, keyed by source path;
+//   - `out/runtime-markdown.js` holds `markdown-it` and what it needs, as `__BYNK_MARKDOWN_IT__`.
+// A page that finds its global missing shows an error in place of the view and stops (`runtimeGuard`).
+const RUNTIME_GLOBALS = { elk: "__BYNK_ELK__", diagram: "__BYNK_DIAGRAM__", markdown: "__BYNK_MARKDOWN_IT__" };
+const RUNTIME_FILES = { elk: "elk.js", diagram: "runtime-diagram.js", markdown: "runtime-markdown.js" };
+const RUNTIME_ORDER = ["elk", "diagram", "markdown"];
+
+/** The diagram engine's modules, which the pages share through the diagram runtime when two or more of them
+ *  use one, and whatever else those modules import (`sharedRuntimes`). `src/webview/live.ts` stays in the pages:
+ *  it is small (10.5 KiB), and sharing it would make the pages that draw nothing (the contract diff, the wire
+ *  contract, Send Request, the documentation) load the whole engine. */
+const sharedCandidates = (file) => file.startsWith("src/diagram/");
+
+function sharedDiagram(shared) {
+  const set = new Set(shared);
+  return {
+    name: "shared-diagram",
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.pluginData?.sharedDiagram || args.kind === "entry-point" || args.namespace !== "file") return undefined;
+        const resolved = await build.resolve(args.path, { importer: args.importer, namespace: args.namespace, resolveDir: args.resolveDir, kind: args.kind, pluginData: { sharedDiagram: true } });
+        if (resolved.errors.length > 0 || !set.has(rel(resolved.path))) return resolved.errors.length > 0 ? resolved : undefined;
+        return { path: rel(resolved.path), namespace: "bynk-shared-diagram" };
+      });
+      build.onLoad({ filter: /.*/, namespace: "bynk-shared-diagram" }, (args) => ({
+        loader: "js",
+        contents: `module.exports = (globalThis.${RUNTIME_GLOBALS.diagram} || {})[${JSON.stringify(args.path)}];`,
+      }));
+    },
+  };
+}
+
+const sharedMarkdown = {
+  name: "shared-markdown",
+  setup(build) {
+    build.onResolve({ filter: /^markdown-it$/ }, () => ({ path: "markdown-it", namespace: "bynk-shared-markdown" }));
+    build.onLoad({ filter: /.*/, namespace: "bynk-shared-markdown" }, () => ({
+      contents: `export default globalThis.${RUNTIME_GLOBALS.markdown};`,
+      loader: "js",
+    }));
+  },
+};
+
+/** Pages that are useful without their shared scripts: the model diff's tables and row clicks are drawn by the
+ *  host and wired by the page, and only its diagrams need ELK and the engine. */
+const SOFT_PAGES = new Set(["model-diff"]);
+
+/** Run first in a page: if a script the page needs did not load, say so in the view and stop. A soft page
+ *  (`SOFT_PAGES`) does not stop: it gets `globalThis.__BYNK_MISSING_RUNTIMES__`, the files that did not load,
+ *  and says so where it would have drawn. Neither overwrites a page without a `#root`: the message goes
+ *  first, ahead of what the host rendered. */
+function runtimeGuard(needs, soft) {
+  if (needs.length === 0) return undefined;
+  const files = needs.map((n) => RUNTIME_FILES[n]);
+  const message = `Bynk: this view could not load ${files.join(" and ")}, so it cannot be shown. Close it and open it again; if it keeps happening, reinstall the extension.`;
+  if (soft) {
+    const missing = needs.map((n) => `globalThis.${RUNTIME_GLOBALS[n]}?null:${JSON.stringify(RUNTIME_FILES[n])}`);
+    return { js: `globalThis.__BYNK_MISSING_RUNTIMES__=[${missing.map((m) => `(${m})`).join(",")}].filter(Boolean);` };
+  }
+  const checks = needs.map((n) => `globalThis.${RUNTIME_GLOBALS[n]}`).join("&&");
+  return {
+    js: `if(!(${checks})){var e=document.getElementById("root");if(e)e.textContent=${JSON.stringify(message)};else{e=document.createElement("p");e.textContent=${JSON.stringify(message)};document.body.prepend(e)}throw new Error(${JSON.stringify(message)})}`,
+  };
+}
+
 const nodeOptions = {
   ...common,
   external: ["vscode"],
@@ -126,6 +196,96 @@ function fromCore(shared) {
 // In `--watch` this is worked out once, at startup: a module that becomes shared later is copied into
 // the feature bundle (and the check above does not run again) until watch is restarted.
 const shared = await sharedWithCore();
+
+const pageOptions = (entry, name) => ({
+  ...common,
+  entryPoints: [entry],
+  outfile: path.posix.join("out", `${name}.js`),
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+});
+const pageViews = views.filter((v) => v.name !== "elk");
+
+/** The pages' shared runtimes (slice 10): which modules the diagram runtime holds, and which runtimes each page needs. */
+async function sharedRuntimes() {
+  const probe = (options) => esbuild.build({ ...options, sourcemap: false, write: false, metafile: true, logLevel: "silent" });
+  const inputs = new Map();
+  for (const { entry, name } of pageViews) {
+    inputs.set(name, inputsOf(await probe({ ...pageOptions(entry, name), plugins: [sharedElk, sharedMarkdown] })));
+  }
+  const pageCount = new Map();
+  for (const files of inputs.values()) for (const file of files) pageCount.set(file, (pageCount.get(file) ?? 0) + 1);
+  const modules = new Set([...pageCount].filter(([file, n]) => n > 1 && sharedCandidates(file)).map(([file]) => file));
+  // The runtime also holds what its modules import. A module in both the runtime and a page would be two
+  // instances, so everything of ours the runtime reaches is shared too.
+  for (;;) {
+    const held = inputsOf(await probe({ ...pageOptions("bynk-runtime-diagram", "runtime-diagram"), plugins: [diagramEntry([...modules].sort()), sharedElk] }));
+    const before = modules.size;
+    for (const file of held) if (file.startsWith("src/")) modules.add(file);
+    if (modules.size === before) break;
+  }
+  const shared = [...modules].sort();
+  const needs = new Map(
+    [...inputs].map(([name, files]) => [
+      name,
+      RUNTIME_ORDER.filter((r) => (r === "elk" ? [...files].some((f) => f.startsWith("bynk-shared-elk:")) : r === "markdown" ? [...files].some((f) => f.startsWith("bynk-shared-markdown:")) : [...files].some((f) => modules.has(f)))),
+    ]),
+  );
+  return { shared, needs };
+}
+
+/** The diagram runtime's entry: its modules, published as one global keyed by source path. */
+function diagramEntry(files) {
+  return {
+    name: "bynk-diagram-entry",
+    setup(build) {
+      build.onResolve({ filter: /^bynk-runtime-diagram$/ }, () => ({ path: "bynk-runtime-diagram", namespace: "bynk-diagram-entry" }));
+      build.onLoad({ filter: /.*/, namespace: "bynk-diagram-entry" }, () => ({
+        resolveDir: root,
+        loader: "js",
+        contents: [
+          ...files.map((file, i) => `import * as m${i} from ${JSON.stringify("./" + file)};`),
+          `globalThis.${RUNTIME_GLOBALS.diagram} = { ${files.map((file, i) => `${JSON.stringify(file)}: m${i}`).join(", ")} };`,
+        ].join("\n"),
+      }));
+    },
+  };
+}
+
+const markdownEntry = {
+  name: "bynk-markdown-entry",
+  setup(build) {
+    build.onResolve({ filter: /^bynk-runtime-markdown$/ }, () => ({ path: "bynk-runtime-markdown", namespace: "bynk-markdown-entry" }));
+    build.onLoad({ filter: /.*/, namespace: "bynk-markdown-entry" }, () => ({
+      resolveDir: root,
+      loader: "js",
+      contents: `import markdownIt from "markdown-it";\nglobalThis.${RUNTIME_GLOBALS.markdown} = markdownIt;`,
+    }));
+  },
+};
+
+// The table the hosts load the runtimes by must say what the pages import (`src/webviewRuntimesCore.ts`).
+// Like the shared sets above, this is checked once at startup: `--watch` does not re-check `PAGE_RUNTIMES`
+// when a page starts importing another runtime, so restart it (or run a plain build) after such a change.
+async function hostTable() {
+  const built = await esbuild.build({ absWorkingDir: root, entryPoints: ["src/webviewRuntimesCore.ts"], bundle: true, format: "esm", write: false, logLevel: "silent" });
+  return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`);
+}
+const { shared: diagramShared, needs: pageNeeds } = await sharedRuntimes();
+{
+  const table = await hostTable();
+  const wrong = pageViews.flatMap(({ name }) => {
+    const have = RUNTIME_ORDER.filter((r) => (table.PAGE_RUNTIMES[`${name}.js`] ?? []).includes(r)).join(", ");
+    const want = pageNeeds.get(name).join(", ");
+    return have === want ? [] : [`${name}.js imports [${want}] but PAGE_RUNTIMES says [${have}]`];
+  });
+  const stale = Object.keys(table.PAGE_RUNTIMES).filter((page) => !pageViews.some((v) => `${v.name}.js` === page));
+  for (const page of stale) wrong.push(`PAGE_RUNTIMES names ${page}, which is not a page`);
+  for (const r of RUNTIME_ORDER) if (table.RUNTIME_SCRIPTS[r] !== RUNTIME_FILES[r]) wrong.push(`RUNTIME_SCRIPTS.${r} is ${table.RUNTIME_SCRIPTS[r]}, the build writes ${RUNTIME_FILES[r]}`);
+  if (wrong.length > 0) throw new Error(`src/webviewRuntimesCore.ts is out of step with the pages:\n  ${wrong.join("\n  ")}`);
+}
+
 const builds = [
   {
     ...nodeOptions,
@@ -143,19 +303,17 @@ const builds = [
     plugins: [fromCore(shared)],
   })),
   ...views.map(({ entry, name }) => ({
-    ...common,
-    entryPoints: [entry],
-    outfile: path.posix.join("out", `${name}.js`),
-    format: "iife",
-    platform: "browser",
-    target: "es2022",
-    plugins: name === "elk" ? [] : [sharedElk],
+    ...pageOptions(entry, name),
+    ...(name !== "elk" && { banner: runtimeGuard(pageNeeds.get(name), SOFT_PAGES.has(name)) }),
+    plugins: name === "elk" ? [] : [sharedElk, sharedMarkdown, sharedDiagram(diagramShared)],
   })),
+  { ...pageOptions("bynk-runtime-diagram", "runtime-diagram"), plugins: [diagramEntry(diagramShared), sharedElk] },
+  { ...pageOptions("bynk-runtime-markdown", "runtime-markdown"), plugins: [markdownEntry] },
 ];
 
 if (watch) {
   for (const options of builds) await (await esbuild.context(options)).watch();
-  console.log(`watching out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`watching out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${[...views.map((v) => v.name), "runtime-diagram", "runtime-markdown"].map((n) => `${n}.js`).join(", ")}`);
 } else {
   const results = await Promise.all(builds.map((options) => esbuild.build(options)));
   // `{ bytes, modules: { "src/foo.ts": minified bytes } }`: every input of the core with its bytes in the output.
@@ -175,5 +333,5 @@ if (watch) {
       writeFileSync(file, JSON.stringify(result.metafile));
     });
   }
-  console.log(`built out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${views.map((v) => `${v.name}.js`).join(", ")}`);
+  console.log(`built out/extension.js, ${featureBundles.map((f) => `out/features/${f.name}.js`).join(", ")} and ${[...views.map((v) => v.name), "runtime-diagram", "runtime-markdown"].map((n) => `${n}.js`).join(", ")}`);
 }
