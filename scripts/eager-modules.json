@@ -319,22 +319,6 @@
     "kib": 1,
     "reason": "manifest schema registration at start-up"
   },
-  "src/migrationRenameCore.ts": {
-    "kib": 3,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/migrationShapeCore.ts": {
-    "kib": 3,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/migrationStep.ts": {
-    "kib": 10,
-    "reason": "legacy: to be split (#333)"
-  },
-  "src/migrationStepCore.ts": {
-    "kib": 8,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/migrationsCore.ts": {
     "kib": 6,
     "reason": "legacy: to be split (#333)"
@@ -399,10 +383,6 @@
     "kib": 2,
     "reason": "hints read by hover and code lens providers (shell 5)"
   },
-  "src/projectCoverageCore.ts": {
-    "kib": 1,
-    "reason": "legacy: to be split (#333)"
-  },
   "src/projectModel.ts": {
     "kib": 2,
     "reason": "the project model the views read (shell 4)"
@@ -415,9 +395,13 @@
     "kib": 2,
     "reason": "pure logic of project roots and context keys (shell 3)"
   },
-  "src/projectTree.ts": {
-    "kib": 15,
-    "reason": "legacy: to be split (#333)"
+  "src/projectTreeShell.ts": {
+    "kib": 2,
+    "reason": "the bynk.project view, its badge and the provider that loads the body (#333 slice 2)"
+  },
+  "src/projectTreeShellCore.ts": {
+    "kib": 1,
+    "reason": "pure logic of the Project view's shell (#333 slice 2)"
   },
   "src/queryCore.ts": {
     "kib": 4,

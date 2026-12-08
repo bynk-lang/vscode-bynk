@@ -182,6 +182,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     modelDiff: ["src/modelDiff.ts"],
     openapi: ["src/openapi.ts"],
     productionWatch: ["src/tailHub.ts"],
+    projectTree: ["src/projectTree.ts"],
     revert: ["src/revert.ts"],
     deploymentDiagram: ["src/deploymentDiagram.ts"],
     notebook: ["src/notebook.ts", "src/notebookPromote.ts"],
