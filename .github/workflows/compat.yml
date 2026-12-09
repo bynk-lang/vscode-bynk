@@ -53,6 +53,11 @@ jobs:
       - run: npm ci
       - name: Contract check against main
         run: npm run check:contract -- --contract "$RUNNER_TEMP/editor-contract.json" --bynk "$GITHUB_WORKSPACE/bynk/target/release/bynk"
+      # The virtual-folder host test (#333) runs the real worker, which needs `out/web/`.
+      # The wasm stays the released, pinned one, not built from bynk@main: that test
+      # checks the client wiring, not the wasm's version.
+      - name: Build the web bundles and stage the pinned bynk-wasm module
+        run: npm run fetch:wasm && npm run build:web
       - name: Integration tests against main's server and toolchain
         env:
           BYNK_TEST_BIN_DIR: ${{ github.workspace }}/bynk/target/release
