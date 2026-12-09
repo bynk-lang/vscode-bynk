@@ -12,6 +12,7 @@ import * as path from "path";
 
 import * as vscode from "vscode";
 
+import { CRASH_LIMIT } from "../../src/web/crashBudgetCore";
 import { serverPlan } from "../../src/virtualServerCore";
 import type * as NodeHost from "../../src/virtualServerHost";
 import { waitFor } from "./util";
@@ -165,6 +166,83 @@ describe("the virtual folder's server on the shared language client (#333)", () 
     // The server's own custom request (`bynk/typeModel`), through `request`.
     const model = (await server.request("bynk/typeModel", { textDocument: { uri: text.uri.toString() } })) as { types?: unknown[] } | null;
     assert.ok(model && Array.isArray(model.types) && model.types.length > 0, `the type model comes back: ${JSON.stringify(model)?.slice(0, 200)}`);
+  });
+
+  // #369: a worker that dies on its own (out of memory, say) was never noticed. The tests end it with
+  // `terminate()`, the same exit the client sees. The restart budget is the server's own, so the
+  // second test works from whatever the first left.
+  const typeModel = (): Promise<unknown> => {
+    const uri = folderUri.with({ path: "/src/app/web.bynk" }).toString();
+    return server!.request("bynk/typeModel", { textDocument: { uri } });
+  };
+  const answers = async (): Promise<boolean> => {
+    try {
+      const m = (await typeModel()) as { types?: unknown[] } | null;
+      return Array.isArray(m?.types) && m.types.length > 0;
+    } catch {
+      return false;
+    }
+  };
+  const settled = (p: Promise<unknown>): Promise<string> =>
+    Promise.race([
+      p.then(() => "answered", () => "rejected"),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 20_000)),
+    ]);
+
+  it("fails a pending request, restarts the worker and serves hover again after it dies (#369)", async function () {
+    this.timeout(180_000);
+    assert.ok(server, "the server started");
+    const dying = server.crashWorker();
+    const pending = settled(typeModel()); // posted to a worker that is going, so never answered
+    await dying;
+    assert.strictEqual(await pending, "rejected", "the pending request fails instead of hanging");
+
+    // The new worker has the projects: the type model needs them, and so does hover.
+    await waitFor(answers, (ok) => ok, "the restarted worker answers with the projects", 90_000);
+    const doc = await vscode.workspace.openTextDocument(folderUri.with({ path: "/src/app/web.bynk" }));
+    const at = doc.positionAt(doc.getText().indexOf("greeting") + 2);
+    assert.ok((await waitForHover(doc.uri, at)).length > 0, "hover works again after the restart");
+  });
+
+  it("stops restarting a worker that keeps dying, and says so once (#369)", async function () {
+    this.timeout(300_000);
+    assert.ok(server, "the server started");
+    const shown: string[] = [];
+    const rejections: unknown[] = [];
+    const onRejection = (e: unknown): void => void rejections.push(e);
+    process.on("unhandledRejection", onRejection);
+    const real = vscode.window.showErrorMessage;
+    (vscode.window as { showErrorMessage: unknown }).showErrorMessage = (m: string) => {
+      shown.push(m);
+      return Promise.resolve(undefined);
+    };
+    try {
+      // Crash until the message appears, whatever the budget the earlier test left: three restarts
+      // are allowed, so the message comes by the fourth crash at the latest.
+      let crashes = 0;
+      while (shown.length === 0 && crashes <= CRASH_LIMIT) {
+        await server.crashWorker();
+        crashes++;
+        await waitFor(() => (shown.length > 0 ? true : answers()), (ok) => ok, `a restart or the message after crash ${crashes}`, 90_000);
+      }
+      assert.strictEqual(shown.length, 1, `said once, within ${CRASH_LIMIT + 1} crashes: ${shown.join(" | ")}`);
+      assert.match(shown[0], /keeps crashing; reload the window/);
+      await new Promise((r) => setTimeout(r, 3000));
+      assert.strictEqual(shown.length, 1, "and not again");
+      assert.strictEqual(await settled(typeModel()), "rejected", "no worker is left to answer (fail closed)");
+
+      // A save in the folder after the give-up sends nothing to the stopped client.
+      const doc = await vscode.workspace.openTextDocument(folderUri.with({ path: "/src/app/web.bynk" }));
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(doc.uri, new vscode.Position(0, 0), "// a save after the give-up\n");
+      await vscode.workspace.applyEdit(edit);
+      await doc.save();
+      await new Promise((r) => setTimeout(r, 2000));
+      assert.deepStrictEqual(rejections, [], "no unhandled rejection from a stopped client");
+    } finally {
+      process.off("unhandledRejection", onRejection);
+      (vscode.window as { showErrorMessage: unknown }).showErrorMessage = real;
+    }
   });
 
   it("stops cleanly, and a second stop is harmless", async function () {
