@@ -340,6 +340,9 @@ Authorization: Bearer {{env.PROMO_TOKEN}}
     after(async () => {
       delete process.env.AGAINST_TOKEN;
       await new Promise((r) => server.close(r));
+      // The workspace remembers the last target (`bynk.test.lastTarget`); put it back to
+      // `dev`, the picker's default, so no later suite inherits `preview`.
+      await runAgainst("dev").catch(() => undefined);
     });
 
     /** Run **Run Scenario Against…** with the picker and prompts answered. */
