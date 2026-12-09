@@ -3,7 +3,8 @@
 // the run document, one finished suite at a time.
 
 import * as assert from "node:assert";
-import { EventReader, RunAssembler, rejectsNdjson, type StreamEvent } from "../../src/testStream";
+import type { StreamEvent } from "../../src/testStream";
+import { EventReader, RunAssembler, rejectsNdjson } from "../../src/testStreamReader";
 
 /** A run's stream as the driver writes it. */
 const SAMPLE = [

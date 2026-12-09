@@ -3,29 +3,22 @@
 
 import * as assert from "assert";
 
+import { formatStep, pathMatches, resolveRoute, type Outcome, type RouteInfo, type RunHost, type Sent, type Step } from "../../src/scenarioCore";
 import {
   appendStep,
   checkExpectations,
   checkResponsePath,
   responseShape,
   walkPath,
-  formatStep,
   parseExpectation,
   parseScenario,
-  pathMatches,
   redact,
-  resolveRoute,
   runSteps,
   stepsNeededFor,
   substitute,
   validateStep,
   validateValue,
-  type Outcome,
-  type RouteInfo,
-  type RunHost,
-  type Sent,
-  type Step,
-} from "../../src/scenarioCore";
+} from "../../src/scenarioRunCore";
 import type { WcHttpResponse, WcRef, WcType } from "../../src/webview/wireContractTypes";
 
 const SCENARIO = `# Create an item, read it, change it.

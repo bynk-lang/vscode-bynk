@@ -2,7 +2,8 @@
 
 import * as assert from "assert";
 
-import { CROSS_SOURCE_NOTE, productionNote, productionTimingNote, ratePhrase, readTraceSample, tracesPrecheck } from "../../src/tailSamplingCore";
+import { CROSS_SOURCE_NOTE, productionNote, productionTimingNote, ratePhrase } from "../../src/tailSamplingCore";
+import { readTraceSample, tracesPrecheck } from "../../src/tailSamplingReadCore";
 
 const TOML = `[project]
 name = "shop"

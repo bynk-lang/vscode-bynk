@@ -113,7 +113,8 @@ const DESKTOP_BUDGETS = {
   "features/lmArchitecture.js": 6 * 1024, // target: stay under it; 3.3 KiB measured, 8 Dec 2026
   "features/modelDiff.js": 24 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
   "features/notebook.js": 52 * 1024, // target: stay under it; 48.1 KiB measured, 8 Dec 2026
-  "features/scenario.js": 32 * 1024, // target: stay under it; 30.9 KiB measured, 8 Dec 2026
+  // #333 slice 8: the scenario-only code of scenarioCore and scenarioPromoteCore moved here from the core (maintainer approved, 8 Dec 2026).
+  "features/scenario.js": 65 * 1024, // target: stay under it; 61.7 KiB measured, 8 Dec 2026
   "features/testing.js": 36 * 1024, // target: stay under it; 32.6 KiB measured, 8 Dec 2026
   // #272: loaded only for a virtual folder; since slice 9 (#333) it runs on the core's language client.
   "features/virtualServer.js": 10 * 1024, // target: stay under it; 9.3 KiB measured, 8 Dec 2026

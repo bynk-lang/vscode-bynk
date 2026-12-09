@@ -37,13 +37,8 @@ import { projectRootFor } from "./projectRoots";
 import { stepRoute } from "./edgeCaseRouteCore";
 import { RouteCache } from "./routeCache";
 import {
-  appendStep,
   isSensitiveHeader,
-  parseScenario,
   resolveRoute,
-  runSteps,
-  stepsNeededFor,
-  validateStep,
   type EarlierStep,
   type Problem,
   type Resolved,
@@ -56,7 +51,9 @@ import {
   type Step,
   type StepResult,
 } from "./scenarioCore";
-import { promote as promoteScenario, summarise, type PromoteRoute } from "./scenarioPromoteCore";
+import { appendStep, parseScenario, runSteps, stepsNeededFor, validateStep } from "./scenarioRunCore";
+import type { PromoteRoute } from "./scenarioPromoteCore";
+import { promote as promoteScenario, summarise } from "./scenarioTestCore";
 import { devTarget } from "./sendRequestCore";
 import type { WorkerGroup } from "./contextNames";
 import { workerGroupsFor } from "./workerGroupsStore";
