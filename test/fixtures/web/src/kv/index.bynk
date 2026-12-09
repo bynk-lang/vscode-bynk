@@ -20,7 +20,7 @@ service cache {
     let _ <- Kv.putTtl(key, Json.encode(e), 60.seconds)
     let stored <- Kv.get(key)
     let Some(s) = stored else { None }
-    let Ok(decoded) = Json.decode[Entry](s) else { None }
+    let Some(decoded) = Json.decode[Entry](s).ok() else { None }
     Some(decoded)
   }
 }
