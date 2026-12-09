@@ -117,7 +117,7 @@ import type * as Revert from "./revert";
 import type * as TailHub from "./tailHub";
 import { registerProductionProblems } from "./tailProblems";
 import { registerNotebookSerializer } from "./notebookSerializer";
-import { NOTEBOOK_TYPE } from "./notebookCore";
+import { NOTEBOOK_TYPE } from "./notebookFileCore";
 import { setScenarioLoader } from "./routeProvider";
 import type * as Scenario from "./scenario";
 import type { ViewRefresh } from "./viewRefresh";

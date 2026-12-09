@@ -54,7 +54,7 @@ import { registerArchitectureMap } from "./architectureMap";
 import { registerDomainModel } from "./domainModelView";
 import { registerComponentView } from "./componentView";
 import { registerContractDiff } from "./contractDiff";
-import { isModelDiffScratch, scratchProblems } from "./modelDiffCore";
+import { isModelDiffScratch, scratchProblems } from "./modelDiffScratchCore";
 import { registerWireContract } from "./wireContract";
 import { registerFeatures } from "./features";
 import { ViewRefresh } from "./viewRefresh";

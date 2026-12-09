@@ -56,7 +56,7 @@
     "reason": "pure logic of the start-up check (shell 1)"
   },
   "src/clientCore.ts": {
-    "kib": 2,
+    "kib": 3,
     "reason": "pure logic of the client start-up (shell 1)"
   },
   "src/codelens.ts": {
@@ -80,7 +80,7 @@
     "reason": "pure filter of the contract diff panel (shell 6)"
   },
   "src/cpuNoteCore.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "pure CPU note read by hovers (shell 5)"
   },
   "src/debugShell.ts": {
@@ -91,9 +91,9 @@
     "kib": 1,
     "reason": "the provider VS Code calls for the Project and Environments views; loads the body on the first getChildren (#333 slices 2 and 3)"
   },
-  "src/dependenciesCore.ts": {
-    "kib": 5,
-    "reason": "legacy: to be split (#333)"
+  "src/dependenciesDepsCore.ts": {
+    "kib": 2,
+    "reason": "`bynk deps --format json` and semver precedence, read by `dependenciesLoad` (the Project view's cache) and the dev events; the rest of the dependency logic is in the dependencies body (#333 slice 11)"
   },
   "src/dependenciesLoad.ts": {
     "kib": 1,
@@ -108,7 +108,7 @@
     "reason": "the plan, its argument lists and outcomes, shared by Revert, the deployment diagram, the production watch and the deploy body (coreKeeps, #333 slice 3)"
   },
   "src/devEvents.ts": {
-    "kib": 5,
+    "kib": 1,
     "reason": "legacy: to be split (#333)"
   },
   "src/devServerShell.ts": {
@@ -164,7 +164,7 @@
     "reason": "shared helper: HTML escaping for webviews"
   },
   "src/explainView.ts": {
-    "kib": 3,
+    "kib": 4,
     "reason": "explain panel restore hook (shell 6)"
   },
   "src/extension.ts": {
@@ -180,7 +180,7 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/fileDecorationsCore.ts": {
-    "kib": 3,
+    "kib": 4,
     "reason": "legacy: to be split (#333)"
   },
   "src/fileDecorationsShell.ts": {
@@ -208,7 +208,7 @@
     "reason": "pure logic of the lazy-feature loader (shell 2)"
   },
   "src/lazyFeatures.ts": {
-    "kib": 6,
+    "kib": 7,
     "reason": "lazy-feature stubs (shell 2); two more, Generate Edge Cases and the refined-type explorer, at #333 slice 5; six more at slice 7 (doctor, dependencies, compiled output, decorations, language model tools, rename)"
   },
   "src/ledgerDriftCore.ts": {
@@ -220,15 +220,15 @@
     "reason": "legacy: to be split (#333)"
   },
   "src/livePanel.ts": {
-    "kib": 8,
+    "kib": 9,
     "reason": "legacy: to be split (#333)"
   },
   "src/livePanelsShell.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "the restore hooks of the Send Request and agent state panels, and the Send request code lens (#333 slice 4)"
   },
   "src/lmRender.ts": {
-    "kib": 5,
+    "kib": 6,
     "reason": "legacy: to be split (#333)"
   },
   "src/lmToolsCore.ts": {
@@ -243,9 +243,9 @@
     "kib": 1,
     "reason": "manifest schema registration at start-up"
   },
-  "src/migrationsCore.ts": {
-    "kib": 6,
-    "reason": "pure logic of the migrations store (`bynk migrate status` outcomes) and the Project tree rows (shell 3)"
+  "src/migrationsStatusCore.ts": {
+    "kib": 2,
+    "reason": "the `bynk migrate status` document and `statusOutcome`, read by `migrationsStore` (the Project view, the deploy readiness check and the Environments view); the rest is in the deploy body (#333 slice 11)"
   },
   "src/migrationsStore.ts": {
     "kib": 1,
@@ -256,16 +256,16 @@
     "reason": "model coverage status read by the views (shell 4)"
   },
   "src/modelCoverageCore.ts": {
-    "kib": 2,
+    "kib": 3,
     "reason": "pure logic of model coverage (shell 4)"
   },
-  "src/modelDiffCore.ts": {
-    "kib": 10,
-    "reason": "legacy: to be split (#333)"
+  "src/modelDiffScratchCore.ts": {
+    "kib": 1,
+    "reason": "`isModelDiffScratch` and `scratchProblems`, which the client's diagnostics handler uses to drop and keep the diagnostics under a model diff checkout; the diff is in the model diff body (#333 slice 11)"
   },
-  "src/notebookCore.ts": {
-    "kib": 15,
-    "reason": "legacy: to be split (#333)"
+  "src/notebookFileCore.ts": {
+    "kib": 2,
+    "reason": "the notebook file's type, shape, parse and serialise: the serializer VS Code asks for at the first `.bynknb`; the rest is in the notebook body (#333 slice 11)"
   },
   "src/notebookSerializer.ts": {
     "kib": 2,
@@ -276,7 +276,7 @@
     "reason": "shared helper: keeps paths inside the project"
   },
   "src/pickEnvironment.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "the environment picker the deployment diagram and the production watch share, kept in the core (coreKeeps, #333 slice 3)"
   },
   "src/planQueueCore.ts": {
@@ -324,7 +324,7 @@
     "reason": "pure logic of project roots and context keys (shell 3)"
   },
   "src/projectTreeShell.ts": {
-    "kib": 2,
+    "kib": 1,
     "reason": "the bynk.project view, its badge and the provider that loads the body (#333 slice 2)"
   },
   "src/projectTreeShellCore.ts": {
@@ -340,7 +340,7 @@
     "reason": "the client capability and the hover middleware that trusts the Try values link (#333 slice 5)"
   },
   "src/refreshScheduler.ts": {
-    "kib": 3,
+    "kib": 4,
     "reason": "view refresh scheduling (shell 4)"
   },
   "src/refreshScope.ts": {
@@ -348,7 +348,7 @@
     "reason": "view refresh scope (shell 4)"
   },
   "src/renameContractShell.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "the contract-aware rename middleware on the language client's request path: forwards an ordinary rename, loads the body when the edit touches a candidate line (#333 slice 7)"
   },
   "src/renameContractShellCore.ts": {
@@ -384,7 +384,7 @@
     "reason": "route provider registration (shell 5)"
   },
   "src/scaffold.ts": {
-    "kib": 2,
+    "kib": 3,
     "reason": "command proxy: scaffolding (shell 2)"
   },
   "src/scenarioCore.ts": {
@@ -396,7 +396,7 @@
     "reason": "the call writer and the HttpResult table that the scenario, notebook and edge-case bodies share (coreKeeps, #333 slice 8; promote and summarise are `scenarioTestCore.ts`, in the scenario body)"
   },
   "src/sendRequestCore.ts": {
-    "kib": 4,
+    "kib": 5,
     "reason": "the Send request lens reads `isHttpHandlerHeader`; the Send Request and scenario bodies take the request form logic from here (#333 slice 4)"
   },
   "src/sendRequestHttp.ts": {
@@ -440,11 +440,11 @@
     "reason": "sampling read by the Problems entries (shell 5)"
   },
   "src/tasks.ts": {
-    "kib": 2,
+    "kib": 3,
     "reason": "task provider (shell 5)"
   },
   "src/testCodeLens.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "code lens provider (shell 5)"
   },
   "src/testResults.ts": {
@@ -468,7 +468,7 @@
     "reason": "finds the `bynk` toolchain for start-up (shell 1)"
   },
   "src/traceStoresCore.ts": {
-    "kib": 1,
+    "kib": 2,
     "reason": "trace stores read by the eager views"
   },
   "src/viewRefresh.ts": {
@@ -514,10 +514,6 @@
   "src/wireContract.ts": {
     "kib": 4,
     "reason": "wire contract panel host: to be classified when its feature is split (#333)"
-  },
-  "src/wireDiffCore.ts": {
-    "kib": 9,
-    "reason": "the wire contract diff: `modelDiffCore.ts` (the scratch problems) reaches it, so the core holds it for the model diff body, and the Impact view's body takes it from here too (`coreKeeps`, #333 slice 6)"
   },
   "src/workerAssetsCore.ts": {
     "kib": 1,

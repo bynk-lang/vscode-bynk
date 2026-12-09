@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { runBynk } from "./cli";
-import { type DepRow, depsArgs, parseDeps } from "./dependenciesCore";
+import { type DepRow, depsArgs, parseDeps } from "./dependenciesDepsCore";
 import { depsKey, statStamp } from "./refreshScope";
 
 /** `bynk deps` for the project at `root` (`fresh` skips the cache): `undefined` when the driver is

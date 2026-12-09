@@ -90,6 +90,23 @@ describe("lazily loaded features, first use (#326)", () => {
   const core = (): string => fs.readFileSync(path.join(out, "extension.js"), "utf8");
   const body = (name: string): string => fs.readFileSync(path.join(out, "features", `${name}.js`), "utf8");
 
+  it("the pure modules that moved into their bodies are not in extension.js (#333, slice 11)", () => {
+    // A string only the moved module holds: what the core keeps of each is a small file the serializer, the client's diagnostics handler,
+    // the migrations store and the dev events read (`notebookFileCore`, `modelDiffScratchCore`, `migrationsStatusCore`, `dependenciesDepsCore`).
+    const moved: [string, string[]][] = [
+      ["notebook", ["followed by a type declared in the unit"]],
+      ["modelDiff", ["What a pull request into this branch changes", "Service contract hashes are compared directly"]],
+      ["deploy", ["What a sweep does", "Sweep runs"]],
+      ["dependencies", ["--expect-checksum"]],
+    ];
+    for (const [name, markers] of moved) {
+      for (const marker of markers) {
+        assert.ok(!core().includes(marker), `extension.js carries a module of the ${name} body (${marker})`);
+        assert.ok(body(name).includes(marker), `features/${name}.js holds it (${marker})`);
+      }
+    }
+  });
+
   it("the platform limits' body is not in extension.js, and a Bynk document opening is what loads it (#333)", async function () {
     this.timeout(60_000);
     const marker = "the repeated calls sit in a loop fragment";

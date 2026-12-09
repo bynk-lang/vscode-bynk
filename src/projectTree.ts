@@ -26,7 +26,7 @@ import { modelCoverage } from "./modelCoverage";
 import { type ModelCoverage, stateCoverage } from "./modelCoverageCore";
 import { agentCoverage, handlerCoverage, handlerMark, type NodeCoverage } from "./projectCoverageCore";
 import type { AgentStateModel } from "./webview/stateTypes";
-import type { DepRow } from "./dependenciesCore";
+import type { DepRow } from "./dependenciesDepsCore";
 import {
   type EdgeRef,
   parseUnitHeader,

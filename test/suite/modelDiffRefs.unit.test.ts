@@ -14,12 +14,11 @@ import {
   withRevisionTree,
   mergeBase,
   pullRequestRefs,
-  ScratchProblems,
-  scratchRoot,
   withoutLocations,
   type Git,
   type ModelSnapshot,
 } from "../../src/modelDiffCore";
+import { ScratchProblems, scratchRoot } from "../../src/modelDiffScratchCore";
 import { renderModelDiffHtml } from "../../src/modelDiffHtml";
 import type { ArchModel, ArchNode } from "../../src/webview/architectureTypes";
 

@@ -4,7 +4,7 @@
 // tests compile against it directly (see tsconfig.test.json); `devServer.ts`
 // wires it to the editor.
 
-import { compareVersions } from "./dependenciesCore";
+import { compareVersions } from "./dependenciesDepsCore";
 import { parseRequestEvent, type RequestTrace } from "./requestTraceCore";
 
 /** One served context, from a `serving` event. */

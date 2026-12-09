@@ -33,12 +33,10 @@ import {
   mergeBase,
   mergeBaseChoice,
   pullRequestRefs,
-  scratchProblems,
   withoutLocations,
   chooseProject,
   parseRefs,
   projectSubpath,
-  SCRATCH_PREFIX,
   repoRoot,
   resolveRev,
   sharedAgents,
@@ -49,6 +47,7 @@ import {
   type ModelSnapshot,
   type RefChoice,
 } from "./modelDiffCore";
+import { scratchProblems, SCRATCH_PREFIX } from "./modelDiffScratchCore";
 import { buildGraphs } from "./modelDiffGraphCore";
 import { renderModelDiffHtml } from "./modelDiffHtml";
 import { handlerSymbols, type SymbolLike } from "./refreshScheduler";

@@ -5,7 +5,7 @@
 
 import * as vscode from "vscode";
 
-import { NOTEBOOK_TYPE, parseNotebook, serializeNotebook } from "./notebookCore";
+import { NOTEBOOK_TYPE, parseNotebook, serializeNotebook } from "./notebookFileCore";
 
 export class BynkNotebookSerializer implements vscode.NotebookSerializer {
   deserializeNotebook(content: Uint8Array): vscode.NotebookData {
