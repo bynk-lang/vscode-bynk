@@ -60,65 +60,59 @@ function checkNode() {
   checkEagerCore();
 }
 
-// Desktop budgets in bytes, minified: one line each with its target, its measurement and the date
-// (the history of raises is in git). A feature PR does not raise a budget; see
-// docs/design/bundle-architecture.md section 4. A page is small because ELK, the diagram engine and
-// markdown-it are shared: a page over budget is usually one that bundled its own copy (see `sharedElk`
-// and the runtimes in build.mjs).
+// Desktop budgets in bytes, minified: each is its measurement plus 5%, rounded up to the whole KiB (docs/design/bundle-architecture.md
+// section 4, rules 3 and 4), with one comment line of target, measurement and date; the history of raises is in git. A feature PR does
+// not raise a budget. A page is small because ELK, the diagram engine and markdown-it are shared: a page over budget is usually one that
+// bundled its own copy (see `sharedElk` and the runtimes in build.mjs).
 const DESKTOP_BUDGETS = {
-  // A page not named below. The ten pages that share the diagram engine, ELK and markdown-it (#333,
-  // slice 10) have their own budget: the measurement plus 5%, 8 Dec 2026.
-  page: 64 * 1024, // target: stay under it
-  "architecture.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
-  "component.js": 11 * 1024, // target: stay under it; 10.0 KiB measured, 8 Dec 2026
-  "deployment.js": 33 * 1024, // target: stay under it; 30.6 KiB measured, 8 Dec 2026
-  "docview.js": 5 * 1024, // target: stay under it; 4.7 KiB measured, 8 Dec 2026
-  "domain.js": 31 * 1024, // target: stay under it; 28.7 KiB measured, 8 Dec 2026
-  "explainview.js": 2 * 1024, // target: stay under it; 1.3 KiB measured, 8 Dec 2026
-  "model-diff.js": 5 * 1024, // target: stay under it; 3.9 KiB measured, 8 Dec 2026
-  "state.js": 18 * 1024, // target: stay under it; 16.6 KiB measured, 8 Dec 2026
-  "timing.js": 22 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
-  "webview.js": 37 * 1024, // target: stay under it; 35.0 KiB measured, 8 Dec 2026
-  // The scripts the pages load first (`src/webviewRuntimesCore.ts`): `src/diagram/*` and what only it
-  // needs, and `markdown-it` with its dependencies. Each was a copy in every page that used it.
-  "runtime-diagram.js": 75 * 1024, // target: stay under it; 71.1 KiB measured, 8 Dec 2026
-  "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 8 Dec 2026
-  "elk.js": 1792 * 1024, // target: 1536 KiB budget at slice 11; 1461.4 KiB measured, 8 Dec 2026
-  "extension.js": 970 * 1024, // target: ~700 KiB, budget 740 at slice 11; 968.7 KiB measured, 8 Dec 2026
-  // #333 slice 4: the measurement plus 5%, 8 Dec 2026.
-  "features/approvals.js": 12 * 1024, // target: stay under it; 10.9 KiB measured, 8 Dec 2026
-  "features/debug.js": 12 * 1024, // target: stay under it; 11.2 KiB measured, 8 Dec 2026
-  // #333 slice 5: the measurement plus 5%, 8 Dec 2026.
-  "features/edgeCases.js": 18 * 1024, // target: stay under it; 16.2 KiB measured, 8 Dec 2026
-  "features/refinedExplorer.js": 8 * 1024, // target: stay under it; 7.3 KiB measured, 8 Dec 2026
-  "features/devServer.js": 18 * 1024, // target: stay under it; 17.0 KiB measured, 8 Dec 2026
-  "features/livePanels.js": 20 * 1024, // target: stay under it; 18.8 KiB measured, 8 Dec 2026 (Send Request and the agent state view)
-  "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 8 Dec 2026
-  "features/deploy.js": 56 * 1024, // target: stay under it; 52.7 KiB measured, 8 Dec 2026 (the measurement plus 5%)
-  "features/productionWatch.js": 40 * 1024, // target: stay under it; 37.6 KiB measured, 8 Dec 2026
-  "features/projectTree.js": 42 * 1024, // target: stay under it; 39.9 KiB measured, 8 Dec 2026 (the measurement plus 5%)
-  "features/chatParticipant.js": 20 * 1024, // target: stay under it; 18.3 KiB measured, 8 Dec 2026
-  "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 8 Dec 2026
-  "features/queryImpact.js": 26 * 1024, // target: stay under it; 24.5 KiB measured, 8 Dec 2026 (the measurement plus 5%; the Query and Impact views)
-  // #333 slice 7: the measurement plus 5%, 8 Dec 2026 (each a body whose shell stays in the core).
-  "features/dependencies.js": 9 * 1024, // target: stay under it; 7.6 KiB measured, 8 Dec 2026
-  "features/doctor.js": 10 * 1024, // target: stay under it; 8.6 KiB measured, 8 Dec 2026
-  "features/emittedOutput.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 8 Dec 2026
-  "features/fileDecorations.js": 9 * 1024, // target: stay under it; 8.5 KiB measured, 8 Dec 2026
-  "features/lmTools.js": 10 * 1024, // target: stay under it; 9.0 KiB measured, 8 Dec 2026
-  "features/renameContract.js": 19 * 1024, // target: stay under it; 17.5 KiB measured, 8 Dec 2026 (the contract-aware rename; the middleware is a shell)
-  "features/revert.js": 14 * 1024, // target: stay under it; 12.5 KiB measured, 8 Dec 2026
-  "features/deploymentDiagram.js": 32 * 1024, // target: stay under it; 29.5 KiB measured, 8 Dec 2026
-  "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 8 Dec 2026
-  "features/lmArchitecture.js": 6 * 1024, // target: stay under it; 3.3 KiB measured, 8 Dec 2026
-  "features/modelDiff.js": 24 * 1024, // target: stay under it; 20.0 KiB measured, 8 Dec 2026
-  "features/notebook.js": 52 * 1024, // target: stay under it; 48.1 KiB measured, 8 Dec 2026
-  // #333 slice 8: the scenario-only code of scenarioCore and scenarioPromoteCore moved here from the core (maintainer approved, 8 Dec 2026).
-  "features/scenario.js": 65 * 1024, // target: stay under it; 61.7 KiB measured, 8 Dec 2026
-  "features/testing.js": 36 * 1024, // target: stay under it; 32.6 KiB measured, 8 Dec 2026
-  // #272: loaded only for a virtual folder; since slice 9 (#333) it runs on the core's language client.
-  "features/virtualServer.js": 10 * 1024, // target: stay under it; 9.3 KiB measured, 8 Dec 2026
-  total: 3840 * 1024, // target: ~3050 KiB, budget 3200 at slice 11; 3045.4 KiB measured, 8 Dec 2026
+  page: 64 * 1024, // fallback for a page not named below (no measurement); name a new page here
+  "architecture.js": 14 * 1024, // target: stay under it; 12.7 KiB measured, 9 Dec 2026
+  "component.js": 11 * 1024, // target: stay under it; 10.2 KiB measured, 9 Dec 2026
+  "contractDiff.js": 9 * 1024, // target: stay under it; 8.2 KiB measured, 9 Dec 2026
+  "deployment.js": 33 * 1024, // target: stay under it; 30.8 KiB measured, 9 Dec 2026
+  "docview.js": 6 * 1024, // target: stay under it; 4.9 KiB measured, 9 Dec 2026
+  "domain.js": 31 * 1024, // target: stay under it; 28.9 KiB measured, 9 Dec 2026
+  "explainview.js": 2 * 1024, // target: stay under it; 1.6 KiB measured, 9 Dec 2026
+  "model-diff.js": 5 * 1024, // target: stay under it; 3.9 KiB measured, 9 Dec 2026
+  "refinedExplorer.js": 3 * 1024, // target: stay under it; 2.7 KiB measured, 9 Dec 2026
+  "sendRequest.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 9 Dec 2026
+  "state.js": 18 * 1024, // target: stay under it; 16.8 KiB measured, 9 Dec 2026
+  "timing.js": 22 * 1024, // target: stay under it; 20.2 KiB measured, 9 Dec 2026
+  "webview.js": 38 * 1024, // target: stay under it; 35.2 KiB measured, 9 Dec 2026
+  "wireContract.js": 10 * 1024, // target: stay under it; 9.5 KiB measured, 9 Dec 2026
+  "runtime-diagram.js": 75 * 1024, // target: stay under it; 71.1 KiB measured, 9 Dec 2026
+  "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 9 Dec 2026
+  "elk.js": 1535 * 1024, // target: stay under it (the one shared copy); 1461.4 KiB measured, 9 Dec 2026
+  "extension.js": 697 * 1024, // target: ~700 KiB; 663.5 KiB measured, 9 Dec 2026
+  "features/approvals.js": 13 * 1024, // target: stay under it; 11.9 KiB measured, 9 Dec 2026
+  "features/chatParticipant.js": 20 * 1024, // target: stay under it; 18.5 KiB measured, 9 Dec 2026
+  "features/debug.js": 12 * 1024, // target: stay under it; 11.2 KiB measured, 9 Dec 2026
+  "features/dependencies.js": 12 * 1024, // target: stay under it; 10.6 KiB measured, 9 Dec 2026
+  "features/deploy.js": 61 * 1024, // target: stay under it; 57.6 KiB measured, 9 Dec 2026
+  "features/deploymentDiagram.js": 32 * 1024, // target: stay under it; 29.6 KiB measured, 9 Dec 2026
+  "features/devServer.js": 18 * 1024, // target: stay under it; 17.1 KiB measured, 9 Dec 2026
+  "features/doctor.js": 10 * 1024, // target: stay under it; 8.6 KiB measured, 9 Dec 2026
+  "features/edgeCases.js": 22 * 1024, // target: stay under it; 20.7 KiB measured, 9 Dec 2026
+  "features/emittedOutput.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 9 Dec 2026
+  "features/fileDecorations.js": 9 * 1024, // target: stay under it; 8.5 KiB measured, 9 Dec 2026
+  "features/livePanels.js": 20 * 1024, // target: stay under it; 18.9 KiB measured, 9 Dec 2026
+  "features/lmArchitecture.js": 4 * 1024, // target: stay under it; 3.3 KiB measured, 9 Dec 2026
+  "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 9 Dec 2026
+  "features/lmTools.js": 10 * 1024, // target: stay under it; 9.0 KiB measured, 9 Dec 2026
+  "features/modelDiff.js": 39 * 1024, // target: stay under it; 36.5 KiB measured, 9 Dec 2026
+  "features/notebook.js": 64 * 1024, // target: stay under it; 60.3 KiB measured, 9 Dec 2026
+  "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 9 Dec 2026
+  "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 9 Dec 2026
+  "features/productionWatch.js": 41 * 1024, // target: stay under it; 39.0 KiB measured, 9 Dec 2026
+  "features/projectTree.js": 45 * 1024, // target: stay under it; 42.5 KiB measured, 9 Dec 2026
+  "features/queryImpact.js": 29 * 1024, // target: stay under it; 26.9 KiB measured, 9 Dec 2026
+  "features/refinedExplorer.js": 8 * 1024, // target: stay under it; 7.3 KiB measured, 9 Dec 2026
+  "features/renameContract.js": 19 * 1024, // target: stay under it; 17.5 KiB measured, 9 Dec 2026
+  "features/revert.js": 14 * 1024, // target: stay under it; 12.7 KiB measured, 9 Dec 2026
+  "features/scenario.js": 66 * 1024, // target: stay under it; 61.9 KiB measured, 9 Dec 2026
+  "features/testing.js": 37 * 1024, // target: stay under it; 34.5 KiB measured, 9 Dec 2026
+  "features/virtualServer.js": 10 * 1024, // target: stay under it; 9.3 KiB measured, 9 Dec 2026
+  total: 3246 * 1024, // target: ~3050 KiB; 3091.1 KiB measured, 9 Dec 2026
 };
 
 /** The core's module list from `scripts/build.mjs`, and what `scripts/eager-modules.json` allows. */
@@ -170,10 +164,8 @@ function checkDesktopBudgets() {
   console.log(line);
 }
 
-// Budgets in bytes. The bundles are minified; the wasm is a `--release` build.
-// wasm-opt -Oz shrinks it further when binaryen is installed, but the budget
-// holds without it so a machine lacking wasm-opt still packages. Raise a budget
-// deliberately, in the PR that needs it.
+// Budgets in bytes. The bundles are minified; the wasm is a `--release` build; wasm-opt -Oz shrinks it
+// further when binaryen is installed, but the budget holds without it so a machine lacking wasm-opt still packages.
 // The `src/` modules outside `src/web/` that the web build shares with the desktop (17 on
 // 8 Dec 2026, 18 with `webviewRuntimesCore.ts` since #368; #333). `src/web/extension.ts` is a separate entry that must not import `lazyFeature.ts`
 // (it `require`s `out/features/`), so no module on this list may reach it. A module joining the list is
@@ -200,10 +192,10 @@ const WEB_SHARED_MODULES = [
 ];
 
 const WEB_BUDGETS = {
-  "web/extension.js": 600 * 1024,
-  "web/server.js": 400 * 1024,
-  "web/node-worker.js": 8 * 1024, // #272: the desktop worker thread's shim
-  "web/bynk_wasm_bg.wasm": 25 * 1024 * 1024, // v0.884.8 is ~22.5 MiB (v0.562.0 was ~16 MiB)
+  "web/extension.js": 465 * 1024, // target: stay under it; 442.4 KiB measured, 9 Dec 2026
+  "web/server.js": 206 * 1024, // target: stay under it; 195.6 KiB measured, 9 Dec 2026
+  "web/node-worker.js": 1 * 1024, // target: stay under it; 0.7 KiB measured, 9 Dec 2026
+  "web/bynk_wasm_bg.wasm": 25600 * 1024, // target: stay under it; 24490.9 KiB measured, 9 Dec 2026; an upstream artefact (`fetch:wasm`), kept at 25 MiB, not measurement plus 5% (maintainer, 9 Dec 2026)
 };
 
 function checkWeb() {

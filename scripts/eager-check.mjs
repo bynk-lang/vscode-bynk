@@ -37,12 +37,12 @@ export function checkEagerModules(meta, allow, budgetBytes) {
     }
   }
   // A loose upper bound: the budget also covers the packages (about 430 KiB) and the wrapper, which the
-  // allowances do not count, so this only catches a runaway list. It is tightened when slice 11 resets
-  // the budgets (this slice changes no budget number).
+  // allowances do not count, so this only catches a runaway list. The budgets were reset to
+  // the measurements plus 5% in slice 11.
   const total = Object.values(allow).reduce((sum, e) => sum + (Number(e?.kib) || 0), 0);
   if (total * 1024 > budgetBytes) {
     problems.push(
-      `the allowances in scripts/eager-modules.json add up to ${total} KiB, over the extension.js budget of ${(budgetBytes / 1024).toFixed(0)} KiB (a loose upper bound until the budgets are reset in slice 11, as packages count against the budget too): lower an allowance as a module shrinks or leaves the core, and remove the entries of modules that went lazy.`,
+      `the allowances in scripts/eager-modules.json add up to ${total} KiB, over the extension.js budget of ${(budgetBytes / 1024).toFixed(0)} KiB (a loose upper bound, as packages count against the budget too): lower an allowance as a module shrinks or leaves the core, and remove the entries of modules that went lazy.`,
     );
   }
   return problems;

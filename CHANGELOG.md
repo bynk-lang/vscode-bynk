@@ -33,6 +33,7 @@ version).
 
 ### Changed
 
+- **The extension starts faster, and most features load the first time they are used (#333).** The core `out/extension.js` is 968.7 to 663.5 KiB (30% smaller) because the Test Explorer, dev server, debugger, Project, Query and Impact views, notebooks, deploy, the model diff and the rest are now their own bundles, loaded on first use; the desktop total is 3836.3 to 3091.1 KiB because the diagram pages share one copy of their engine and the virtual-folder server shares the language client.
 - **The shared core exports only the names the lazy features take (#333, slice 1).** `out/extension.js` is 11 KiB smaller (969.6 to 958.5 KiB). The core shared 50 modules with the lazy features by exporting each whole, which kept every export of them, used or not; the build now reads which names each feature imports and exports those, so the rest is tree-shaken. Nothing to do and nothing changes in use: a shared module is still one instance in the core and every feature. A default import of a shared module now fails the build, and so does a feature that takes a name the core lacks while `--watch` is running, not its first use.
 - **A smaller package: the virtual-folder language server shares the language client (#333).** `out/features/virtualServer.js`, loaded only for a virtual folder (GitHub Repositories and the like), is 9 KiB, not 410: it now runs the language client the extension already holds instead of bundling a second copy. Nothing changes in what it offers; the package is about 400 KiB smaller.
 
