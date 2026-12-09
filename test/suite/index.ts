@@ -17,7 +17,9 @@ export async function run(): Promise<void> {
   const mocha = new Mocha({ ui: "bdd", color: true, timeout: 60_000, grep: process.env.BYNK_TEST_GREP || undefined });
   const testsRoot = __dirname;
 
-  const files = await glob("**/*.test.js", { cwd: testsRoot });
+  // Sort by name so the run order never depends on the order glob happens to return
+  // (it changed between glob 14 and 15): tests must not rely on another file's leftovers.
+  const files = (await glob("**/*.test.js", { cwd: testsRoot })).sort();
   // #326: the tests of what a lazily loaded feature does as the first thing to touch it
   // (`*.first_use.test.js`) run before the rest, which load those features.
   const firstUse = (f: string): number => (/\.first_use\.test\.js$/.test(f) ? 0 : 1);

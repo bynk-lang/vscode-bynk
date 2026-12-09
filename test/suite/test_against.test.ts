@@ -87,6 +87,12 @@ describe("Run system tests against a target", () => {
     }
     showQuickPick = vscode.window.showQuickPick;
     showWarningMessage = vscode.window.showWarningMessage;
+    // The last target is remembered per workspace and offered first; start from `dev`
+    // rather than whatever an earlier suite left saved.
+    const from = fake.read().length;
+    choose("dev");
+    await vscode.commands.executeCommand("bynk.runTestsAgainst");
+    await waitFor(() => runs(from).length > 0, truthy, "the initial run against dev");
   });
 
   after(async () => {

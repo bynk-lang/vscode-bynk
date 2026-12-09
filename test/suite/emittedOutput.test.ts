@@ -21,8 +21,10 @@ service api from http {
 }
 `;
 
-const emittedDoc = () =>
-  vscode.workspace.textDocuments.find((d) => d.uri.scheme === "bynk-emitted");
+// The document the command opened, not just any `bynk-emitted` one: other suites
+// (`lazy.first_use`) may leave their own compiled output open.
+const emittedDoc = (uri: string) =>
+  vscode.workspace.textDocuments.find((d) => d.uri.scheme === "bynk-emitted" && d.uri.toString() === uri);
 
 describe("Bynk compiled output (#2471)", () => {
   const workspace = path.resolve(__dirname, "../../../test/fixtures/workspace");
@@ -63,7 +65,7 @@ describe("Bynk compiled output (#2471)", () => {
       if (!uri) await new Promise((r) => setTimeout(r, 500));
     }
     assert.ok(uri, "the command opened a compiled-output document");
-    const out = await waitFor(emittedDoc, present, "the bynk-emitted document", 40_000);
+    const out = await waitFor(() => emittedDoc(uri!), present, "the bynk-emitted document", 40_000);
     assert.ok(out.uri.path.endsWith(".ts"), `a TypeScript module: ${out.uri.path}`);
     assert.ok(out.getText().includes("hello"), "it holds the generated handler");
 
@@ -73,7 +75,7 @@ describe("Bynk compiled output (#2471)", () => {
     await vscode.workspace.applyEdit(edit);
     assert.ok(doc.isDirty, "the edit is unsaved");
     await waitFor(
-      () => emittedDoc()?.getText().includes("goodbye"),
+      () => emittedDoc(uri!)?.getText().includes("goodbye"),
       truthy,
       "the view to follow the unsaved edit",
       40_000,
