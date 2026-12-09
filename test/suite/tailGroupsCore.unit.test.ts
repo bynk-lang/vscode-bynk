@@ -201,3 +201,82 @@ describe("ErrorGroups: a frame in place of the message (#357)", () => {
     assert.strictEqual(g.size, 2);
   });
 });
+
+// bynk v0.918.2+ (shipped in v0.923.1, bynk-lang/bynk#5185, extension #357): on a frames-only stack
+// `name` and `message` are the exception's own, and every stack line is a frame, the first included.
+// These lines are the output shape of `bynk tail --format json`, not the Workers input shape.
+describe("ErrorGroups: replay of bynk v0.918.2+ exception events (#357)", () => {
+  const FAULT = "at fault (../../__bynk_runtime/errors.ts:123:13)";
+  const HANDLER = "at http_POST (/p/src/a.bynk:13:21)";
+  const event = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      event: "exception",
+      worker: "shop-orders",
+      context: "shop.orders",
+      outcome: "exception",
+      method: "POST",
+      route: "/orders/:id",
+      status: 500,
+      name: "Error",
+      message: "Unreachable: alpha boom",
+      frames: [FAULT, HANDLER],
+      at: T0,
+      ...over,
+    });
+  const add = (g: ErrorGroups, line: string, at = T0) => {
+    const e = parseTailEvent(line, { now: T0 });
+    assert.ok(e?.event === "exception");
+    return g.add("prod", e, at);
+  };
+
+  it("keeps two different errors thrown from one frame as two groups, each with its own message", () => {
+    const g = new ErrorGroups();
+    const alpha = add(g, event({ message: "Unreachable: alpha boom" }));
+    const beta = add(g, event({ message: "Unreachable: beta boom" }));
+    assert.strictEqual(g.size, 2);
+    assert.notStrictEqual(alpha.id, beta.id);
+    assert.strictEqual(alpha.occurrences[0].message, "Unreachable: alpha boom");
+    assert.strictEqual(beta.occurrences[0].message, "Unreachable: beta boom");
+    for (const group of [alpha, beta]) {
+      assert.strictEqual(group.occurrences[0].noMessage, undefined);
+      assert.deepStrictEqual(group.top, { file: "/p/src/a.bynk", line: 13, col: 21 });
+      // The runtime frame is a frame, not lost and not a message.
+      assert.strictEqual(group.occurrences[0].frames[0], FAULT);
+    }
+  });
+
+  it("keeps two errors from one non-.bynk frame apart too", () => {
+    const g = new ErrorGroups();
+    add(g, event({ frames: [FAULT], message: "alpha boom" }));
+    add(g, event({ frames: [FAULT], message: "beta boom" }));
+    assert.strictEqual(g.size, 2);
+  });
+
+  it("groups one error repeated as one group, counting each", () => {
+    const g = new ErrorGroups();
+    add(g, event(), T0);
+    add(g, event(), T0 + 1000);
+    const group = add(g, event(), T0 + 2000);
+    assert.strictEqual(g.size, 1);
+    assert.strictEqual(group.count, 3);
+    assert.strictEqual(group.occurrences[0].message, "Unreachable: alpha boom");
+  });
+
+  it("with --omit-text (no message) groups by place and shows no frame as a message", () => {
+    const g = new ErrorGroups();
+    const bare = JSON.parse(event()) as Record<string, unknown>;
+    delete bare.message;
+    const line = JSON.stringify(bare);
+    const first = add(g, line);
+    add(g, line, T0 + 1000);
+    assert.strictEqual(g.size, 1);
+    assert.strictEqual(first.count, 2);
+    assert.strictEqual(first.normalised, "");
+    assert.strictEqual(first.occurrences[0].message, "");
+    assert.strictEqual(first.occurrences[0].noMessage, undefined, "hidden by setting, not a frame in its place");
+    assert.deepStrictEqual(first.occurrences[0].frames, [FAULT, HANDLER]);
+    // A different place is still a different group.
+    add(g, JSON.stringify({ ...bare, frames: [FAULT, "at http_POST (/p/src/b.bynk:4:2)"] }));
+    assert.strictEqual(g.size, 2);
+  });
+});
