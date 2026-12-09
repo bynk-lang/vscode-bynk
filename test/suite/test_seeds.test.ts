@@ -51,7 +51,13 @@ describe("Seeds for generative tests", () => {
     return p;
   }
 
-  async function discover(doc: string, expect: string[]): Promise<void> {
+  /** Point the fake at `doc` and wait until the case lenses are exactly the doc's cases.
+   *  Waiting for a subset would return at once when the tree already holds those
+   *  names from an earlier document, before the refresh has landed. */
+  async function discover(doc: string): Promise<void> {
+    const expect = new Set<string>(
+      JSON.parse(fs.readFileSync(doc, "utf8")).suites.flatMap((s: { cases: { name: string }[] }) => s.cases.map((c) => c.name)),
+    );
     process.env.BYNK_FAKE_TEST_DOC = doc;
     await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(textFile));
     await vscode.commands.executeCommand("testing.refreshTests");
@@ -60,8 +66,9 @@ describe("Seeds for generative tests", () => {
       const lenses =
         (await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", textFile)) ?? [];
       const names = lenses.filter((l) => l.command?.command === "bynk.runTestCase").map((l) => l.command?.arguments?.[0]);
-      if (expect.every((n) => names.includes(n))) return;
-      if (Date.now() > deadline) throw new Error(`the tree never held ${expect}; lenses: ${names}`);
+      const have = new Set<string>(names);
+      if (have.size === expect.size && [...expect].every((n) => have.has(n))) return;
+      if (Date.now() > deadline) throw new Error(`the tree never held exactly ${[...expect]}; lenses: ${names}`);
       await new Promise((r) => setTimeout(r, 400));
     }
   }
@@ -89,7 +96,7 @@ describe("Seeds for generative tests", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "bynk-seeds-"));
     fs.chmodSync(FAKE_BYNK, 0o755);
     fake = await useFakeBynk();
-    await discover(writeDoc("doc-before.json", ["stays at least zero", FAILING]), ["stays at least zero", FAILING]);
+    await discover(writeDoc("doc-before.json", ["stays at least zero", FAILING]));
   });
 
   after(async () => {
@@ -144,9 +151,7 @@ describe("Seeds for generative tests", () => {
 
     // A property added before the failing one shifts its ordinal, so the seed would
     // draw a different stream: the pin is stale and is not passed.
-    await discover(writeDoc("doc-after.json", ["a new first property", "stays at least zero", FAILING]), [
-      "a new first property",
-    ]);
+    await discover(writeDoc("doc-after.json", ["a new first property", "stays at least zero", FAILING]));
     const stale = await runFailing();
     assert.ok(!stale.includes("--seed"), `a stale pin is not passed: ${stale}`);
   });
@@ -154,7 +159,7 @@ describe("Seeds for generative tests", () => {
   it("is not moved by a change to an example-based case", async function () {
     this.timeout(90_000);
     // Back to the first list of properties, with a pin taken against it.
-    await discover(writeDoc("doc-before2.json", ["stays at least zero", FAILING]), ["stays at least zero"]);
+    await discover(writeDoc("doc-before2.json", ["stays at least zero", FAILING]));
     await vscode.commands.executeCommand("bynk.unpinSeed", { id });
     await runFailing();
     await vscode.commands.executeCommand("bynk.pinSeed", { id });
@@ -165,7 +170,7 @@ describe("Seeds for generative tests", () => {
     doc.suites[0].cases.unshift({ name: "another example", outcome: "pass", location: { path: "src/text.bynk", line: 40, col: 1 } });
     const edited = path.join(dir, "doc-edited.json");
     fs.writeFileSync(edited, JSON.stringify(doc));
-    await discover(edited, ["another example"]);
+    await discover(edited);
 
     const argv = await runFailing();
     assert.ok(argv.includes("--seed"), `an example-based case does not stale a pin: ${argv}`);
