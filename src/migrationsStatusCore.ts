@@ -1,7 +1,7 @@
 // #333: the `bynk migrate status --format json` document and what a status run came to: the part of the State Migrations view the
 // core keeps, since `migrationsStore.ts` (the store the Project view, the deploy readiness check and the environments view read) classifies
 // a status run with it. The rest of the view's pure logic (the sweep, the confirmation rule, the plan's markup) is in `migrationsCore.ts`,
-// which only the deploy body (`features/deploy.js`) and the migrations view use. No `vscode` import. See `migrationsCore.ts` for the
+// which five bodies each bundle the parts they use (deploy, deployment diagram, Project view, revert and scenario: `features/*.js`), as a copy in each, since it holds no state. No `vscode` import. See `migrationsCore.ts` for the
 // driver contract.
 
 /** One valid `migrate from N` step. */

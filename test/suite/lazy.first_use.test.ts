@@ -96,8 +96,8 @@ describe("lazily loaded features, first use (#326)", () => {
     const moved: [string, string[]][] = [
       ["notebook", ["followed by a type declared in the unit"]],
       ["modelDiff", ["What a pull request into this branch changes", "Service contract hashes are compared directly"]],
-      ["deploy", ["Whole project"]],
-      ["dependencies", ["Registry:  "]],
+      ["deploy", ["What a sweep does", "Sweep runs"]],
+      ["dependencies", ["--expect-checksum"]],
     ];
     for (const [name, markers] of moved) {
       for (const marker of markers) {

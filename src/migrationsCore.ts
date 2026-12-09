@@ -1,7 +1,10 @@
-// The dependency-free core of the State Migrations view (#2468): the `bynk
-// migrate status --format json` document, the argument list for `bynk migrate
-// sweep`, the typed-confirmation rule for production environments, and the
-// sweep plan's markup. No `vscode` import, so the unit tests compile against it
+// The dependency-free core of the State Migrations view (#2468): the argument list
+// for `bynk migrate sweep`, the typed-confirmation rule for production environments,
+// the wording of a pending change and a class, and the sweep plan's markup. The
+// `bynk migrate status --format json` document is in `migrationsStatusCore.ts`
+// (#333), which the core keeps; this module is in no eager path, and the deploy,
+// deployment diagram, Project view, revert and scenario bodies each bundle the
+// parts they use. No `vscode` import, so the unit tests compile against it
 // directly (see tsconfig.test.json); `migrationsView.ts` wires it to the editor.
 //
 // DECISION C: the data is the driver's offline status report, never Cloudflare.
