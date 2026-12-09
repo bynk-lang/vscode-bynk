@@ -167,6 +167,69 @@ describe("the virtual folder's server on the shared language client (#333)", () 
     assert.ok(model && Array.isArray(model.types) && model.types.length > 0, `the type model comes back: ${JSON.stringify(model)?.slice(0, 200)}`);
   });
 
+  // #369: a worker that dies on its own (out of memory, say) was never noticed. The tests end it with
+  // `terminate()`, the same exit the client sees. The restart budget is the server's own, so the
+  // first test spends one of its three restarts and the second the rest.
+  const typeModel = (): Promise<unknown> => {
+    const uri = folderUri.with({ path: "/src/app/web.bynk" }).toString();
+    return server!.request("bynk/typeModel", { textDocument: { uri } });
+  };
+  const answers = async (): Promise<boolean> => {
+    try {
+      const m = (await typeModel()) as { types?: unknown[] } | null;
+      return Array.isArray(m?.types) && m.types.length > 0;
+    } catch {
+      return false;
+    }
+  };
+  const settled = (p: Promise<unknown>): Promise<string> =>
+    Promise.race([
+      p.then(() => "answered", () => "rejected"),
+      new Promise<string>((r) => setTimeout(() => r("hung"), 20_000)),
+    ]);
+
+  it("fails a pending request, restarts the worker and serves hover again after it dies (#369)", async function () {
+    this.timeout(180_000);
+    assert.ok(server, "the server started");
+    const dying = server.crashWorker();
+    const pending = settled(typeModel()); // posted to a worker that is going, so never answered
+    await dying;
+    assert.strictEqual(await pending, "rejected", "the pending request fails instead of hanging");
+
+    // The new worker has the projects: the type model needs them, and so does hover.
+    await waitFor(answers, (ok) => ok, "the restarted worker answers with the projects", 90_000);
+    const doc = await vscode.workspace.openTextDocument(folderUri.with({ path: "/src/app/web.bynk" }));
+    const at = doc.positionAt(doc.getText().indexOf("greeting") + 2);
+    assert.ok((await waitForHover(doc.uri, at)).length > 0, "hover works again after the restart");
+  });
+
+  it("stops restarting a worker that keeps dying, and says so once (#369)", async function () {
+    this.timeout(300_000);
+    assert.ok(server, "the server started");
+    const shown: string[] = [];
+    const real = vscode.window.showErrorMessage;
+    (vscode.window as { showErrorMessage: unknown }).showErrorMessage = (m: string) => {
+      shown.push(m);
+      return Promise.resolve(undefined);
+    };
+    try {
+      // Crashes 2 and 3 are restarted; the 4th is over the bound of three.
+      for (let crash = 2; crash <= 3; crash++) {
+        await server.crashWorker();
+        await waitFor(answers, (ok) => ok, `a restart after crash ${crash}`, 90_000);
+      }
+      assert.deepStrictEqual(shown, [], "nothing is said while restarts are allowed");
+      await server.crashWorker();
+      await waitFor(() => shown.length, (n) => n > 0, "the message after the bound", 30_000);
+      await new Promise((r) => setTimeout(r, 3000));
+      assert.strictEqual(shown.length, 1, `said once: ${shown.join(" | ")}`);
+      assert.match(shown[0], /keeps crashing; reload the window/);
+      assert.strictEqual(await settled(typeModel()), "rejected", "no worker is left to answer (fail closed)");
+    } finally {
+      (vscode.window as { showErrorMessage: unknown }).showErrorMessage = real;
+    }
+  });
+
   it("stops cleanly, and a second stop is harmless", async function () {
     this.timeout(30_000);
     assert.ok(server, "the server started");

@@ -13,10 +13,14 @@ import * as vscode from "vscode";
 import {
   LanguageClient,
   type DocumentSelector,
+  CloseAction,
+  ErrorAction,
+  State,
   type LanguageClientOptions,
   type MessageTransports,
 } from "vscode-languageclient/browser";
 
+import { CRASH_LOOP_MESSAGE, type CrashBudget } from "./crashBudgetCore";
 import {
   bindingDelta,
   bindingSet,
@@ -70,6 +74,9 @@ export interface WasmServerHost {
    *  function returning the transports, not a Worker: the client's `instanceof Worker`
    *  check fails against the web extension host's own `Worker`. */
   connect: () => Promise<MessageTransports>;
+  /** Set where the worker can die on its own (#369): the connection closing then restarts it, with
+   *  the projects resent, until this budget is spent, and then leaves it stopped, said once. */
+  crashBudget?: CrashBudget;
 }
 
 export interface WasmServer {
@@ -108,13 +115,37 @@ export async function startWasmServer(
   };
   subscriptions.push(mode, vscode.window.onDidChangeActiveTextEditor(updateMode));
 
+  const budget = host.crashBudget;
   const clientOptions: LanguageClientOptions = {
     documentSelector: host.selector,
     outputChannel: output,
     initializationOptions: host.initializationOptions,
+    // Only where the worker can die on its own; the web build keeps the client's default.
+    errorHandler: budget && {
+      error: () => ({ action: ErrorAction.Continue }),
+      closed: () => {
+        if (budget.allowRestart(Date.now())) {
+          resendOnRunning = true;
+          return { action: CloseAction.Restart, handled: true };
+        }
+        output.error(CRASH_LOOP_MESSAGE);
+        void vscode.window.showErrorMessage(CRASH_LOOP_MESSAGE);
+        return { action: CloseAction.DoNotRestart, handled: true };
+      },
+    },
   };
+  // A worker that died is replaced by the client's own restart, which starts it empty (it calls
+  // `connect`, not `sendProjects`), so the projects are sent once it is running again.
+  let resendOnRunning = false;
 
   const lc = new LanguageClient("bynk", host.clientName, host.connect, clientOptions);
+  subscriptions.push(
+    lc.onDidChangeState((e) => {
+      if (e.newState !== State.Running || !resendOnRunning) return;
+      resendOnRunning = false;
+      void sendProjects();
+    }),
+  );
 
   const sendProjects = async (): Promise<void> => {
     const params: ProjectsParams = { projects };

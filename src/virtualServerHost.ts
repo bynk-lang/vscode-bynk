@@ -12,6 +12,7 @@ import * as vscode from "vscode";
 import { AbstractMessageReader, AbstractMessageWriter, Emitter, type DataCallback, type Disposable, type Message, type MessageTransports } from "vscode-languageclient/node";
 
 import { desktopStatus, missingAssetsMessage, type ServerPlan, virtualDocumentSelector } from "./virtualServerCore";
+import { crashBudget } from "./web/crashBudgetCore";
 import { startWasmServer, type WasmServer } from "./web/wasmClient";
 
 /** The client side of a worker thread's port, as a message reader. The client in this bundle is
@@ -29,6 +30,11 @@ export class WorkerMessageReader extends AbstractMessageReader {
 
   listen(callback: DataCallback): Disposable {
     return this.data.event(callback);
+  }
+
+  /** The worker is gone: tell the client, so its pending requests fail and it restarts (#369). */
+  close(): void {
+    this.fireClose();
   }
 }
 
@@ -51,13 +57,18 @@ export class WorkerMessageWriter extends AbstractMessageWriter {
   end(): void {}
 }
 
+/** The server, with a way to kill its worker as an out-of-memory crash would (tests only). */
+export interface NodeServer extends WasmServer {
+  crashWorker(): Promise<number>;
+}
+
 /** Start the server for the plan's virtual folders. Throws, with a message fit to show,
  *  when the web bundles are not in this install. */
 export async function startNodeServer(
   context: vscode.ExtensionContext,
   output: vscode.LogOutputChannel,
   plan: ServerPlan,
-): Promise<WasmServer> {
+): Promise<NodeServer> {
   const web = path.join(context.extensionUri.fsPath, "out", "web");
   const files = { server: path.join(web, "server.js"), shim: path.join(web, "node-worker.js"), wasm: path.join(web, "bynk_wasm_bg.wasm") };
   const missing = missingAssetsMessage({
@@ -90,18 +101,22 @@ export async function startNodeServer(
     // Only the virtual folders: a local folder in a mixed workspace is `bynk-lsp`'s.
     folders: () => (vscode.workspace.workspaceFolders ?? []).filter((f) => schemes.has(f.uri.scheme)),
     initializationOptions: { wasmUrl },
+    crashBudget: crashBudget(),
     connect: (): Promise<MessageTransports> => {
       void worker?.terminate();
       const w = new Worker(files.shim, { workerData: { serverMain: files.server, wasmUrl } });
       w.on("error", (e) => output.error(`[virtual] worker: ${e instanceof Error ? e.message : String(e)}`));
+      const reader = new WorkerMessageReader(w);
       w.on("exit", (code) => {
         // A replaced or stopped worker exits on purpose.
         if (w !== worker || stopping) return;
-        if (starting) failStart(new Error(`Bynk's language server for virtual folders stopped (exit code ${code}) before it started. See the Bynk LSP output.`));
-        else output.warn(`[virtual] worker exited (code ${code})`);
+        if (starting) return failStart(new Error(`Bynk's language server for virtual folders stopped (exit code ${code}) before it started. See the Bynk LSP output.`));
+        // Died on its own after starting (out of memory, say): the client restarts it (#369).
+        output.warn(`[virtual] worker exited (code ${code})`);
+        reader.close();
       });
       worker = w;
-      return Promise.resolve({ reader: new WorkerMessageReader(w), writer: new WorkerMessageWriter(w) });
+      return Promise.resolve({ reader, writer: new WorkerMessageWriter(w) });
     },
   });
   start.catch(() => {}); // when the worker's death wins the race below, this one is not awaited
@@ -118,6 +133,7 @@ export async function startNodeServer(
     starting = false;
   }
   return {
+    crashWorker: () => (worker ? worker.terminate() : Promise.resolve(0)),
     request: (method, params) => server.request(method, params),
     stop: async () => {
       stopping = true;
