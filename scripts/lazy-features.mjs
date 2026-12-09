@@ -36,10 +36,6 @@ export const coreKeeps = [
   // scenario (`scenarioRunCore.ts`) and promoting one to a test (`scenarioTestCore.ts`) are in the scenario body alone.
   "src/scenarioCore.ts",
   "src/scenarioPromoteCore.ts",
-  // The wire contract diff (#333, slice 6): `modelDiffCore.ts` (in the core for the scratch problems) reaches it, so the core holds
-  // it for the model diff body, and the Impact view (`queryImpact`) asks which handlers carry a type. Stateless; without the entry the probe,
-  // which tree-shakes the core to the scratch problems, does not see it as the core's and the Impact body bundles 2.6 KiB of it again.
-  "src/wireDiffCore.ts",
   "src/workerGroups.ts",
   "src/workerGroupsStore.ts",
 ];

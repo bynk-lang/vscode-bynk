@@ -10,7 +10,6 @@ import {
   diffArchitecture,
   diffContracts,
   diffSnapshots,
-  isModelDiffScratch,
   CONTRACTS_NOTE,
   mergeBaseChoice,
   parseRefs,
@@ -21,6 +20,7 @@ import {
   type Git,
   type ModelSnapshot,
 } from "../../src/modelDiffCore";
+import { isModelDiffScratch } from "../../src/modelDiffScratchCore";
 import { handlerSymbols } from "../../src/refreshScheduler";
 import { renderModelDiffHtml } from "../../src/modelDiffHtml";
 import type { ArchModel, ArchNode } from "../../src/webview/architectureTypes";

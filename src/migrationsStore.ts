@@ -6,7 +6,7 @@
 import * as vscode from "vscode";
 
 import { BynkNotFoundError, runBynk } from "./cli";
-import { type ClassStatus, type MigrateError, statusOutcome } from "./migrationsCore";
+import { type ClassStatus, type MigrateError, statusOutcome } from "./migrationsStatusCore";
 import { Generations } from "./refreshScope";
 
 /** A project's status: the classes, or why the driver could not report them. */

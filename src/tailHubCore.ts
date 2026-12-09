@@ -6,7 +6,7 @@
 // Privacy (binding, P1 to P12): a watch starts only when asked; its data is in memory and goes with
 // Stop (per environment) and with the window; the status line says what is being read.
 
-import { compareVersions } from "./dependenciesCore";
+import { compareVersions } from "./dependenciesDepsCore";
 import { buildTailArgs, MAX_CONTEXTS, type TailEventKind } from "./tailArgsCore";
 import { type MessageMode } from "./tailRedactCore";
 import { ErrorGroups } from "./tailGroupsCore";

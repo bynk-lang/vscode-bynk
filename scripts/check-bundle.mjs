@@ -188,7 +188,7 @@ const WEB_SHARED_MODULES = [
   "src/lmBookWebCore.ts",
   "src/lmRender.ts",
   "src/lmToolsCore.ts",
-  "src/notebookCore.ts",
+  "src/notebookFileCore.ts",
   "src/notebookSerializer.ts",
   "src/playgroundCommands.ts",
   "src/playgroundLink.ts",
