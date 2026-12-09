@@ -133,7 +133,7 @@ export async function startNodeServer(
     starting = false;
   }
   return {
-    crashWorker: () => (worker ? worker.terminate() : Promise.resolve(0)),
+    crashWorker: () => worker!.terminate(),
     request: (method, params) => server.request(method, params),
     stop: async () => {
       stopping = true;

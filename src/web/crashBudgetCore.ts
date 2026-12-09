@@ -15,14 +15,12 @@ export interface CrashBudget {
 }
 
 export function crashBudget(limit = CRASH_LIMIT, windowMs = CRASH_WINDOW_MS): CrashBudget {
-  const crashes: number[] = [];
+  let crashes: number[] = [];
   let spent = false;
   return {
     allowRestart(now) {
-      if (spent) return false;
-      while (crashes.length > 0 && now - crashes[0] >= windowMs) crashes.shift();
-      crashes.push(now);
-      if (crashes.length > limit) spent = true;
+      crashes = crashes.filter((t) => now - t < windowMs);
+      spent = spent || crashes.push(now) > limit;
       return !spent;
     },
   };

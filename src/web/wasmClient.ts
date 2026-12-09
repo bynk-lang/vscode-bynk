@@ -104,7 +104,7 @@ export async function startWasmServer(
   mode.command = "bynk.showServerOutput";
   const updateMode = (): void => {
     const doc = vscode.window.activeTextEditor?.document;
-    if (!doc || doc.languageId !== "bynk" || !host.servesDocument(doc.uri)) {
+    if (stopped || !doc || doc.languageId !== "bynk" || !host.servesDocument(doc.uri)) {
       mode.hide();
       return;
     }
@@ -128,6 +128,9 @@ export async function startWasmServer(
           resendOnRunning = true;
           return { action: CloseAction.Restart, handled: true };
         }
+        // Stopped for good: nothing is sent to it (fail closed), and the status item goes.
+        stopped = true;
+        updateMode();
         output.error(CRASH_LOOP_MESSAGE);
         void vscode.window.showErrorMessage(CRASH_LOOP_MESSAGE);
         return { action: CloseAction.DoNotRestart, handled: true };
@@ -137,19 +140,24 @@ export async function startWasmServer(
   // A worker that died is replaced by the client's own restart, which starts it empty (it calls
   // `connect`, not `sendProjects`), so the projects are sent once it is running again.
   let resendOnRunning = false;
+  let stopped = false;
 
   const lc = new LanguageClient("bynk", host.clientName, host.connect, clientOptions);
   subscriptions.push(
     lc.onDidChangeState((e) => {
       if (e.newState !== State.Running || !resendOnRunning) return;
       resendOnRunning = false;
-      void sendProjects();
+      sendProjects().catch((e) => output.error(`resend: ${e}`));
     }),
   );
 
+  // Nothing is sent once the server is left stopped (fail closed, silently).
+  const send = async (method: string, params: object): Promise<void> => {
+    if (!stopped) await lc.sendNotification(method, params);
+  };
   const sendProjects = async (): Promise<void> => {
     const params: ProjectsParams = { projects };
-    await lc.sendNotification(PROJECTS, params);
+    await send(PROJECTS, params);
   };
   // Loads can overlap (a folder change and a manifest create, say). Only the
   // last one started is applied, whatever order they finish in.
@@ -229,7 +237,7 @@ export async function startWasmServer(
     if (params.text !== null) {
       project.files.push({ path: params.path, uri: params.uri, text: params.text });
     }
-    await lc.sendNotification(PROJECT_FILE, params);
+    await send(PROJECT_FILE, params);
   };
   /**
    * Re-derive the binding modules the project's adapters name, from their

@@ -12,6 +12,7 @@ import * as path from "path";
 
 import * as vscode from "vscode";
 
+import { CRASH_LIMIT } from "../../src/web/crashBudgetCore";
 import { serverPlan } from "../../src/virtualServerCore";
 import type * as NodeHost from "../../src/virtualServerHost";
 import { waitFor } from "./util";
@@ -169,7 +170,7 @@ describe("the virtual folder's server on the shared language client (#333)", () 
 
   // #369: a worker that dies on its own (out of memory, say) was never noticed. The tests end it with
   // `terminate()`, the same exit the client sees. The restart budget is the server's own, so the
-  // first test spends one of its three restarts and the second the rest.
+  // second test works from whatever the first left.
   const typeModel = (): Promise<unknown> => {
     const uri = folderUri.with({ path: "/src/app/web.bynk" }).toString();
     return server!.request("bynk/typeModel", { textDocument: { uri } });
@@ -207,25 +208,39 @@ describe("the virtual folder's server on the shared language client (#333)", () 
     this.timeout(300_000);
     assert.ok(server, "the server started");
     const shown: string[] = [];
+    const rejections: unknown[] = [];
+    const onRejection = (e: unknown): void => void rejections.push(e);
+    process.on("unhandledRejection", onRejection);
     const real = vscode.window.showErrorMessage;
     (vscode.window as { showErrorMessage: unknown }).showErrorMessage = (m: string) => {
       shown.push(m);
       return Promise.resolve(undefined);
     };
     try {
-      // Crashes 2 and 3 are restarted; the 4th is over the bound of three.
-      for (let crash = 2; crash <= 3; crash++) {
+      // Crash until the message appears, whatever the budget the earlier test left: three restarts
+      // are allowed, so the message comes by the fourth crash at the latest.
+      let crashes = 0;
+      while (shown.length === 0 && crashes <= CRASH_LIMIT) {
         await server.crashWorker();
-        await waitFor(answers, (ok) => ok, `a restart after crash ${crash}`, 90_000);
+        crashes++;
+        await waitFor(() => (shown.length > 0 ? true : answers()), (ok) => ok, `a restart or the message after crash ${crashes}`, 90_000);
       }
-      assert.deepStrictEqual(shown, [], "nothing is said while restarts are allowed");
-      await server.crashWorker();
-      await waitFor(() => shown.length, (n) => n > 0, "the message after the bound", 30_000);
-      await new Promise((r) => setTimeout(r, 3000));
-      assert.strictEqual(shown.length, 1, `said once: ${shown.join(" | ")}`);
+      assert.strictEqual(shown.length, 1, `said once, within ${CRASH_LIMIT + 1} crashes: ${shown.join(" | ")}`);
       assert.match(shown[0], /keeps crashing; reload the window/);
+      await new Promise((r) => setTimeout(r, 3000));
+      assert.strictEqual(shown.length, 1, "and not again");
       assert.strictEqual(await settled(typeModel()), "rejected", "no worker is left to answer (fail closed)");
+
+      // A save in the folder after the give-up sends nothing to the stopped client.
+      const doc = await vscode.workspace.openTextDocument(folderUri.with({ path: "/src/app/web.bynk" }));
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(doc.uri, new vscode.Position(0, 0), "// a save after the give-up\n");
+      await vscode.workspace.applyEdit(edit);
+      await doc.save();
+      await new Promise((r) => setTimeout(r, 2000));
+      assert.deepStrictEqual(rejections, [], "no unhandled rejection from a stopped client");
     } finally {
+      process.off("unhandledRejection", onRejection);
       (vscode.window as { showErrorMessage: unknown }).showErrorMessage = real;
     }
   });
