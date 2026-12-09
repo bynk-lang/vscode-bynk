@@ -207,7 +207,7 @@ describe("ErrorGroups: a frame in place of the message (#357)", () => {
 // These lines are the output shape of `bynk tail --format json`, not the Workers input shape.
 describe("ErrorGroups: replay of bynk v0.918.2+ exception events (#357)", () => {
   const FAULT = "at fault (../../__bynk_runtime/errors.ts:123:13)";
-  const HANDLER = "at http_POST (src/a.bynk:13:21)";
+  const HANDLER = "at http_POST (/p/src/a.bynk:13:21)";
   const event = (over: Record<string, unknown> = {}) =>
     JSON.stringify({
       event: "exception",
@@ -215,11 +215,12 @@ describe("ErrorGroups: replay of bynk v0.918.2+ exception events (#357)", () => 
       context: "shop.orders",
       outcome: "exception",
       method: "POST",
-      route: "POST /orders",
+      route: "/orders/:id",
       status: 500,
       name: "Error",
       message: "Unreachable: alpha boom",
       frames: [FAULT, HANDLER],
+      at: T0,
       ...over,
     });
   const add = (g: ErrorGroups, line: string, at = T0) => {
@@ -238,7 +239,7 @@ describe("ErrorGroups: replay of bynk v0.918.2+ exception events (#357)", () => 
     assert.strictEqual(beta.occurrences[0].message, "Unreachable: beta boom");
     for (const group of [alpha, beta]) {
       assert.strictEqual(group.occurrences[0].noMessage, undefined);
-      assert.deepStrictEqual(group.top, { file: "src/a.bynk", line: 13, col: 21 });
+      assert.deepStrictEqual(group.top, { file: "/p/src/a.bynk", line: 13, col: 21 });
       // The runtime frame is a frame, not lost and not a message.
       assert.strictEqual(group.occurrences[0].frames[0], FAULT);
     }
@@ -275,7 +276,7 @@ describe("ErrorGroups: replay of bynk v0.918.2+ exception events (#357)", () => 
     assert.strictEqual(first.occurrences[0].noMessage, undefined, "hidden by setting, not a frame in its place");
     assert.deepStrictEqual(first.occurrences[0].frames, [FAULT, HANDLER]);
     // A different place is still a different group.
-    add(g, JSON.stringify({ ...bare, frames: [FAULT, "at http_POST (src/b.bynk:4:2)"] }));
+    add(g, JSON.stringify({ ...bare, frames: [FAULT, "at http_POST (/p/src/b.bynk:4:2)"] }));
     assert.strictEqual(g.size, 2);
   });
 });
