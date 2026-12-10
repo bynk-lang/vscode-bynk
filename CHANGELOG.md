@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+## [0.923.1] - 2026-12-10
+
+Built against `bynk` v0.923.1, and now needs `bynk` v0.909.1 or newer. A domain model diagram of the project's types (also in the web editor), a deployment diagram of each environment's plan, production error and request-trace watching, contract-aware rename with `replaces`, and a start-up that loads less code.
+
 ### Added
 
 - **The Bynk LSP output channel logs `activated in N ms` (#333).** One line, once, after the extension has activated: its own start-up time, so a slow start-up can be reported with a number. The language server starts in the background and is not part of it.
