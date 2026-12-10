@@ -184,7 +184,9 @@ export class RefreshScheduler {
  * when a refresh fires, the first to ask issues the request and the other
  * awaits the same promise. `invalidate()` starts a new generation (called
  * before each refresh fires); `fresh` bypasses the cache for an explicit
- * command, whose result then seeds the cache.
+ * command, whose result then seeds the cache. A failed load, or one that
+ * answers `null`/`undefined` (the server has no committed round yet), is not
+ * kept, so the next ask retries (#394).
  */
 export class ModelCache {
   private entries = new Map<string, Promise<unknown>>();
@@ -200,10 +202,17 @@ export class ModelCache {
     }
     const p = load();
     this.entries.set(key, p);
-    // A failed load must not stick: the next ask retries.
-    p.catch(() => {
+    // Neither a failed load nor an empty answer must stick: the next ask retries. A server answers
+    // `null` while it has no committed analysis round yet (and the views read it as "not yet"), so a
+    // kept `null` would be served until something happened to refresh the cache, which a project
+    // outside the workspace, a clean project and `bynk.views.refresh: "manual"` may never do (#394).
+    // Callers that ask while the load is in flight still share it; a retry happens only when asked.
+    const forget = () => {
       if (this.entries.get(key) === p) this.entries.delete(key);
-    });
+    };
+    p.then((value) => {
+      if (value === null || value === undefined) forget();
+    }, forget);
     return p;
   }
 }

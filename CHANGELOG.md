@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A view that asked before the language server had analysed a project no longer says "No architecture model" until the next save (#394).** The server answers "nothing yet" until its first analysis round has landed, and the extension kept that answer, so the Bynk Query view, the project sidebar and the other model views could show it until something refreshed them (a save; a project outside the workspace, or `bynk.views.refresh: "manual"`, may never). An empty answer or a failed request is no longer kept: the next time a view asks, it asks the server again.
+
 ## [0.923.1] - 2026-12-10
 
 Built against `bynk` v0.923.1, and now needs `bynk` v0.909.1 or newer. A domain model diagram of the project's types (also in the web editor), a deployment diagram of each environment's plan, production error and request-trace watching, contract-aware rename with `replaces`, and a start-up that loads less code.
