@@ -213,6 +213,44 @@ describe("ModelCache (#2093, shared with #2097)", () => {
     await assert.rejects(cache.get("k", () => Promise.reject(new Error("down"))));
     assert.strictEqual(await cache.get("k", async () => "ok"), "ok");
   });
+
+  it("does not keep a null, so the next ask retries (#394)", async () => {
+    const cache = new ModelCache();
+    let loads = 0;
+    const load = async () => (++loads < 3 ? null : "model");
+    assert.strictEqual(await cache.get("k", load), null);
+    assert.strictEqual(await cache.get("k", load), null, "asked again, not served the null");
+    assert.strictEqual(await cache.get("k", load), "model");
+    assert.strictEqual(await cache.get("k", load), "model", "a real model is kept");
+    assert.strictEqual(loads, 3);
+  });
+
+  it("does not keep an undefined answer either", async () => {
+    const cache = new ModelCache();
+    assert.strictEqual(await cache.get("k", async () => undefined), undefined);
+    assert.strictEqual(await cache.get("k", async () => "ok"), "ok");
+  });
+
+  it("shares one in-flight load between concurrent callers, null or not", async () => {
+    const cache = new ModelCache();
+    let loads = 0;
+    const load = () => new Promise<null>((r) => setImmediate(() => (loads++, r(null))));
+    const [a, b] = await Promise.all([cache.get("k", load), cache.get("k", load)]);
+    assert.deepStrictEqual([a, b, loads], [null, null, 1]);
+    const model = () => new Promise<string>((r) => setImmediate(() => (loads++, r("m"))));
+    const [c, d] = await Promise.all([cache.get("k", model), cache.get("k", model)]);
+    assert.deepStrictEqual([c, d, loads], ["m", "m", 2]);
+  });
+
+  it("a null that lands after a fresh model does not evict it", async () => {
+    const cache = new ModelCache();
+    let release!: (v: null) => void;
+    const slow = cache.get("k", () => new Promise<null>((r) => (release = r)));
+    assert.strictEqual(await cache.get("k", async () => "model", { fresh: true }), "model");
+    release(null);
+    await slow;
+    assert.strictEqual(await cache.get("k", async () => "other"), "model");
+  });
 });
 
 const P = (line: number, character: number) => ({ line, character });

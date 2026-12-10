@@ -30,11 +30,8 @@ export function requestTypeModel(client: LanguageClient, hub: ViewRefresh, uri: 
       const root = await projectRootFor(vscode.Uri.parse(uri));
       const key = `bynk/typeModel:${root?.toString() ?? uri}`;
       const load = () => client.sendRequest<unknown>("bynk/typeModel", { textDocument: { uri } });
-      const answer = await hub.cache.get(key, load, { fresh });
-      // The cache keeps a `null` ("no committed round yet"), so a Refresh would get it back for as
-      // long as nothing invalidates the cache (never, under `bynk.views.refresh: "manual"`). Ask the
-      // server again instead: a `null` must not stick. (A fresh ask has just asked: not twice.)
-      return (answer === null || answer === undefined) && !fresh ? hub.cache.get(key, load, { fresh: true }) : answer;
+      // The cache does not keep a `null` ("no committed round yet"), so a Refresh asks the server again.
+      return hub.cache.get(key, load, { fresh });
     },
   });
 }
