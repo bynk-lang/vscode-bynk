@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+## [0.940.0] - 2026-12-12
+
+Built against `bynk` v0.940.0. The minimum `bynk` the extension needs is unchanged (v0.909.1). A `.bynk` frame from `bynk tail` now opens at its line when you run `bynk` v0.940.0 or later, and the model views no longer keep a "No architecture model" answer given before the language server's first analysis.
+
 ### Fixed
 
 - **With `bynk` v0.940.0 or later, a `.bynk` frame from `bynk tail` opens at its line (#390, bynk-lang/bynk#5287).** `bynk tail` now names the frame relative to the project root (`src/faultprobe.bynk:15:3`), in an exception and in a request's fault, and the Production Errors view places it there. No change was needed in the extension: a path that leaves the project is still refused. With an earlier `bynk` the frame is still relative to the deployed Worker's build directory (`../../../../src/…`), so it still lands under "No `.bynk` frame".
