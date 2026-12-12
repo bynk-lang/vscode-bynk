@@ -14,6 +14,7 @@ version).
 
 ### Fixed
 
+- **With `bynk` v0.940.0 or later, a `.bynk` frame from `bynk tail` opens at its line (#390, bynk-lang/bynk#5287).** `bynk tail` now names the frame relative to the project root (`src/faultprobe.bynk:15:3`), in an exception and in a request's fault, and the Production Errors view places it there. No change was needed in the extension: a path that leaves the project is still refused. With an earlier `bynk` the frame is still relative to the deployed Worker's build directory (`../../../../src/…`), so it still lands under "No `.bynk` frame".
 - **A view that asked before the language server had analysed a project no longer says "No architecture model" until the next save (#394).** The server answers "nothing yet" until its first analysis round has landed, and the extension kept that answer, so the Bynk Query view, the project sidebar and the other model views could show it until something refreshed them (a save; a project outside the workspace, or `bynk.views.refresh: "manual"`, may never). An empty answer or a failed request is no longer kept: the next time a view asks, it asks the server again.
 
 ## [0.923.1] - 2026-12-10
