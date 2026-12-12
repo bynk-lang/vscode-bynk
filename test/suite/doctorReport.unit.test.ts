@@ -37,7 +37,7 @@ const row = (label: string, remedy: string, level: DoctorRow["level"] = "fail"):
 
 describe("parseDoctorReport", () => {
   for (const [name, text, wranglerPin] of [
-    ["the pinned release's golden", GOLDEN, "wrangler@4.171.0"],
+    ["the pinned release's golden", GOLDEN, "wrangler@4.172.0"],
     ["the older golden", OLD_GOLDEN, "wrangler@4.169.1"],
   ] as const) {
     it(`reads ${name}`, () => {
@@ -127,7 +127,7 @@ describe("remedyActions", () => {
   });
 
   it("collects every offered command, which is all the host will run", () => {
-    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4.171.0"]);
+    assert.deepStrictEqual([...offeredCommands(parseDoctorReport(GOLDEN))], ["npm install -g wrangler@4.172.0"]);
   });
 });
 
@@ -146,7 +146,7 @@ describe("renderDoctorHtml", () => {
   });
 
   it("puts remedy buttons on rows that are not ok, and only there", () => {
-    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4.171.0"'));
+    assert.ok(html.includes('data-action="run" data-command="npm install -g wrangler@4.172.0"'));
     assert.ok(html.includes('data-action="setting" data-setting="bynk.executablePath"'));
     assert.strictEqual((html.match(/data-action="copy"/g) ?? []).length, 2);
     assert.ok(html.includes('data-action="rerun"'));
