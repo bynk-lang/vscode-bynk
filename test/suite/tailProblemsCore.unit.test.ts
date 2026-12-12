@@ -5,7 +5,7 @@
 
 import * as assert from "assert";
 
-import { ErrorGroups } from "../../src/tailGroupsCore";
+import { ErrorGroups, topBynkFrame } from "../../src/tailGroupsCore";
 import { parseTailEvent, type TailException } from "../../src/tailEventsCore";
 import {
   buildErrorTree,
@@ -339,5 +339,85 @@ describe("buildErrorTree (test 9: plain text, and where a click goes)", () => {
 
   it("is empty when nothing is held", () => {
     assert.deepStrictEqual(buildErrorTree(new ErrorGroups(), NOW, rootOf), []);
+  });
+});
+
+// bynk v0.940.0 (bynk-lang/bynk#5290, for bynk-lang/bynk#5287, extension #390): `bynk tail` prints a
+// `.bynk` frame relative to the project root (`src/faultprobe.bynk:15:3`), in an `exception` event and in
+// a `request` event's `fault.frames`. Before it (v0.923.1) the frame was relative to the deployed
+// Worker's build directory (`../../../../src/faultprobe.bynk:15:3`). A path that resolves outside the
+// project is printed as reported (still `../…`). These are the output shapes of `bynk tail --format json`.
+describe("frames from bynk v0.940.0: placed under the project root (#390)", () => {
+  const RUNTIME = "at fault (../../__bynk_runtime/errors.ts:123:13)";
+  const exceptionLine = (frame: string) =>
+    JSON.stringify({
+      event: "exception",
+      worker: "shop-orders",
+      context: "shop.orders",
+      outcome: "exception",
+      method: "GET",
+      route: "/probe",
+      status: 500,
+      name: "Error",
+      message: "Unreachable: faultprobe",
+      frames: [RUNTIME, frame],
+      at: NOW,
+    });
+  const requestLine = (frame: string) =>
+    JSON.stringify({
+      event: "request",
+      context: "shop.orders",
+      id: "r1",
+      parent: null,
+      route: "GET /probe",
+      status: 500,
+      duration_ms: 3,
+      steps: [],
+      truncated: false,
+      fault: { message: "Unreachable: faultprobe", frames: [RUNTIME, frame] },
+    });
+  const placeException = (frame: string) => {
+    const e = parseTailEvent(exceptionLine(frame), { now: NOW });
+    assert.ok(e?.event === "exception");
+    const g = new ErrorGroups();
+    g.add("prod", e, NOW);
+    return placeGroups(g.all(), rootOf);
+  };
+  const faultFrame = (frame: string) => {
+    const e = parseTailEvent(requestLine(frame), { now: NOW });
+    assert.ok(e?.event === "request" && e.trace.fault);
+    return topBynkFrame(e.trace.fault.frames);
+  };
+
+  it("places an exception frame relative to the project root at its line and column", () => {
+    const { placed, unplaced } = placeException("at http_GET (src/faultprobe.bynk:15:3)");
+    assert.strictEqual(unplaced.length, 0);
+    assert.strictEqual(placed.length, 1);
+    assert.strictEqual(placed[0].file, "/work/shop/src/faultprobe.bynk");
+    assert.strictEqual(placed[0].line, 15);
+    assert.strictEqual(placed[0].col, 3);
+  });
+
+  it("places a request event's fault frame the same way", () => {
+    const top = faultFrame("at http_GET (src/faultprobe.bynk:15:3)");
+    assert.deepStrictEqual(top, { file: "src/faultprobe.bynk", line: 15, col: 3 });
+    assert.strictEqual(resolveFrameFile(ROOT, top.file), "/work/shop/src/faultprobe.bynk");
+  });
+
+  it("leaves the v0.923.1 build-relative frame unplaced, never resolved outside the root", () => {
+    const old = "at http_GET (../../../../src/faultprobe.bynk:15:3)";
+    const { placed, unplaced } = placeException(old);
+    assert.strictEqual(placed.length, 0);
+    assert.strictEqual(unplaced.length, 1);
+    const top = faultFrame(old);
+    assert.ok(top);
+    assert.strictEqual(resolveFrameFile(ROOT, top.file), undefined);
+  });
+
+  it("refuses a frame whose path climbs out of the project, however it is spelt", () => {
+    for (const file of ["../../other/src/a.bynk", "src/../../other/a.bynk", "../src/faultprobe.bynk", "..\\..\\src\\a.bynk"]) {
+      assert.strictEqual(resolveFrameFile(ROOT, file), undefined, file);
+      assert.strictEqual(placeException(`at http_GET (${file}:15:3)`).placed.length, 0, file);
+    }
   });
 });
