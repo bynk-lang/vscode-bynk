@@ -5,7 +5,8 @@
 
 import * as assert from "assert";
 
-import { ErrorGroups, topBynkFrame } from "../../src/tailGroupsCore";
+import { ErrorGroups } from "../../src/tailGroupsCore";
+import { toTraceView } from "../../src/requestTraceCore";
 import { parseTailEvent, type TailException } from "../../src/tailEventsCore";
 import {
   buildErrorTree,
@@ -383,10 +384,13 @@ describe("frames from bynk v0.940.0: placed under the project root (#390)", () =
     g.add("prod", e, NOW);
     return placeGroups(g.all(), rootOf);
   };
-  const faultFrame = (frame: string) => {
+  // A request's fault frames are placed by `toTraceView`, with the host's resolver (`resolveFrameFile`).
+  const faultView = (frame: string) => {
     const e = parseTailEvent(requestLine(frame), { now: NOW });
-    assert.ok(e?.event === "request" && e.trace.fault);
-    return topBynkFrame(e.trace.fault.frames);
+    assert.ok(e?.event === "request");
+    const view = toTraceView(e.trace, (f) => resolveFrameFile(ROOT, f), () => undefined);
+    assert.ok(view.fault);
+    return view.fault.frames;
   };
 
   it("places an exception frame relative to the project root at its line and column", () => {
@@ -399,9 +403,11 @@ describe("frames from bynk v0.940.0: placed under the project root (#390)", () =
   });
 
   it("places a request event's fault frame the same way", () => {
-    const top = faultFrame("at http_GET (src/faultprobe.bynk:15:3)");
-    assert.deepStrictEqual(top, { file: "src/faultprobe.bynk", line: 15, col: 3 });
-    assert.strictEqual(resolveFrameFile(ROOT, top.file), "/work/shop/src/faultprobe.bynk");
+    const frames = faultView("at http_GET (src/faultprobe.bynk:15:3)");
+    assert.deepStrictEqual(frames[1].at, {
+      uri: "/work/shop/src/faultprobe.bynk",
+      range: { start: { line: 14, character: 2 }, end: { line: 14, character: 2 } },
+    });
   });
 
   it("leaves the v0.923.1 build-relative frame unplaced, never resolved outside the root", () => {
@@ -409,15 +415,14 @@ describe("frames from bynk v0.940.0: placed under the project root (#390)", () =
     const { placed, unplaced } = placeException(old);
     assert.strictEqual(placed.length, 0);
     assert.strictEqual(unplaced.length, 1);
-    const top = faultFrame(old);
-    assert.ok(top);
-    assert.strictEqual(resolveFrameFile(ROOT, top.file), undefined);
+    assert.strictEqual(faultView(old)[1].at, null);
   });
 
   it("refuses a frame whose path climbs out of the project, however it is spelt", () => {
     for (const file of ["../../other/src/a.bynk", "src/../../other/a.bynk", "../src/faultprobe.bynk", "..\\..\\src\\a.bynk"]) {
       assert.strictEqual(resolveFrameFile(ROOT, file), undefined, file);
       assert.strictEqual(placeException(`at http_GET (${file}:15:3)`).placed.length, 0, file);
+      assert.strictEqual(faultView(`at http_GET (${file}:15:3)`)[1].at, null, file);
     }
   });
 });
