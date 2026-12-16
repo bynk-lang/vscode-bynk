@@ -5,6 +5,12 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # @types/vscode must not be newer than engines.vscode (vsce refuses to
+      # package it), and engines.vscode stays low while VS Code-based editors
+      # (Cursor, Windsurf, VSCodium) catch up. Raise both together, by hand, in
+      # one PR, when the extension needs a newer API or the forks have caught up.
+      - dependency-name: "@types/vscode"
 
   # The workflows' pinned actions.
   - package-ecosystem: github-actions
