@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **`sql"…"` and `sql"""…"""` are highlighted as a Bynk string whose body is SQL, with `\(…)` holes coloured as Bynk (bynk-lang/bynk#5500).** The rules are shaped as the `html"…"` ones are: the prefix must be glued to the quote, so `sql "x"` stays an identifier and a string, and `"""sql` (a language tag on a plain string) highlights as before.
+
 ## [0.940.0] - 2026-12-12
 
 Built against `bynk` v0.940.0. The minimum `bynk` the extension needs is unchanged (v0.909.1). A `.bynk` frame from `bynk tail` now opens at its line when you run `bynk` v0.940.0 or later, and the model views no longer keep a "No architecture model" answer given before the language server's first analysis.
