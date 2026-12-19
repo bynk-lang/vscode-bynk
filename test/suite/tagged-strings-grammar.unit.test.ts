@@ -56,6 +56,7 @@ function tagged(tag: string, raw: boolean): Rule | undefined {
     (r) =>
       contentScopes(body(r) ?? {}).includes(`meta.embedded.block.${tag}`) &&
       !contentScopes(body(r) ?? {}).includes("meta.embedded.html-fragment.bynk") && // #3927: html""" has its own rule
+      !contentScopes(body(r) ?? {}).includes("meta.embedded.sql-string.bynk") && // bynk#5500: sql""" has its own rule
       (r.begin ?? "").startsWith("\\br") === raw,
   );
 }
