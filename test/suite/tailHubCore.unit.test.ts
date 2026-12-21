@@ -474,7 +474,7 @@ describe("TailHubCore against the stand-in bynk", function () {
   it("asks bynk for the event kinds it uses and, with the text hidden, for no free text", async () => {
     let hub = make("events");
     assert.ok(watch(hub).ok);
-    await until(() => fs.existsSync(logFile), (x) => x, "the run");
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, "utf8").includes("\n"), (x) => x, "the run");
     const argv = runArgv()[0].argv!;
     assert.deepStrictEqual(argv.slice(argv.indexOf("--events")), ["--events", "exception,request,tail_info"], "no log events: their text never crosses the pipe");
     assert.ok(!argv.includes("--omit-text"), "redacted mode keeps the exception text, redacted");
@@ -573,7 +573,7 @@ describe("TailHubCore against the stand-in bynk", function () {
     settings = { ...settings, status: ["error"], methods: ["post"], samplingRate: 0.5 };
     const hub = make("events");
     assert.ok(watch(hub).ok);
-    await until(() => fs.existsSync(logFile), (x) => x, "the run");
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, "utf8").includes("\n"), (x) => x, "the run");
     const run = JSON.parse(fs.readFileSync(logFile, "utf8").split("\n")[0]) as { argv: string[] };
     assert.deepStrictEqual(run.argv.slice(run.argv.indexOf("--") + 1), ["--status", "error", "--method", "POST", "--sampling-rate", "0.5"]);
   });
@@ -643,7 +643,7 @@ describe("TailHubCore against the stand-in bynk", function () {
   it("tails a Worker group through its key: --context <key>, never a member's name", async () => {
     const hub = make("events");
     assert.ok(hub.start({ root: project, environment: "staging", contexts: [resolveWatchContext("shop.orders", [{ key: "core", contexts: ["shop.orders", "shop.pricing"] }]).context] }).ok);
-    await until(() => fs.existsSync(logFile), (x) => x, "the run");
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, "utf8").includes("\n"), (x) => x, "the run");
     const run = JSON.parse(fs.readFileSync(logFile, "utf8").split("\n")[0]) as { argv: string[] };
     assert.deepStrictEqual(run.argv.slice(2, 6), ["--env", "staging", "--context", "core"]);
   });

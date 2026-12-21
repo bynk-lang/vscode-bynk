@@ -186,6 +186,13 @@ function label(shown: string, full: string = shown): Label {
   return { text, full };
 }
 
+/** An operand's guard in UML's square brackets. What a `call` or `par` operand
+ *  is labelled with is no condition, so it has none. */
+function guardText(operator: FragmentEvent["operator"], guard: string | undefined): string {
+  if (!guard) return "";
+  return operator === "call" || operator === "par" ? guard : `[${guard}]`;
+}
+
 export function layoutSequence(diagram: SequenceDiagram, measure: TextMeasurer, opts: LayoutOptions = {}): SequenceScene {
   const folded = opts.folded ?? new Set<string>();
   const w = (text: string, role: FontRole): number => measure.width(text, role);
@@ -312,7 +319,7 @@ export function layoutSequence(diagram: SequenceDiagram, measure: TextMeasurer, 
           const xsTouched = [...touched].map((i) => xs[i] ?? xs[entry]);
           const lo = xsTouched.length > 0 ? Math.min(...xsTouched) : xs[entry];
           const hi = xsTouched.length > 0 ? Math.max(...xsTouched) : xs[entry];
-          const guard = label(e.operands[0]?.guard ? `[${e.operands[0].guard}]` : "");
+          const guard = label(guardText(e.operator, e.operands[0]?.guard));
           const parts = [
             e.operands.length > 1 ? `${e.operands.length} branches` : null,
             messages > 0 ? `${messages} message${messages === 1 ? "" : "s"}` : null,
@@ -346,7 +353,7 @@ export function layoutSequence(diagram: SequenceDiagram, measure: TextMeasurer, 
         // The extra 6 keeps a nested fragment's top clear of this one's tab.
         y = top + M.tabH + M.operandHead + 6;
         e.operands.forEach((op, i) => {
-          const guard = label(op.guard ? `[${op.guard}]` : "");
+          const guard = label(guardText(operator, op.guard));
           const gw = w(guard.text, "small");
           let opTop = top;
           if (i > 0) {

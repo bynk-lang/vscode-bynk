@@ -226,7 +226,7 @@ describe("sequenceCoverage", () => {
     ],
   };
   const c = cov([5, 8], [10, 11, 12]);
-  const sc = sequenceCoverage(model, c);
+  const sc = sequenceCoverage(model, c, "file:///a.bynk");
 
   it("marks calls and sends, by the diagram's message ids", () => {
     assert.deepStrictEqual(sc.messages, { m0: "covered", m2: "uncovered" });

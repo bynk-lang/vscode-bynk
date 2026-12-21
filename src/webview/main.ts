@@ -22,7 +22,7 @@
 
 import { focusedRef, initTabOrder, restoreFocus, wireInteraction } from "../diagram/interact";
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
-import { elementAt, renderSequence, type SequenceRender } from "../diagram/sequence/render";
+import { elementAt, renderSequence, type SequenceRender, type SourceRange } from "../diagram/sequence/render";
 import { ensureDiagramStyles } from "../diagram/style";
 import { SEQUENCE_EXPORT } from "../diagram/export";
 import { buildToolbar, toolbarButton } from "../diagram/toolbar";
@@ -65,7 +65,7 @@ const overrides = new Map<string, boolean>();
 let modelKey: string | undefined;
 let cursor: { uri: string; position: Position } | undefined;
 /** Source ranges by IR id for the current drawing, refilled on each render. */
-const ranges = new Map<string, Range>();
+const ranges = new Map<string, SourceRange>();
 
 /** #143: which request trace is laid over the diagram: the newest one that
  *  belongs on it (the default), none, or a chosen one; and one to compare it
@@ -107,9 +107,14 @@ function post(message: unknown): void {
   vscodeApi.postMessage(message);
 }
 
-function reveal(range: Range): void {
+/** A drawn element's source for a message: its own file (a helper function's), else the handler's. */
+function placed(r: SourceRange): { uri: string; range: Range } {
+  return { uri: r.uri ?? payload?.uri ?? "", range: { start: r.start, end: r.end } };
+}
+
+function reveal(range: SourceRange): void {
   if (!payload) return;
-  const message: RevealMessage = { type: "reveal", uri: payload.uri, range };
+  const message: RevealMessage = { type: "reveal", ...placed(range) };
   post(message);
 }
 
@@ -177,7 +182,7 @@ function toggleFold(id: string): void {
 function markCursor(scroll: boolean): void {
   for (const el of viewport.element.querySelectorAll(".bynk-current")) el.classList.remove("bynk-current");
   if (!current || !payload || !cursor || cursor.uri !== payload.uri) return;
-  const id = elementAt(current.ranges, current.hidden, cursor.position);
+  const id = elementAt(current.ranges, current.hidden, cursor.position, cursor.uri);
   if (!id) return;
   const el = viewport.element.querySelector(`[data-bynk-ref="${id}"]`);
   if (!el) return;
@@ -515,7 +520,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
   ranges.clear();
   for (const [id, r] of result.ranges) ranges.set(id, r);
 
-  const sc = next.coverage ? sequenceCoverage(next.model, next.coverage) : undefined;
+  const sc = next.coverage ? sequenceCoverage(next.model, next.coverage, next.uri) : undefined;
   covBar.replaceChildren();
   if (next.coverage && sc) {
     covBar.append(
@@ -539,7 +544,7 @@ function render(root: HTMLElement, next: SequencePayload | null): void {
     wireInteraction(viewport.element, ranges, {
       reveal,
       toggleFold,
-      hover: (range) => post({ type: "highlight", uri: payload?.uri ?? "", range }),
+      hover: (range) => post({ type: "highlight", ...(range ? placed(range) : { uri: payload?.uri ?? "", range }) }),
       // Model-diagrams slice 3: a `ref` link opens the callee's own diagram.
       open: (id) => {
         const to = current?.callees.get(id);

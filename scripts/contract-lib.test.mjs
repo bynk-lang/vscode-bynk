@@ -121,6 +121,13 @@ test("golden fixtures: a differing copy names its file", () => {
   assert.ok(out[0].includes(GOLDEN_FIXTURES.doctor));
 });
 
+test("golden fixtures: a Wrangler bump alone is no difference, any other change to the remedy is (#401)", () => {
+  const doctor = (remedy) => ({ doctor: { rows: [{ remedy }] }, migrateStatus: { classes: [] } });
+  const fixtures = doctor("npm install -g wrangler@4.172.0, or clear a stale npx cache");
+  assert.deepEqual(goldenMismatches({ goldens: doctor("npm install -g wrangler@4.176.0, or clear a stale npx cache") }, fixtures), []);
+  assert.equal(goldenMismatches({ goldens: doctor("npm install wrangler@4.172.0, or clear a stale npx cache") }, fixtures).length, 1);
+});
+
 test("golden fixtures: a missing key is reported, an older contract is skipped", () => {
   assert.match(goldenMismatches({ goldens: { doctor: {} } }, { doctor: {} }).join(), /no `goldens\.migrateStatus`/);
   assert.equal(goldenMismatches({}, {}), null);

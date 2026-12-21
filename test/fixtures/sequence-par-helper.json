@@ -1,0 +1,562 @@
+{
+  "blocks": [
+    {
+      "branches": [
+        {
+          "label": "let stock <- Stock.level(sku)",
+          "messageIds": [
+            1,
+            2
+          ],
+          "range": {
+            "end": {
+              "character": 35,
+              "line": 31
+            },
+            "start": {
+              "character": 6,
+              "line": 31
+            }
+          },
+          "reply": null
+        },
+        {
+          "label": "let price <- fastestPrice(sku)",
+          "messageIds": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "range": {
+            "end": {
+              "character": 36,
+              "line": 32
+            },
+            "start": {
+              "character": 6,
+              "line": 32
+            }
+          },
+          "reply": null
+        },
+        {
+          "label": "let delivery <- deliveryNote(sku)",
+          "messageIds": [
+            7,
+            8
+          ],
+          "range": {
+            "end": {
+              "character": 39,
+              "line": 33
+            },
+            "start": {
+              "character": 6,
+              "line": 33
+            }
+          },
+          "reply": null
+        }
+      ],
+      "depth": 0,
+      "id": 0,
+      "kind": "Par",
+      "parent": null,
+      "parentBranch": null,
+      "range": {
+        "end": {
+          "character": 5,
+          "line": 34
+        },
+        "start": {
+          "character": 4,
+          "line": 30
+        }
+      }
+    },
+    {
+      "branches": [
+        {
+          "label": "fastestPrice(sku)",
+          "messageIds": [
+            3,
+            4,
+            5,
+            6
+          ],
+          "range": {
+            "end": {
+              "character": 36,
+              "line": 32
+            },
+            "start": {
+              "character": 19,
+              "line": 32
+            }
+          },
+          "reply": null
+        }
+      ],
+      "depth": 1,
+      "helper": {
+        "location": {
+          "range": {
+            "end": {
+              "character": 1,
+              "line": 6
+            },
+            "start": {
+              "character": 0,
+              "line": 4
+            }
+          },
+          "uri": "file:///p/src/helpers.bynk"
+        },
+        "name": "fastestPrice",
+        "unit": "shop.product"
+      },
+      "id": 1,
+      "kind": "Call",
+      "parent": 0,
+      "parentBranch": 1,
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 32
+        },
+        "start": {
+          "character": 19,
+          "line": 32
+        }
+      }
+    },
+    {
+      "branches": [
+        {
+          "label": "Prices.get(\"east\", sku)",
+          "messageIds": [
+            3,
+            4
+          ],
+          "range": {
+            "end": {
+              "character": 25,
+              "line": 5
+            },
+            "start": {
+              "character": 2,
+              "line": 5
+            }
+          },
+          "reply": null
+        },
+        {
+          "label": "Prices.get(\"west\", sku)",
+          "messageIds": [
+            5,
+            6
+          ],
+          "range": {
+            "end": {
+              "character": 54,
+              "line": 5
+            },
+            "start": {
+              "character": 31,
+              "line": 5
+            }
+          },
+          "reply": null
+        }
+      ],
+      "depth": 2,
+      "id": 2,
+      "kind": "Race",
+      "parent": 1,
+      "parentBranch": 0,
+      "range": {
+        "end": {
+          "character": 55,
+          "line": 5
+        },
+        "start": {
+          "character": 2,
+          "line": 5
+        }
+      },
+      "source": "file:///p/src/helpers.bynk"
+    },
+    {
+      "branches": [
+        {
+          "label": "deliveryNote(sku)",
+          "messageIds": [
+            7,
+            8
+          ],
+          "range": {
+            "end": {
+              "character": 39,
+              "line": 33
+            },
+            "start": {
+              "character": 22,
+              "line": 33
+            }
+          },
+          "reply": null
+        }
+      ],
+      "depth": 1,
+      "helper": {
+        "location": {
+          "range": {
+            "end": {
+              "character": 1,
+              "line": 11
+            },
+            "start": {
+              "character": 0,
+              "line": 8
+            }
+          },
+          "uri": "file:///p/src/helpers.bynk"
+        },
+        "name": "deliveryNote",
+        "unit": "shop.product"
+      },
+      "id": 3,
+      "kind": "Call",
+      "parent": 0,
+      "parentBranch": 2,
+      "range": {
+        "end": {
+          "character": 39,
+          "line": 33
+        },
+        "start": {
+          "character": 22,
+          "line": 33
+        }
+      }
+    }
+  ],
+  "messages": [
+    {
+      "block": null,
+      "callee": null,
+      "from": 1,
+      "kind": "Call",
+      "label": "call",
+      "range": {
+        "end": {
+          "character": 3,
+          "line": 36
+        },
+        "start": {
+          "character": 2,
+          "line": 29
+        }
+      },
+      "repeated": null,
+      "to": 0
+    },
+    {
+      "args": [
+        {
+          "param": "sku",
+          "simple": true,
+          "text": "sku"
+        }
+      ],
+      "block": 0,
+      "callee": null,
+      "from": 0,
+      "head": "level",
+      "kind": "Call",
+      "label": "level(sku)",
+      "range": {
+        "end": {
+          "character": 35,
+          "line": 31
+        },
+        "start": {
+          "character": 19,
+          "line": 31
+        }
+      },
+      "repeated": null,
+      "to": 2
+    },
+    {
+      "block": 0,
+      "callee": null,
+      "from": 2,
+      "kind": "Return",
+      "label": "",
+      "range": {
+        "end": {
+          "character": 35,
+          "line": 31
+        },
+        "start": {
+          "character": 19,
+          "line": 31
+        }
+      },
+      "repeated": null,
+      "to": 0
+    },
+    {
+      "args": [
+        {
+          "param": "region",
+          "simple": true,
+          "text": "\"east\""
+        },
+        {
+          "param": "sku",
+          "simple": true,
+          "text": "sku"
+        }
+      ],
+      "block": 2,
+      "callee": null,
+      "from": 0,
+      "head": "get",
+      "kind": "Call",
+      "label": "get(\"east\", sku)",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 5
+        },
+        "start": {
+          "character": 2,
+          "line": 5
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 3
+    },
+    {
+      "block": 2,
+      "callee": null,
+      "from": 3,
+      "kind": "Return",
+      "label": "",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 5
+        },
+        "start": {
+          "character": 2,
+          "line": 5
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 0
+    },
+    {
+      "args": [
+        {
+          "param": "region",
+          "simple": true,
+          "text": "\"west\""
+        },
+        {
+          "param": "sku",
+          "simple": true,
+          "text": "sku"
+        }
+      ],
+      "block": 2,
+      "callee": null,
+      "from": 0,
+      "head": "get",
+      "kind": "Call",
+      "label": "get(\"west\", sku)",
+      "range": {
+        "end": {
+          "character": 54,
+          "line": 5
+        },
+        "start": {
+          "character": 31,
+          "line": 5
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 3
+    },
+    {
+      "block": 2,
+      "callee": null,
+      "from": 3,
+      "kind": "Return",
+      "label": "",
+      "range": {
+        "end": {
+          "character": 54,
+          "line": 5
+        },
+        "start": {
+          "character": 31,
+          "line": 5
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 0
+    },
+    {
+      "args": [
+        {
+          "param": "sku",
+          "simple": true,
+          "text": "sku"
+        }
+      ],
+      "block": 3,
+      "callee": null,
+      "from": 0,
+      "head": "estimate",
+      "kind": "Call",
+      "label": "estimate(sku)",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 9
+        },
+        "start": {
+          "character": 11,
+          "line": 9
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 4
+    },
+    {
+      "block": 3,
+      "callee": null,
+      "from": 4,
+      "kind": "Return",
+      "label": "",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 9
+        },
+        "start": {
+          "character": 11,
+          "line": 9
+        }
+      },
+      "repeated": null,
+      "source": "file:///p/src/helpers.bynk",
+      "to": 0
+    },
+    {
+      "block": null,
+      "callee": null,
+      "from": 0,
+      "kind": "Return",
+      "label": "Effect.pure(\"done\")",
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 35
+        },
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      },
+      "repeated": null,
+      "to": 1
+    }
+  ],
+  "participants": [
+    {
+      "id": 1,
+      "key": null,
+      "kind": "Actor",
+      "name": "Caller",
+      "range": {
+        "end": {
+          "character": 47,
+          "line": 29
+        },
+        "start": {
+          "character": 38,
+          "line": 29
+        }
+      }
+    },
+    {
+      "id": 0,
+      "key": null,
+      "kind": "Entry",
+      "name": "page",
+      "range": null
+    },
+    {
+      "id": 2,
+      "key": null,
+      "kind": "Capability",
+      "name": "Stock",
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 31
+        },
+        "start": {
+          "character": 19,
+          "line": 31
+        }
+      }
+    },
+    {
+      "id": 3,
+      "key": null,
+      "kind": "Capability",
+      "name": "Prices",
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 32
+        },
+        "start": {
+          "character": 19,
+          "line": 32
+        }
+      }
+    },
+    {
+      "id": 4,
+      "key": null,
+      "kind": "Capability",
+      "name": "Couriers",
+      "range": {
+        "end": {
+          "character": 39,
+          "line": 33
+        },
+        "start": {
+          "character": 22,
+          "line": 33
+        }
+      }
+    }
+  ],
+  "trigger": {
+    "kind": "Call",
+    "label": "call"
+  }
+}
