@@ -14,6 +14,7 @@
 import { ids as sequenceIds } from "./diagram/sequence/adapter";
 import { stateIds } from "./diagram/structure/stateMachine";
 import type { FileLines } from "./coverageModel";
+import { inHandlerFile } from "./webview/sequence-model";
 import { groupTransitions } from "./webview/state-gen";
 import type { StateMachine } from "./webview/stateTypes";
 import type { AltBlock, Range, SequenceModel } from "./webview/types";
@@ -221,11 +222,12 @@ export interface SequenceCoverage {
   branchTally: Tally;
 }
 
-export function sequenceCoverage(model: SequenceModel, cov: ModelCoverage): SequenceCoverage {
+/** `cov` is the handler's own file's, `uri`: what a helper function in another file calls is unmeasured. */
+export function sequenceCoverage(model: SequenceModel, cov: ModelCoverage, uri: string): SequenceCoverage {
   const messages: Record<string, CoverageMark> = {};
   model.messages.forEach((m, i) => {
     // A reply and a state write are not calls; they share a call's lines.
-    if (m.kind === "Call" || m.kind === "Send") messages[sequenceIds.message(i)] = rangeMark(cov, m.range);
+    if (m.kind === "Call" || m.kind === "Send") messages[sequenceIds.message(i)] = inHandlerFile(m, uri) ? rangeMark(cov, m.range) : "unmeasured";
   });
   const branches: Record<string, CoverageMark> = {};
   for (const b of model.blocks) {
@@ -233,7 +235,7 @@ export function sequenceCoverage(model: SequenceModel, cov: ModelCoverage): Sequ
     b.branches.forEach((br, i) => {
       // `range` is bynk#3584 (v0.625.2): an older server sends none, and
       // coverage says nothing about the branch rather than guess from the block.
-      if (br.range) branches[sequenceIds.operand(b.id, i)] = branchMark(cov, b, i);
+      if (br.range) branches[sequenceIds.operand(b.id, i)] = inHandlerFile(b, uri) ? branchMark(cov, b, i) : "unmeasured";
     });
   }
   return {

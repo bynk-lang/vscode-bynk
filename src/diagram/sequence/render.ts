@@ -3,26 +3,33 @@
 // fragment hides an element, default folds).
 
 import type { Position, Range, SequenceModel } from "../../webview/types";
+import { sameFile } from "../../webview/sequence-model";
 import type { TextMeasurer } from "../measure";
 import { toSequenceDiagram } from "./adapter";
 import { drawSequence, type SequenceDrawing } from "./draw";
-import type { SequenceDiagram, SequenceEvent } from "./ir";
+import type { SequenceDiagram, SequenceEvent, SourceRef } from "./ir";
 import { layoutSequence } from "./layout";
 
 /** Fragments nested this deep or deeper start folded (model-diagrams §6.1.4):
  *  the outermost two levels stay open, as the server's old depth cut did. */
 export const DEFAULT_FOLD_DEPTH = 2;
 
+/** A source range, and its file when that is not the handler's. */
+export type SourceRange = Range & { uri?: string };
+
+const hasRange = (ref: SourceRef): ref is SourceRef & { range: Range } => ref.range !== null;
+const sourceRange = (ref: SourceRef & { range: Range }): SourceRange => (ref.uri === undefined ? ref.range : { ...ref.range, uri: ref.uri });
+
 /** Every IR id with a source range, for the interaction layer. */
-export function rangesOf(diagram: SequenceDiagram): Map<string, Range> {
-  const ranges = new Map<string, Range>();
+export function rangesOf(diagram: SequenceDiagram): Map<string, SourceRange> {
+  const ranges = new Map<string, SourceRange>();
   for (const l of diagram.lifelines) if (l.ref.range) ranges.set(l.ref.id, l.ref.range);
   const walk = (events: SequenceEvent[]): void => {
     for (const e of events) {
-      if (e.ref.range) ranges.set(e.ref.id, e.ref.range);
+      if (hasRange(e.ref)) ranges.set(e.ref.id, sourceRange(e.ref));
       if (e.type === "fragment") {
         for (const op of e.operands) {
-          if (op.ref.range) ranges.set(op.ref.id, op.ref.range);
+          if (hasRange(op.ref)) ranges.set(op.ref.id, sourceRange(op.ref));
           walk(op.events);
         }
       }
@@ -88,11 +95,13 @@ function span(r: Range): number {
 
 /** The element for a cursor at `p`: the smallest source range that contains
  *  it, or, where that element is folded away, the fragment that hides it.
- *  Lifelines are skipped: their range is a declaration elsewhere. */
+ *  Lifelines are skipped: their range is a declaration elsewhere. So is anything
+ *  in a file other than `uri`, the cursor's: a helper function's body. */
 export function elementAt(
-  ranges: ReadonlyMap<string, Range>,
+  ranges: ReadonlyMap<string, SourceRange>,
   hidden: ReadonlyMap<string, string>,
   p: Position,
+  uri?: string,
 ): string | null {
   // On a tie (several elements share one range: a reply note and its block,
   // say), prefer a message, then the fragment itself, then its operand, then
@@ -102,6 +111,7 @@ export function elementAt(
   let bestSpan = Infinity;
   for (const [id, r] of ranges) {
     if (id.startsWith("p") || !contains(r, p)) continue;
+    if (r.uri !== undefined && uri !== undefined && !sameFile(r.uri, uri)) continue;
     const s = span(r);
     if (s < bestSpan || (s === bestSpan && best !== null && rank(id) > rank(best))) {
       best = id;
@@ -114,7 +124,7 @@ export function elementAt(
 export interface SequenceRender {
   drawing: SequenceDrawing;
   diagram: SequenceDiagram;
-  ranges: Map<string, Range>;
+  ranges: Map<string, SourceRange>;
   hidden: Map<string, string>;
   folded: Set<string>;
   /** Each `ref` link (by its IR id, `<message id>.ref`) and where it leads. */

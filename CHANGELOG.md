@@ -17,6 +17,12 @@ version).
 - **`sql"…"` and `sql"""…"""` are highlighted as a Bynk string whose body is SQL, with `\(…)` holes coloured as Bynk (bynk-lang/bynk#5500).** The rules are shaped as the `html"…"` ones are: the prefix must be glued to the quote, so `sql "x"` stays an identifier and a string, and `"""sql` (a language tag on a plain string) highlights as before.
 - **Show Sequence Diagram draws a `par { … }` and a `.race(…)` as a UML `par` fragment (bynk-lang/bynk#5540).** One operand per binding or raced call, labelled with its source, and **Copy as Mermaid** writes the same as `par … and …`. It needs a language server that sends the two block kinds (a bynk later than v1.0.0-rc.26); an earlier one leaves these calls as it did.
 
+### Fixed
+
+- **Show Sequence Diagram no longer draws a call inside a nested block twice.** A call in an `if` within a `match`, say, was drawn once in each fragment around it, and **Copy as Mermaid** copied it as often. It is drawn once, in the innermost.
+- **A helper function's body is drawn as a `call` fragment, not as `opt` (bynk-lang/bynk#4768).** The server walks into the helper functions a handler calls, and the diagram showed each as an optional branch. **Copy as Mermaid** writes a shaded box headed by the call.
+- **A click on a call inside a helper function opens the helper's file.** It opened the handler's file at the helper's line numbers. Following the cursor, test coverage and request traces no longer mistake one file's lines for the other's either; a helper in another file has no coverage marks.
+
 ### Changed
 
 - **The language-model tools and the `@bynk` chat participant no longer call Bynk a "pre-1.0" language.** They still say it is a young one, whose syntax should be looked up and not remembered.

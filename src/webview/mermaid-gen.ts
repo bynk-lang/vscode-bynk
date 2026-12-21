@@ -20,7 +20,9 @@
 // click-to-code zipped them against Mermaid's rendered SVG. They remain part
 // of the result and its tests, but nothing in the extension reads them now.
 
+import { collapsedText } from "../diagram/sequence/adapter";
 import { messageLabel } from "../sequenceLabelCore";
+import { ownMessageIds } from "./sequence-model";
 import type { AltBlock, Message, Participant, Range, SequenceModel } from "./types";
 
 export interface MermaidResult {
@@ -136,19 +138,22 @@ export function toMermaid(model: SequenceModel, opts: { fullLabels?: boolean } =
 
   const emitBlock = (block: AltBlock): void => {
     if (block.kind === "Collapsed") {
-      emitNote(block, "nested branching — click to view source");
+      emitNote(block, escapeLabel(collapsedText(block)));
       return;
     }
     // Model-diagrams slice 3: a `?`'s early return is a Mermaid `break`.
+    // Mermaid has no fragment for a called function's body: a shaded box with the call as its note.
+    const helper = block.kind === "Call";
     // Mermaid separates a `par`'s branches with `and`, an `alt`'s with `else`.
     const parallel = block.kind === "Par" || block.kind === "Race";
     const keyword = parallel ? "par" : block.kind === "Loop" ? "loop" : block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt";
     const separator = parallel ? "and" : "else";
     block.branches.forEach((branch, branchIndex) => {
-      lines.push(`    ${branchIndex === 0 ? keyword : separator} ${escapeLabel(branch.label)}`);
-      const branchMessages = branch.messageIds
-        .map((id) => model.messages[id])
-        .filter((m): m is Message => m !== undefined);
+      if (helper) {
+        lines.push("    rect rgba(128, 128, 128, 0.1)");
+        emitNote(block, escapeLabel(branch.label));
+      } else lines.push(`    ${branchIndex === 0 ? keyword : separator} ${escapeLabel(branch.label)}`);
+      const branchMessages = ownMessageIds(model, block, branchIndex).map((id) => model.messages[id]);
       const children = childBlocksOf(model.blocks, block.id, branchIndex);
       const before = lines.length;
       renderContent(branchMessages, children);

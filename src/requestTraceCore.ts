@@ -14,6 +14,7 @@
 // Parsers are total: a field the driver adds is ignored, and anything
 // malformed is `undefined`.
 
+import { ownMessageIds, sameFile } from "./webview/sequence-model";
 import type { Message, Position, Range, SequenceModel } from "./webview/types";
 
 export type StepKind = "capability" | "call" | "agent";
@@ -545,13 +546,14 @@ function size(r: Range): number {
 /** The message a step's call site is on: the smallest call or send whose range
  *  holds it; failing that, the first on the same line (a span may point at
  *  the callee name, where the model's range starts at the receiver, or the
- *  reverse). Replies and state writes are never a step. */
-export function messageForStep(model: SequenceModel, at: Position): number | undefined {
+ *  reverse). Replies and state writes are never a step, and nor is a message
+ *  `inFile` says is in another file than the step. */
+export function messageForStep(model: SequenceModel, at: Position, inFile: (m: Message) => boolean = () => true): number | undefined {
   let best: number | undefined;
   let bestSize = Infinity;
   let sameLine: number | undefined;
   model.messages.forEach((m: Message, i) => {
-    if (m.kind !== "Call" && m.kind !== "Send") return;
+    if ((m.kind !== "Call" && m.kind !== "Send") || !inFile(m)) return;
     if (contains(m.range, at) && size(m.range) < bestSize) {
       best = i;
       bestSize = size(m.range);
@@ -569,7 +571,8 @@ function worse(a: MarkState, b: MarkState): MarkState {
 }
 
 /** Lay `trace` over `model` (the sequence model of the document `uri`). Steps
- *  are matched to messages by call site, so only steps in this document count.
+ *  are matched to messages by call site, in this document or in the file of a
+ *  helper function the diagram walks into.
  *  A message no step landed on is `miss`, to be drawn faded; a fragment is
  *  taken when something inside it was, and an operand that has calls of its
  *  own but none of them hit is `miss` too. An operand with no calls cannot be
@@ -580,11 +583,8 @@ export function overlayTrace(model: SequenceModel, uri: string, trace: TraceView
   const hits = new Map<number, Mark>();
 
   trace.steps.forEach((step, i) => {
-    if (!step.at || step.at.uri !== uri) {
-      unmatched.push(i);
-      return;
-    }
-    const index = messageForStep(model, step.at.range.start);
+    const at = step.at;
+    const index = at ? messageForStep(model, at.range.start, (m) => sameFile(m.source ?? uri, at.uri)) : undefined;
     if (index === undefined) {
       unmatched.push(i);
       return;
@@ -609,11 +609,11 @@ export function overlayTrace(model: SequenceModel, uri: string, trace: TraceView
     let hit = 0;
     const block = model.blocks.find((b) => b.id === blockId);
     if (!block) return { calls, hit };
-    block.branches.forEach((br, b) => {
+    block.branches.forEach((_, b) => {
       if (branch !== null && b !== branch) return;
-      for (const id of br.messageIds) {
+      for (const id of ownMessageIds(model, block, b)) {
         const m = model.messages[id];
-        if (!m || (m.kind !== "Call" && m.kind !== "Send")) continue;
+        if (m.kind !== "Call" && m.kind !== "Send") continue;
         calls++;
         if (hits.has(id)) hit++;
       }

@@ -14,8 +14,9 @@ export type ParticipantKind = "Entry" | "Capability" | "Context" | "Agent" | "Ac
 export type MessageKind = "Call" | "Return" | "Send" | "StateWrite";
 /** `Break` (model-diagrams slice 3): a `?`, the handler's early return. `Par` and
  *  `Race` (bynk-lang/bynk#5540): a `par { … }`, one branch per binding, and a
- *  `.race(…)`, one branch per operand. */
-export type AltKind = "If" | "Match" | "Collapsed" | "Break" | "Loop" | "Par" | "Race";
+ *  `.race(…)`, one branch per operand. `Call` (bynk-lang/bynk#4768): a call to a
+ *  helper function; its one branch holds what the helper's body calls. */
+export type AltKind = "If" | "Match" | "Collapsed" | "Break" | "Loop" | "Call" | "Par" | "Race";
 
 export interface Position {
   line: number;
@@ -72,6 +73,9 @@ export interface Message {
   /** #225 (bynk-lang/bynk#3791): set when the call may run once per element of a collection;
    *  `null` or absent for a call that runs once. Checked before use: it comes off the wire. */
   repeated?: unknown;
+  /** bynk-lang/bynk#4768: the file `range` is in, for a call in a helper function's
+   *  body. Absent for the handler's own calls. */
+  source?: string | null;
 }
 
 export interface Branch {
@@ -95,6 +99,11 @@ export interface AltBlock {
   parentBranch: number | null;
   /** Model-diagrams slice 3 (ADR 0858): nesting depth, 0 at the top. */
   depth?: number;
+  /** bynk-lang/bynk#4768: the file the block's ranges are in, inside a helper
+   *  function's body. Absent for the handler's own blocks. */
+  source?: string | null;
+  /** The helper a `Call` (or a `Collapsed` one, too deep to walk) is for. */
+  helper?: { name: string } | null;
 }
 
 export interface SequenceModel {

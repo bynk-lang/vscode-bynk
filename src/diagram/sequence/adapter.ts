@@ -22,6 +22,7 @@
 // stays empty, and labels need no escaping (drawing sets text, never markup).
 
 import type { AltBlock, Callee, Message, MessageKind, Participant, ParticipantKind, Range, SequenceModel, Trigger } from "../../webview/types";
+import { ownMessageIds } from "../../webview/sequence-model";
 import { messageLabel } from "../../sequenceLabelCore";
 import type { ArrowKind, CalleeLink, FoundMessage, FragmentEvent, Lifeline, LifelineKind, NoteTone, SequenceDiagram, SequenceEvent } from "./ir";
 
@@ -78,9 +79,9 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   const lifelineOf = (participantId: number): number => indexOf.get(participantId) ?? entry;
 
   let notes = 0;
-  const note = (range: Range | null, text: string, tone: NoteTone): SequenceEvent => ({
+  const note = (of: { range: Range; source?: string | null }, text: string, tone: NoteTone): SequenceEvent => ({
     type: "note",
-    ref: { id: ids.note(notes++), range },
+    ref: { id: ids.note(notes++), ...located(of) },
     over: entry,
     text,
     tone,
@@ -101,13 +102,13 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   };
 
   const messageEvent = (m: Message, index: number): SequenceEvent => {
-    if (m.kind === "StateWrite") return note(m.range, clean(m.label), "state");
+    if (m.kind === "StateWrite") return note(m, clean(m.label), "state");
     const callee = calleeLink(m.callee);
     const label = clean(messageLabel(m, opts.fullLabels === true));
     const source = clean(m.label);
     return {
       type: "message",
-      ref: { id: ids.message(index), range: m.range },
+      ref: { id: ids.message(index), ...located(m) },
       from: lifelineOf(m.from),
       to: lifelineOf(m.to),
       arrow: ARROW[m.kind] ?? "sync",
@@ -118,21 +119,19 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   };
 
   const blockEvent = (block: AltBlock): SequenceEvent => {
-    if (block.kind === "Collapsed") return note(block.range, "nested branching — click to view source", "collapsed");
+    if (block.kind === "Collapsed") return note(block, collapsedText(block), "collapsed");
     const operands = block.branches.map((branch, b) => {
-      const branchMessages = branch.messageIds
-        .map((id) => model.messages[id])
-        .filter((m): m is Message => m !== undefined);
+      const branchMessages = ownMessageIds(model, block, b).map((id) => model.messages[id]);
       const children = model.blocks.filter((c) => c.parent === block.id && c.parentBranch === b);
       const events = content(branchMessages, children);
-      if (branch.reply) events.push(note(block.range, clean(branch.reply), "reply"));
-      if (events.length === 0) events.push(note(block.range, "…", "empty"));
+      if (branch.reply) events.push(note(block, clean(branch.reply), "reply"));
+      if (events.length === 0) events.push(note(block, "…", "empty"));
       // ADR 0853: an operand links to its own arm when the server says where.
-      return { ref: { id: ids.operand(block.id, b), range: branch.range ?? block.range }, guard: clean(branch.label), events };
+      return { ref: { id: ids.operand(block.id, b), ...located(block), range: branch.range ?? block.range }, guard: clean(branch.label), events };
     });
     return {
       type: "fragment",
-      ref: { id: ids.block(block.id), range: block.range },
+      ref: { id: ids.block(block.id), ...located(block) },
       operator: fragmentOperator(block),
       operands,
     };
@@ -146,11 +145,22 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   return found ? { lifelines, events, found } : { lifelines, events };
 }
 
-/** The UML operator for a block: `loop`, `break` and `par` by kind (UML has no operator for a
+/** The source of a message or block: its range, and its file when that is a helper function's. */
+function located(of: { range: Range; source?: string | null }): { range: Range; uri?: string } {
+  return typeof of.source === "string" ? { range: of.range, uri: of.source } : { range: of.range };
+}
+
+/** What stands in for a block the server did not walk into. */
+export function collapsedText(block: AltBlock): string {
+  return block.helper?.name ? `calls in ${clean(block.helper.name)} not shown — click to view source` : "nested branching — click to view source";
+}
+
+/** The UML operator for a block: `loop`, `break`, `call` and `par` by kind (UML has no operator for a
  *  race, whose operands do run in parallel; their labels are the calls raced), else `opt` for one branch, `alt` for more. */
 function fragmentOperator(block: AltBlock): FragmentEvent["operator"] {
   if (block.kind === "Loop") return "loop";
   if (block.kind === "Break") return "break";
+  if (block.kind === "Call") return "call";
   if (block.kind === "Par" || block.kind === "Race") return "par";
   return block.branches.length <= 1 ? "opt" : "alt";
 }

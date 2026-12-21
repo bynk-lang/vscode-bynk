@@ -13,6 +13,8 @@ import type { Range } from "../../webview/types";
 export interface SourceRef {
   id: string;
   range: Range | null;
+  /** The file `range` is in, when it is not the handler's (a helper function's body). */
+  uri?: string;
 }
 
 export type LifelineKind = "actor" | "entry" | "capability" | "context" | "agent";
@@ -85,8 +87,9 @@ export interface FragmentEvent {
   ref: SourceRef;
   /** `break` (model-diagrams slice 3): a `?`'s early return. `loop` (#225): calls that may
    *  run once per element of a collection (bynk-lang/bynk#3791). `par`
-   *  (bynk-lang/bynk#5540): operands that run at the same time. */
-  operator: "alt" | "opt" | "break" | "loop" | "par";
+   *  (bynk-lang/bynk#5540): operands that run at the same time. `call`
+   *  (bynk-lang/bynk#4768): the body of a helper function the handler calls. */
+  operator: "alt" | "opt" | "break" | "loop" | "par" | "call";
   operands: Operand[];
 }
 
