@@ -499,6 +499,10 @@
     "kib": 1,
     "reason": "pure logic of virtual workspace detection (shell 1)"
   },
+  "src/webview/sequence-model.ts": {
+    "kib": 1,
+    "reason": "which file and which calls a sequence block holds, read by requestTraceCore to match a trace to its diagram"
+  },
   "src/webview/state-gen.ts": {
     "kib": 1,
     "reason": "state diagram generation shared with the host"
