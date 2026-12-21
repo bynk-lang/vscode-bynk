@@ -198,17 +198,30 @@ export const GOLDEN_FIXTURES = {
 };
 
 /**
+ * `golden` with the Wrangler version its remedies quote (`wrangler@4.172.0`)
+ * replaced by a placeholder. The compiler bumps that version on its own
+ * schedule and nothing here reads it, so comparing it made every bump fail the
+ * nightly check, which then never reached the integration tests (#401).
+ */
+function withoutWranglerVersion(golden) {
+  return JSON.parse(JSON.stringify(golden), (_key, v) =>
+    typeof v === "string" ? v.replace(/\bwrangler@\d+(?:\.\d+)*/g, "wrangler@<version>") : v,
+  );
+}
+
+/**
  * What differs between the contract's goldens and `fixtures` (key -> parsed
  * fixture). `null` when the contract predates the section (an older pinned
  * release): nothing can be checked, and the caller should say so. Compared as
- * parsed JSON, so formatting and key order don't matter.
+ * parsed JSON, so formatting and key order don't matter, nor does the Wrangler
+ * version ({@link withoutWranglerVersion}).
  */
 export function goldenMismatches(contract, fixtures) {
   if (!contract.goldens) return null;
   const out = [];
   for (const key of Object.keys(GOLDEN_FIXTURES)) {
     if (!(key in contract.goldens)) out.push(`the contract has no \`goldens.${key}\``);
-    else if (!isDeepStrictEqual(contract.goldens[key], fixtures[key]))
+    else if (!isDeepStrictEqual(withoutWranglerVersion(contract.goldens[key]), withoutWranglerVersion(fixtures[key] ?? null)))
       out.push(
         `${GOLDEN_FIXTURES[key]} differs from the compiler's golden \`${key}\` output.\n` +
           "  Refresh the fixture from the contract's `goldens`, and update whatever reads the new shape.",

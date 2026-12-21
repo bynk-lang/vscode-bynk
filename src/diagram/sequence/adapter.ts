@@ -146,10 +146,12 @@ export function toSequenceDiagram(model: SequenceModel, opts: AdapterOptions = {
   return found ? { lifelines, events, found } : { lifelines, events };
 }
 
-/** The UML operator for a block: `loop` and `break` by kind, else `opt` for one branch, `alt` for more. */
+/** The UML operator for a block: `loop`, `break` and `par` by kind (UML has no operator for a
+ *  race, whose operands do run in parallel; their labels are the calls raced), else `opt` for one branch, `alt` for more. */
 function fragmentOperator(block: AltBlock): FragmentEvent["operator"] {
   if (block.kind === "Loop") return "loop";
   if (block.kind === "Break") return "break";
+  if (block.kind === "Par" || block.kind === "Race") return "par";
   return block.branches.length <= 1 ? "opt" : "alt";
 }
 

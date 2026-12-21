@@ -263,7 +263,7 @@
         "toolReferenceName": "bynkExplain",
         "displayName": "Explain Bynk diagnostic",
         "userDescription": "Explain a Bynk diagnostic code, from the installed toolchain.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Explains a Bynk compiler diagnostic code (such as `bynk.resolve.unknown_type`): what it means, an example, and a link to the Bynk Book. The text comes from the installed toolchain, so it matches the compiler that reported the error. Use it whenever you meet a `bynk.*` code you are about to fix or explain.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Explains a Bynk compiler diagnostic code (such as `bynk.resolve.unknown_type`): what it means, an example, and a link to the Bynk Book. The text comes from the installed toolchain, so it matches the compiler that reported the error. Use it whenever you meet a `bynk.*` code you are about to fix or explain.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -288,7 +288,7 @@
         "toolReferenceName": "bynkDiagnostics",
         "displayName": "Bynk diagnostics",
         "userDescription": "The errors and warnings the Bynk language server reports.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Lists the errors and warnings the Bynk language server currently reports, with workspace-relative `path:line:column` locations (1-based) and their `bynk.*` codes. Call it before and after editing `.bynk` files to see what is wrong and whether an edit fixed it. Pass `file` for one file; omit it for the whole workspace.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Lists the errors and warnings the Bynk language server currently reports, with workspace-relative `path:line:column` locations (1-based) and their `bynk.*` codes. Call it before and after editing `.bynk` files to see what is wrong and whether an edit fixed it. Pass `file` for one file; omit it for the whole workspace.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -309,7 +309,7 @@
         "toolReferenceName": "bynkSymbol",
         "displayName": "Describe Bynk symbol",
         "userDescription": "The type, documentation and definition of a Bynk symbol.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Describes a Bynk symbol as the language server sees it: its type or signature, its doc comment, and where it is defined. Give `file` and `line` (1-based) with either `column` (1-based) or the symbol's `name` on that line; or give `name` (and optionally `file`, without `line`) to find a declaration by name across the workspace or in that file.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Describes a Bynk symbol as the language server sees it: its type or signature, its doc comment, and where it is defined. Give `file` and `line` (1-based) with either `column` (1-based) or the symbol's `name` on that line; or give `name` (and optionally `file`, without `line`) to find a declaration by name across the workspace or in that file.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -344,7 +344,7 @@
         "toolReferenceName": "bynkDocs",
         "displayName": "Bynk documentation",
         "userDescription": "Every declaration in a Bynk file's unit, with signatures and doc comments.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Returns the reference documentation for the Bynk unit (context or commons) a file belongs to: every type, function, capability, service, agent and handler, with its signature, its doc comment and its `path:line:column`. Use it to learn what a unit declares before calling or changing it.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Returns the reference documentation for the Bynk unit (context or commons) a file belongs to: every type, function, capability, service, agent and handler, with its signature, its doc comment and its `path:line:column`. Use it to learn what a unit declares before calling or changing it.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -369,7 +369,7 @@
         "toolReferenceName": "bynkArchitecture",
         "displayName": "Bynk architecture",
         "userDescription": "The Bynk project's contexts, services, agents, capabilities and dependencies.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's. Pass `context` to list each of that context's handlers' capability uses, or `event` to list every emitter and subscriber of that event; either also summarises the project's events and each context's uses.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Summarises a Bynk project's architecture: each context and adapter, the services and agents it declares, the capabilities it uses or provides, and which other contexts it consumes. Use it to orient yourself in a project or to answer what a context exposes. `file` picks the project (any `.bynk` file in it); omit it to use the active editor's. Pass `context` to list each of that context's handlers' capability uses, or `event` to list every emitter and subscriber of that event; either also summarises the project's events and each context's uses.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -399,7 +399,7 @@
         "toolReferenceName": "bynkWireContract",
         "displayName": "Bynk wire contract",
         "userDescription": "What a Bynk service handler accepts and returns on the wire.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Describes the wire contract of the Bynk service handler at a position: its route or trigger, the request parameters and their types, the HTTP responses it can produce, and the boundary types with their fields and validation. Use it to write a client, a test, or a change that must stay compatible. Give a `line` inside the handler.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Describes the wire contract of the Bynk service handler at a position: its route or trigger, the request parameters and their types, the HTTP responses it can produce, and the boundary types with their fields and validation. Use it to write a client, a test, or a change that must stay compatible. Give a `line` inside the handler.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -435,7 +435,7 @@
         "toolReferenceName": "bynkCheck",
         "displayName": "Run bynk check",
         "userDescription": "Type-check the whole Bynk project with `bynk check`.",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Runs `bynk check` on the whole Bynk project and returns every error and warning with `path:line:column` and its `bynk.*` code. It writes nothing. Use it to confirm the project compiles after you edit it, before telling the user the code works.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Runs `bynk check` on the whole Bynk project and returns every error and warning with `path:line:column` and its `bynk.*` code. It writes nothing. Use it to confirm the project compiles after you edit it, before telling the user the code works.",
         "canBeReferencedInPrompt": true,
         "icon": "$(symbol-namespace)",
         "tags": [
@@ -457,7 +457,7 @@
         "toolReferenceName": "bynkBook",
         "displayName": "Search the Bynk Book",
         "userDescription": "Search the Bynk Book, matched to the installed toolchain's version (on vscode.dev and github.dev, the hosted Book, which follows the latest bynk).",
-        "modelDescription": "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. Searches the Bynk Book (the language guide, reference and specification) and returns the best-matching sections with their page links. The text comes from the installed toolchain, so it matches the compiler the user runs; in the browser (vscode.dev, github.dev) and when the toolchain has no Book it comes from the hosted Book, which follows the latest bynk and may differ from the user's version. Every result names the Book version and says which Book it is. Use it before writing Bynk you are not sure of, and to look up a concept or keyword (such as `refined types`, `agent`, `given`). Recipes, where the Book has them, rank a little higher; release notes are left out unless `releases` is true. Give exactly one of `query` and `section`: set `detail` to `titles` for a cheap list of matches with ids, then fetch the one you want with `section`. `detail`, `section` and `releases` need a newer bynk; an older one says so.",
+        "modelDescription": "Bynk is a young language: do not rely on remembered syntax. Searches the Bynk Book (the language guide, reference and specification) and returns the best-matching sections with their page links. The text comes from the installed toolchain, so it matches the compiler the user runs; in the browser (vscode.dev, github.dev) and when the toolchain has no Book it comes from the hosted Book, which follows the latest bynk and may differ from the user's version. Every result names the Book version and says which Book it is. Use it before writing Bynk you are not sure of, and to look up a concept or keyword (such as `refined types`, `agent`, `given`). Recipes, where the Book has them, rank a little higher; release notes are left out unless `releases` is true. Give exactly one of `query` and `section`: set `detail` to `titles` for a cheap list of matches with ids, then fetch the one you want with `section`. `detail`, `section` and `releases` need a newer bynk; an older one says so.",
         "canBeReferencedInPrompt": true,
         "icon": "$(book)",
         "tags": [

@@ -140,9 +140,12 @@ export function toMermaid(model: SequenceModel, opts: { fullLabels?: boolean } =
       return;
     }
     // Model-diagrams slice 3: a `?`'s early return is a Mermaid `break`.
-    const keyword = block.kind === "Loop" ? "loop" : block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt";
+    // Mermaid separates a `par`'s branches with `and`, an `alt`'s with `else`.
+    const parallel = block.kind === "Par" || block.kind === "Race";
+    const keyword = parallel ? "par" : block.kind === "Loop" ? "loop" : block.kind === "Break" ? "break" : block.branches.length <= 1 ? "opt" : "alt";
+    const separator = parallel ? "and" : "else";
     block.branches.forEach((branch, branchIndex) => {
-      lines.push(`    ${branchIndex === 0 ? keyword : "else"} ${escapeLabel(branch.label)}`);
+      lines.push(`    ${branchIndex === 0 ? keyword : separator} ${escapeLabel(branch.label)}`);
       const branchMessages = branch.messageIds
         .map((id) => model.messages[id])
         .filter((m): m is Message => m !== undefined);

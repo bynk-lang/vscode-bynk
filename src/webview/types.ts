@@ -12,8 +12,10 @@ export type ParticipantKind = "Entry" | "Capability" | "Context" | "Agent" | "Ac
  *  Placed`, `items.put(id, …)`). `from === to ===` the entry; rendered as a
  *  note over the entry lifeline, not an arrow. */
 export type MessageKind = "Call" | "Return" | "Send" | "StateWrite";
-/** `Break` (model-diagrams slice 3): a `?`, the handler's early return. */
-export type AltKind = "If" | "Match" | "Collapsed" | "Break" | "Loop";
+/** `Break` (model-diagrams slice 3): a `?`, the handler's early return. `Par` and
+ *  `Race` (bynk-lang/bynk#5540): a `par { … }`, one branch per binding, and a
+ *  `.race(…)`, one branch per operand. */
+export type AltKind = "If" | "Match" | "Collapsed" | "Break" | "Loop" | "Par" | "Race";
 
 export interface Position {
   line: number;

@@ -15,6 +15,11 @@ version).
 ### Added
 
 - **`sql"…"` and `sql"""…"""` are highlighted as a Bynk string whose body is SQL, with `\(…)` holes coloured as Bynk (bynk-lang/bynk#5500).** The rules are shaped as the `html"…"` ones are: the prefix must be glued to the quote, so `sql "x"` stays an identifier and a string, and `"""sql` (a language tag on a plain string) highlights as before.
+- **Show Sequence Diagram draws a `par { … }` and a `.race(…)` as a UML `par` fragment (bynk-lang/bynk#5540).** One operand per binding or raced call, labelled with its source, and **Copy as Mermaid** writes the same as `par … and …`. It needs a language server that sends the two block kinds (a bynk later than v1.0.0-rc.26); an earlier one leaves these calls as it did.
+
+### Changed
+
+- **The language-model tools and the `@bynk` chat participant no longer call Bynk a "pre-1.0" language.** They still say it is a young one, whose syntax should be looked up and not remembered.
 
 ## [0.940.0] - 2026-12-12
 
