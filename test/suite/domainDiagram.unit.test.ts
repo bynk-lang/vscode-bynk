@@ -588,6 +588,8 @@ describe("the domain model page (jsdom, #220)", function () {
     const without = { ...(REAL as { types: { id: string }[]; units: string[] }), types: (REAL as { types: { id: string }[] }).types.filter((t) => t.id !== "shop.orders.State") };
     await update({ kind: "answer", answer: without });
     assert.match(dom.root.textContent ?? "", /The type you focused on is no longer declared, so every type is shown\./);
+    // The layout is asynchronous: under load the notice shows before the redrawn types do.
+    await until(() => has("t:shop.orders.Order"));
     assert.ok(has("t:shop.orders.Order"));
     assert.strictEqual((q(".bynk-focus-row") as HTMLElement).hidden, true);
   });
