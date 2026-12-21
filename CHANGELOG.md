@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+## [0.940.1] - 2026-12-21
+
+Built against `bynk` v0.940.0, and tested against the v1.0.0 release candidates (up to v1.0.0-rc.26). The minimum `bynk` the extension needs is unchanged (v0.909.1). Sequence diagrams draw each nested call once, show helper functions as calls, and draw concurrent calls in parallel.
+
 ### Added
 
 - **`sql"…"` and `sql"""…"""` are highlighted as a Bynk string whose body is SQL, with `\(…)` holes coloured as Bynk (bynk-lang/bynk#5500).** The rules are shaped as the `html"…"` ones are: the prefix must be glued to the quote, so `sql "x"` stays an identifier and a string, and `"""sql` (a language tag on a plain string) highlights as before.
