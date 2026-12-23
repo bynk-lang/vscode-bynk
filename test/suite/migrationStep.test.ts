@@ -535,11 +535,15 @@ agent Cart {
 
   it("the Command Palette form with nothing pending says so and changes nothing", async function () {
     this.timeout(180_000);
-    const { doc } = await project({ src: LOCKED, lock: LOCK });
+    const { dir, doc } = await project({ src: LOCKED, lock: LOCK });
+    // The tree can still hold the project the last test deleted, whose class was pending: the
+    // command would then name that class instead.
+    await waitFor(() => pendingRows(dir), (r) => r.length === 0, "the last test's pending row to go", 60_000);
     const before = doc.getText();
     const seen = stubMessages();
     assert.strictEqual(await vscode.commands.executeCommand<boolean>("bynk.migrate.writeStep"), false);
     assert.strictEqual(doc.getText(), before);
+    assert.deepStrictEqual(seen.warnings, []);
     assert.deepStrictEqual(seen.infos, ["Bynk: no agent class needs a migration step."]);
   });
 });
