@@ -200,6 +200,9 @@ describe("Write Migration Step without the action, and overlapping reads (#228 s
     await pendingClasses(h, p.root, true);
     // Read A (older) is slow; read B (newer) is answered at once and is accepted.
     const a = pendingClasses(h, p.root, true);
+    // A finds its project root before it asks, so B could otherwise ask first, take the held
+    // answer and wait for it for ever.
+    await waitFor(() => h.asked(), (n) => n === 2, "read A to have asked the server", 10_000);
     const b = await pendingClasses(h, p.root, true);
     assert.deepStrictEqual(b.map((r) => r.state.state), ["accepted"]);
     assert.deepStrictEqual(seen.infos, [accepted]);
