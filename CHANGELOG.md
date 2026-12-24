@@ -12,6 +12,15 @@ version).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
+Built against `bynk` v1.0.0. The minimum `bynk` the extension needs is unchanged (v0.909.1).
+
+### Changed
+
+- **The pinned server is `bynk` v1.0.0.** Show Sequence Diagram now draws `par { … }` and `.race(…)` as parallel calls with the pinned server; 0.940.1 added the drawing, and the server it pinned didn't send them yet.
+- **markdown-it, which renders Markdown in the extension, moves to 15.1.1.**
+
 ## [0.940.1] - 2026-12-21
 
 Built against `bynk` v0.940.0, and tested against the v1.0.0 release candidates (up to v1.0.0-rc.26). The minimum `bynk` the extension needs is unchanged (v0.909.1). Sequence diagrams draw each nested call once, show helper functions as calls, and draw concurrent calls in parallel.
