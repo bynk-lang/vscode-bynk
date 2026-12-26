@@ -187,9 +187,10 @@ export interface WcModel {
   recursive: string[];
   /** Empty for a non-HTTP handler. */
   responses: WcHttpResponse[];
-  /** #3609 (v0.633.4): the `T` of the handler's `HttpResult[T]`; `null` for a
-   *  non-HTTP handler and for a raw or unit-payload return. Absent from an
-   *  older language server. */
+  /** The `T` of an HTTP handler's `HttpResult[T]`, or an `on call` handler's whole
+   *  return type (bynk-lang/bynk#3687, v0.884.8); `null` for any other handler,
+   *  for a raw or unit-payload return, and whenever `noCrossContext` is set for
+   *  an `on call` one. */
   success?: WcRef | null;
   noCrossContext: WcNoCrossContextReason | null;
 }

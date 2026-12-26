@@ -12,6 +12,16 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Show Impact lists every event, agent class and `on call` service that reaches a type, changed or not.** Each row says where in it the type sits, and how it stands against `bynk.schema.lock` and each environment of `bynk.deploy.lock`. The view listed only the ones that had changed.
+- **A notebook handler cell shows raw, streamed and page answers.** `Raw`, `RawError`, `Page` and the like show their fields, where the cell said it couldn't show them and counted as failed. Promoting a cell offers `is RetryAfter(_, _)` for a queue handler that answered it.
+
+### Fixed
+
+- **Sweep State Migrations… works for contexts in a Worker group (`[deploy.workers.<key>]`).** The extension refused, because an older `bynk` planned the sweep against the wrong Worker (bynk-lang/bynk#3686). Every `bynk` the extension supports plans it correctly. Where a group's key is also a context's name, `bynk` sweeps the whole group, and the plan now says so.
+- **Compare Model and Show Impact read an `on call` handler's return type from the language server** (bynk-lang/bynk#3687) instead of inferring it, so a type a handler both takes and returns is checked in both directions. It is still inferred in a project of one context, where no other context can call the handler.
+
 ## [1.0.0] - 2026-12-24
 
 Built against `bynk` v1.0.0. The minimum `bynk` the extension needs is unchanged (v0.909.1).

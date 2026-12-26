@@ -272,7 +272,7 @@ function offersFor(kind: "expression" | "handler" | "refined", output: CellOutpu
   const raw: Found = { offers: [], left: [] };
   if (output?.kind === "response" && names.response) {
     const r = output.response;
-    if (r.variant === null) raw.left.push("the response is a raw or streamed body, which has no payload to assert");
+    if (r.fields) raw.left.push(`the response is \`${r.variant}\`, a raw, streamed or page answer, which has no payload to assert`);
     else {
       const info = HTTP_VARIANTS[r.variant];
       raw.offers.push({
@@ -289,10 +289,10 @@ function offersFor(kind: "expression" | "handler" | "refined", output: CellOutpu
       }
     }
   } else if (output?.kind === "value" && kind !== "refined" && output.type === "QueueResult") {
-    // A newer `bynk eval` shows the verdict, as `{ variant: "Ack" }`: a variant to match, not a record to read.
-    const name = (output.value as { variant?: unknown } | null)?.variant;
-    const v = QUEUE_RESULT_VARIANTS.find((x) => x.name === name);
-    if (v) raw.offers.push({ label: `${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, line: `expect ${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, scope: "top", needsBinding: !names.bound });
+    // The verdict is `{ variant: "Ack" }`: a variant to match, not a record to read.
+    const variant = (output.value as { variant?: unknown } | null)?.variant;
+    const pattern = typeof variant === "string" && Object.hasOwn(QUEUE_RESULT_VARIANTS, variant) ? QUEUE_RESULT_VARIANTS[variant] : undefined;
+    if (pattern) raw.offers.push({ label: `${names.result} is ${pattern}`, line: `expect ${names.result} is ${pattern}`, scope: "top", needsBinding: !names.bound });
     else raw.left.push("the queue verdict is not one the notebook can assert");
   } else if (output?.kind === "value" && kind !== "refined") {
     // A call of another kind (#213) is bound by the case already: its checks are on that binding.
@@ -300,10 +300,7 @@ function offersFor(kind: "expression" | "handler" | "refined", output: CellOutpu
     raw.offers.push(...found.offers);
     raw.left.push(...found.left);
   } else if (output?.kind === "none" && names.bound) {
-    // `bynk eval` cannot say which verdict a queue handler gave, so each is offered and the user ticks the one they expect.
-    if (output.type === "QueueResult") {
-      for (const v of QUEUE_RESULT_VARIANTS) raw.offers.push({ label: `${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, detail: "the verdict is not shown: tick the one you expect", line: `expect ${names.result} is ${v.name}${v.payload ? "(_)" : ""}`, scope: "top" });
-    } else raw.left.push(`the value is a ${output.type}, which \`bynk eval\` cannot report, so there is nothing to assert`);
+    raw.left.push(`the value is a ${output.type}, which \`bynk eval\` cannot report, so there is nothing to assert`);
   } else if (output?.kind === "refined") {
     for (const row of output.rows) {
       if (row.outcome === "accepted") raw.offers.push({ label: `${output.type}.of(${row.candidate.text}) is accepted`, line: `expect ${output.type}.of(${row.candidate.text}) is Ok(_)`, scope: "top" });

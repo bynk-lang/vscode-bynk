@@ -215,11 +215,11 @@ describe("expect lines: showing them (#209)", () => {
 
 describe("expect lines in a handler cell (#209)", () => {
   const CALL = 'let r <- api.POST("/todos", "x") by Visitor';
-  it("observes the response of the call when expects follow it, the match after them", () => {
+  it("observes the response of the call when expects follow it, the binding after them", () => {
     const { text, cell } = handlerSource(["// @handler", "stub Mailer.send(_) returns true", CALL, "expect r is Created(_)", "expect trace(Mailer.send).length() == 1"].join("\n"));
     const lines = text.split("\n");
     assert.deepStrictEqual(lines.slice(0, 5), ["// @handler", "stub Mailer.send(_) returns true", CALL, "expect r is Created(_)", "expect trace(Mailer.send).length() == 1"]);
-    assert.strictEqual(lines[5], "match r {");
+    assert.deepStrictEqual(lines.slice(5), ["r"]);
     assert.strictEqual(cell.response, "r");
     assert.strictEqual(cell.appendedFrom, 5);
   });

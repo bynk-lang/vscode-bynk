@@ -311,9 +311,8 @@ describe("Worker groups in the Environments view (#182)", () => {
     assert.match(pricing?.description ?? "", /not deployed/);
   });
 
-  it("counts a group member's agent classes as deployed where the group's Worker is", () => {
-    // `bynk migrate status` keys deployment by the dashed context, which is no group's Worker.
-    const classes = CLASSES.slice(0, 1).map((c) => ({ ...c, class: "shop.orders.Cart", deployedTo: [] as string[] }));
+  it("counts a group member's agent classes as deployed where the driver says", () => {
+    const classes = CLASSES.slice(0, 1).map((c) => ({ ...c, class: "shop.orders.Cart", deployedTo: ["default"] }));
     const [env] = tree({ migrations: { kind: "status", classes } });
     const migrations = env.children.find((c) => c.data.kind === "migrations");
     assert.deepStrictEqual(migrations?.children.map((c) => c.label), ["shop.orders.Cart"]);

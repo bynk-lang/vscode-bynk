@@ -207,6 +207,11 @@ describe("scope and production", () => {
 
   it("sweeps the named environments, else every recorded one", () => {
     assert.deepStrictEqual(sweptEnvironments(classes, { environments: [] }), ["default", "staging"]);
+    // A Worker group's key covers its members, so production still asks for its typed confirmation.
+    const group = { context: "core", members: ["shop"], environments: [] };
+    assert.deepStrictEqual(sweptEnvironments(classes, { context: "core", environments: [] }), []);
+    assert.deepStrictEqual(sweptEnvironments(classes, group), ["default", "staging"]);
+    assert.match(renderSweepPlanHtml(classes, { target: group }), /Worker group <code>core<\/code> \(<code>shop<\/code>\)/);
     assert.deepStrictEqual(sweptEnvironments(classes, { environments: ["staging"] }), ["staging"]);
   });
 

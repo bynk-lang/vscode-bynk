@@ -30,8 +30,8 @@
 // it is read from that line (`parseAgentMoves`), and the checks that need the
 // plan are then unavailable rather than passed.
 
-import { groupHolding, sameContext, type WorkerGroup } from "./contextNames";
-import { migrationWarnings, migrationWarningText, parseDeployLock } from "./environmentsCore";
+import { sameContext, type WorkerGroup } from "./contextNames";
+import { migrationWarnings, migrationWarningText } from "./environmentsCore";
 import { type DeployPlan, type DeployTarget, entryLine, type PlanOutcome, planSizes } from "./deployPlan";
 import { sizeVerdict } from "./workerSizeCore";
 import { escapeHtml } from "./cliCore";
@@ -266,24 +266,7 @@ function migrationsCheck(input: ReadinessInput): ReadinessCheck {
   if (input.migrations.kind === "unavailable") {
     return { id: "migrations", title, status: "unavailable", summary: `not checked: ${input.migrations.detail}`, details: [] };
   }
-  // `bynk migrate status` names where a class is deployed by its context's own
-  // Worker, so a class in a group member is put where the ledger says: as the
-  // Environments view does (bynk-lang/bynk#3686).
-  let classes = input.migrations.classes;
-  if (input.groups.length > 0 && input.lock !== undefined) {
-    try {
-      const env = parseDeployLock(input.lock).find((e) => e.name === input.environment);
-      if (env) {
-        classes = classes.map((c) => {
-          const group = groupHolding(contextOf(c.class), input.groups);
-          const live = group && env.workers.some((w) => w.worker === group.key && w.deployed);
-          return live && !c.deployedTo.includes(env.name) ? { ...c, deployedTo: [...c.deployedTo, env.name] } : c;
-        });
-      }
-    } catch {
-      /* an unreadable ledger: the classes stay as the driver reported them */
-    }
-  }
+  const classes = input.migrations.classes;
   const scoped = classes.filter((c) => inScope(contextOf(c.class), input.target, input.groups));
   const warned = migrationWarnings(scoped, input.environment);
   // A pending state change is a compile error, so it blocks the build whatever is

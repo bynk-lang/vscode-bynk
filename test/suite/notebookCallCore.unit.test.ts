@@ -102,11 +102,10 @@ describe("Insert Handler Call: the picker (#213)", () => {
 describe("handler cells of other kinds: running the call (#213)", () => {
   const head = "// @handler\n";
 
-  it("returns the call's value by ending the cell in its binding, and appends no match", () => {
+  it("returns the call's value by ending the cell in its binding", () => {
     const { text, cell } = handlerSource(`${head}let r <- sweeper.schedule("*/5 * * * *")`);
     assert.strictEqual(text, `${head}let r <- sweeper.schedule("*/5 * * * *")\nr`);
     assert.deepStrictEqual(cell, { value: "r", rewritten: undefined, appendedFrom: 2 });
-    assert.ok(!text.includes("match"));
   });
   it("binds a bare call on its own line, so the lines stay where they were", () => {
     const { text, cell } = handlerSource(`${head}outbox.message(EmailJob { to: "a", subject: "b" })`);
@@ -114,12 +113,12 @@ describe("handler cells of other kinds: running the call (#213)", () => {
     assert.strictEqual(cell.value, "response__");
     assert.strictEqual(cell.rewritten, 1);
   });
-  it("covers `call`, `message` and `event`, and keeps an HTTP call's match for HTTP only", () => {
+  it("covers `call`, `message` and `event`, and marks an HTTP call's value as a response", () => {
     for (const call of ['helper.call(1, "x")', 'outbox.message(m)', 'OnPing.event(e)']) assert.strictEqual(handlerSource(`${head}let r <- ${call}`).cell.value, "r", call);
     const http = handlerSource(`${head}let r <- api.GET("/x") by Visitor`);
     assert.strictEqual(http.cell.response, "r");
     assert.strictEqual(http.cell.value, undefined);
-    assert.ok(http.text.includes("match r {"));
+    assert.ok(http.text.endsWith("\nr"));
   });
   it("keeps `expect` lines ahead of the appended value, and leaves a cell ending in something else as written", () => {
     const withExpect = `${head}let r <- sweeper.schedule("x")\nexpect r is Ok(_)`;
@@ -186,13 +185,13 @@ describe("promote a handler cell of another kind (#213)", () => {
     const p = plan(code("// @handler\nlet r <- OnPing.event(Pinged { id: \"a\" })", { kind: "value", value: null, type: "()" }));
     assert.deepStrictEqual(p.offers, []);
   });
-  it("offers each `QueueResult` variant for a message, since its verdict is not shown", () => {
-    const cell = code('// @handler\nlet r <- outbox.message(EmailJob { to: "a", subject: "b" })', { kind: "none", type: "QueueResult" });
-    const p = plan(cell);
-    assert.deepStrictEqual(p.offers.map((o) => o.line), ["expect r is Ack", "expect r is Retry(_)"]);
-    // Nothing is ticked for the user: the case writes only what is chosen.
-    const picked = renderCase(p, "c", new Set([p.offers[0].id]));
-    assert.ok(picked.includes("expect r is Ack") && !picked.includes("Retry"), picked);
+  it("offers the `QueueResult` variant a message answered", () => {
+    const source = '// @handler\nlet r <- outbox.message(EmailJob { to: "a", subject: "b" })';
+    const lines = (value: unknown) => plan(code(source, { kind: "value", value, type: "QueueResult" })).offers.map((o) => o.line);
+    assert.deepStrictEqual(lines({ variant: "Ack" }), ["expect r is Ack"]);
+    assert.deepStrictEqual(lines({ variant: "Retry", reason: "x" }), ["expect r is Retry(_)"]);
+    assert.deepStrictEqual(lines({ variant: "RetryAfter", reason: "x", delay: 5000 }), ["expect r is RetryAfter(_, _)"]);
+    assert.deepStrictEqual(lines({ variant: "toString" }), []);
   });
   it("offers nothing, and says why, for another type with no value to show", () => {
     const p = plan(code("// @handler\nlet r <- x.call()", { kind: "none", type: "HttpResult[Item]" }));
@@ -209,7 +208,7 @@ describe("handler cells of other kinds: showing and carrying (#213)", () => {
   it("does not carry an earlier cell's call because both bind the same name", () => {
     const cells: PromoteCell[] = [
       { kind: "code", source: '// @handler\nlet response <- sweeper.schedule("*/5 * * * *")', unit: "jobs", output: { kind: "value", value: { kind: "Ok", value: null }, type: "Result[(), String]" } },
-      { kind: "code", source: '// @handler\nlet response <- outbox.message(EmailJob { to: "a", subject: "b" })', unit: "jobs", output: { kind: "none", type: "QueueResult" } },
+      { kind: "code", source: '// @handler\nlet response <- outbox.message(EmailJob { to: "a", subject: "b" })', unit: "jobs", output: { kind: "value", value: { variant: "Ack" }, type: "QueueResult" } },
     ];
     const p = planCase(cells, 1, "jobs");
     assert.ok(p.ok);

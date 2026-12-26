@@ -212,9 +212,9 @@ describe("promote: a handler cell as a case (#210)", () => {
     assert.deepStrictEqual(p.offers.map((o) => o.line), ["expect r is Conflict(_)", 'expect payload == "exists"']);
   });
   it("says a raw body has nothing to assert", () => {
-    const p = plan([code('// @handler\nlet r <- api.GET("/x") by Visitor', { kind: "response", response: { variant: null, hasPayload: false } })], 0);
-    assert.deepStrictEqual(p.offers, []);
-    assert.ok(p.notCarried.some((n) => /raw or streamed/.test(n)));
+    const p = plan([code('// @handler\nlet r <- api.GET("/x") by Visitor', { kind: "response", response: { variant: "Raw", status: 200, hasPayload: false, fields: { body: "x", contentType: "text/plain" } } })], 0);
+    assert.deepStrictEqual(p.offers.map((o) => o.line), []);
+    assert.ok(p.notCarried.some((n) => /`Raw`, a raw, streamed or page answer/.test(n)));
   });
   it("treats a handler cell that ends in its own `match` as a value", () => {
     const p = plan([code('// @handler\nlet r <- api.GET("/x") by Visitor\nmatch r {\n  Ok(s) => s,\n  _ => "no",\n}', { kind: "value", value: "hi", type: "String" })], 0);

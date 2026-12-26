@@ -99,6 +99,9 @@ export function classSummary(c: ClassStatus): string {
 export interface SweepTarget {
   /** One context (dotted or worker-dir form); absent sweeps the project. */
   context?: string;
+  /** The members of the Worker group `context` is the key of: bynk reads the key as
+   *  the whole group, also where a member has the same name. */
+  members?: readonly string[];
   /** Environments to sweep; empty sweeps every recorded one. */
   environments: string[];
 }
@@ -121,11 +124,11 @@ export function sweepArgs(target: SweepTarget): string[] {
 }
 
 /** The classes a sweep of `target` covers: a context's classes (its dotted name
- *  or Worker-directory form), else all. */
+ *  or Worker-directory form), a Worker group's members', else all. */
 export function sweptClasses(classes: ClassStatus[], target: SweepTarget): ClassStatus[] {
   if (!target.context) return classes;
   const want = target.context.replace(/-/g, ".");
-  return classes.filter((c) => contextOf(c.class) === want || contextOf(c.class).replace(/\./g, "-") === target.context);
+  return classes.filter((c) => target.members?.includes(contextOf(c.class)) || contextOf(c.class) === want || contextOf(c.class).replace(/\./g, "-") === target.context);
 }
 
 /** The environments a sweep touches: the ones named, else every one the swept
@@ -181,7 +184,7 @@ export function renderSweepPlanHtml(classes: ClassStatus[], opts: SweepPlanOptio
   const out: string[] = [];
   out.push(
     `<header class="env"><h1>Sweep plan</h1><p class="scope">` +
-      (opts.target.context ? `Context <code>${e(opts.target.context)}</code> only` : "Whole project") +
+      (opts.target.context ? (opts.target.members ? `Worker group <code>${e(opts.target.context)}</code> (${opts.target.members.map((m) => `<code>${e(m)}</code>`).join(", ")})` : `Context <code>${e(opts.target.context)}</code> only`) : "Whole project") +
       `, environment${envs.length === 1 ? "" : "s"} ` +
       (envs.length > 0 ? envs.map((n) => `<span class="env-name">${e(n)}</span>`).join(", ") : "none recorded") +
       `</p></header>`,
