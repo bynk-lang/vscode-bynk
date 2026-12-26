@@ -13,9 +13,9 @@
 //   - the boundary: the HTTP and `on call` handlers whose wire contract carries
 //     it, and the contract diff's reading of it against the locks (a changed
 //     event or agent schema, and the deployed service contracts that changed,
-//     each with its environment). Whether a type sits in an *unchanged* lock
-//     entry is not in any request (bynk-lang/bynk#3688 proposes one), so that
-//     is not claimed;
+//     each with its environment). For a type, every event, agent class and
+//     `on call` service that reaches it is listed too, changed or not
+//     (`bynk/boundaryUses`, bynk-lang/bynk#3688, v0.878.0);
 //   - the generated client: the carrying `from http` routes, when `bynk.toml`
 //     has `[build.client]`, narrowed to the services it names;
 //   - tests: the cases whose source holds a reference to it.
@@ -25,6 +25,7 @@
 
 import { memberLabel, type Row } from "./queryCore";
 import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
+import type { BoundaryUses } from "./webview/boundaryUsesTypes";
 import type { CdModel } from "./webview/contractDiffTypes";
 import type { Range } from "./webview/types";
 
@@ -44,8 +45,8 @@ export interface WireSite {
   boundary: "Http" | "Call" | "Other";
   loc: ArchLoc;
   carries: { request: boolean; response: boolean };
-  /** Its response side is inferred (an `on call` handler's, which the model does
-   *  not carry, bynk#3687; an HTTP handler's from a server before v0.633.4). */
+  /** Its response side is inferred: an `on call` handler's in a project of one
+   *  context, whose return type the server does not report. */
   inferred?: boolean;
 }
 
@@ -104,6 +105,8 @@ export interface ImpactInput {
   model: ArchModel | null;
   wires: readonly WireSite[];
   contract: CdModel | null;
+  /** What at the boundary reaches the type; `null` when the name is not a type. */
+  uses: BoundaryUses | null;
   /** The test cases of each test file, by URI. */
   testCases: Readonly<Record<string, ReadonlyArray<{ name: string; range: Range }> | undefined>>;
   client: ClientConfig;
@@ -125,6 +128,10 @@ export interface ImpactAnswer {
   boundary: {
     /** Handlers whose wire contract carries it. */
     wire: Row[];
+    /** For a type: the events and agent classes that reach it, changed or not,
+     *  and the `on call` services, each with where it stands. */
+    entries?: Row[];
+    services?: Row[];
     /** The contract diff's changes to it, against `bynk.schema.lock`. */
     changes: Row[];
     /** Deployed service contracts of the carrying services, per environment. */
@@ -240,7 +247,7 @@ export function impactOf(input: ImpactInput): ImpactAnswer {
   if (!input.contract) notes.push("The contract diff could not be read, so locks and deployed contracts are not shown.");
   if (carrying.some((w) => w.inferred && w.carries.request)) {
     notes.push(
-      "A handler's response type is not always in the language server's model (an `on call` handler's, bynk-lang/bynk#3687; an HTTP handler's before v0.633.4), so a type it both takes and returns is listed as a request only.",
+      "In a project of one context the language server does not report an `on call` handler's return type, so a type it both takes and returns is listed as a request only.",
     );
   }
 
@@ -272,13 +279,34 @@ export function impactOf(input: ImpactInput): ImpactAnswer {
     name,
     units,
     ...(event ? { event } : {}),
-    boundary: { wire, changes, deployed },
+    boundary: { wire, ...(input.uses ? boundaryRows(input.uses) : {}), changes, deployed },
     client: {
       configured: input.client.configured,
       routes: routes.map((w) => ({ label: `${w.unit}.${w.service}: ${w.label}`, loc: w.loc })),
     },
     tests,
     notes,
+  };
+}
+
+const STANDING: Readonly<Record<string, string>> = { unchanged: "unchanged", changed: "changed", notLocked: "not locked yet", notDeployed: "not deployed" };
+const standing = (s: string): string => STANDING[s] ?? s;
+
+/** The boundary entries that reach a type, each with where it stands and the
+ *  positions the type sits at (in the lock's own path syntax). */
+function boundaryRows(uses: BoundaryUses): { entries: Row[]; services: Row[] } {
+  const entry = (kind: string) => (e: BoundaryUses["events"][number]): Row => ({
+    label: `${kind} ${e.unit}.${e.name}`,
+    description: [e.standing ? `${standing(e.standing)}${e.lockedVersion !== undefined ? ` (locked at v${e.lockedVersion})` : ""}` : uses.lock === "unreadable" ? "bynk.schema.lock could not be read" : "no bynk.schema.lock", e.paths.join(", ")].filter(Boolean).join(": "),
+    loc: e.loc,
+  });
+  return {
+    entries: [...uses.events.map(entry("event")), ...uses.agents.map(entry("agent"))],
+    services: uses.services.map((s) => ({
+      label: `${s.context}.${s.service}`,
+      description: [s.positions.join(", "), ...s.deployed.map((d) => `${d.environment}: ${standing(d.standing)}`)].filter(Boolean).join("; "),
+      loc: s.loc,
+    })),
   };
 }
 

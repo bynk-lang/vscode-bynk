@@ -24,8 +24,9 @@ import type { TestApi } from "./testing";
 import { group, note, nodesAsText, type ResultNode, resultItem, rows } from "./treeNodes";
 import type { ViewRefresh } from "./viewRefresh";
 import type { ArchModel } from "./webview/architectureTypes";
+import type { BoundaryUses } from "./webview/boundaryUsesTypes";
 import type { WcModel } from "./webview/wireContractTypes";
-import { wireCarries } from "./wireDiffCore";
+import { uncallable, wireCarries } from "./wireDiffCore";
 
 /** The most references listed; a name used more often is cut and says so. */
 const MAX_REFERENCES = 500;
@@ -109,6 +110,10 @@ export class ImpactTreeProvider implements vscode.TreeDataProvider<ResultNode>, 
     const def = await definitionUri(doc.uri, target.position);
     const model = await requestArchitectureModel(client, this.hub, target.uri).catch(() => null);
     const contract = await requestContractDiff(client, this.hub, target.uri).catch(() => null);
+    // `null` for a name that is not a declared type (an event, a service).
+    const uses = await client
+      .sendRequest<BoundaryUses | null>("bynk/boundaryUses", { textDocument: { uri: target.uri }, position: target.position })
+      .catch(() => null);
     const unitOf = await unitsOf([target.uri, ...refs.list.map((r) => r.uri), ...(def ? [def] : [])]);
     const root = await projectRootFor(doc.uri);
     const input: ImpactInput = {
@@ -121,6 +126,7 @@ export class ImpactTreeProvider implements vscode.TreeDataProvider<ResultNode>, 
       model,
       wires: model ? await wireSites(client, model, name) : [],
       contract,
+      uses,
       testCases: this.testCasesOf(refs.list, unitOf),
       client: root ? await readClientConfig(root) : { configured: false, services: [] },
     };
@@ -172,6 +178,8 @@ export class ImpactTreeProvider implements vscode.TreeDataProvider<ResultNode>, 
         "The boundary",
         [
           group("Wire contracts carrying it", b.wire.length > 0 ? rows(b.wire) : [note("No handler's wire contract carries it.")], `${b.wire.length}`, b.wire.length > 0),
+          ...(b.entries ? [group("Events and agent state that reach it", b.entries.length > 0 ? rows(b.entries) : [note("No event or agent class reaches it.")], `${b.entries.length}`, b.entries.length > 0)] : []),
+          ...(b.services ? [group("on call services that reach it", b.services.length > 0 ? rows(b.services) : [note("No `on call` service reaches it.")], `${b.services.length}`, b.services.length > 0)] : []),
           group("Changed against bynk.schema.lock", b.changes.length > 0 ? rows(b.changes) : [note("The contract diff reports no change to it.")], `${b.changes.length}`, b.changes.length > 0),
           group("Deployed service contracts that changed", b.deployed.length > 0 ? rows(b.deployed) : [note("None of the carrying services has a changed deployed contract.")], `${b.deployed.length}`, b.deployed.length > 0),
         ],
@@ -267,7 +275,7 @@ async function wireSites(client: LanguageClient, model: ArchModel, name: string)
       boundary: wc.kind.kind === "Http" ? "Http" : wc.kind.kind === "Call" ? "Call" : "Other",
       loc: m.loc,
       carries,
-      inferred: wc.kind.kind === "Call" || (wc.kind.kind === "Http" && wc.success === undefined),
+      inferred: wc.kind.kind === "Call" && uncallable(wc),
     });
   };
   // A few at a time: each is a round trip to the server.

@@ -5,7 +5,7 @@
 import * as assert from "assert";
 
 import { cellKindOf, evalArgs } from "../../src/notebookCore";
-import { decodeResponse, handlerSource, noUnitSuite, observe, renderResponse, responseJson, suiteNote, withCall } from "../../src/notebookHandlerCore";
+import { decodeResponse, handlerSource, noUnitSuite, renderResponse, responseJson, suiteNote, withCall } from "../../src/notebookHandlerCore";
 import { actorClause, writeCall, type PromoteRoute } from "../../src/scenarioPromoteCore";
 import type { WcRef, WcType } from "../../src/webview/wireContractTypes";
 
@@ -34,18 +34,15 @@ describe("handler cells: the directive (#191)", () => {
 describe("handler cells: observing the response (#191)", () => {
   const stubs = "// @handler\nstub Mailer.send(_) returns true\n";
 
-  it("adds a match over a bound call and leaves the cell's lines where they were", () => {
+  it("ends the cell in a bound call's response and leaves the cell's lines where they were", () => {
     const src = `${stubs}let r <- api.POST("/todos", Todo { title: "a", done: false }) by User("bob")`;
     const { text, cell } = handlerSource(src);
     assert.strictEqual(cell.response, "r");
     assert.strictEqual(cell.rewritten, undefined);
-    assert.ok(text.startsWith(src + "\nmatch r {\n"));
-    assert.match(text, /Created\(p\) => "\{\\"variant\\":\\"Created\\",\\"payload\\":\\\(Json\.encode\(p\)\)\}",/);
-    assert.match(text, /NoContent => "\{\\"variant\\":\\"NoContent\\"\}",/);
-    assert.ok(text.endsWith('  _ => "{\\"variant\\":null}",\n}'));
+    assert.strictEqual(text, `${src}\nr`);
   });
 
-  it("says where the appended match starts, past the last line of the user's call", () => {
+  it("says where the appended binding is, past the last line of the user's call", () => {
     const src = '// @handler\nlet r <- api.GET("/x") by Visitor\n\n// trailing';
     assert.strictEqual(handlerSource(src).cell.appendedFrom, 2);
     assert.strictEqual(handlerSource("// @handler\nstub A.b(_) returns 1").cell.appendedFrom, undefined);
@@ -57,14 +54,14 @@ describe("handler cells: observing the response (#191)", () => {
     assert.strictEqual(cell.response, "response__");
     assert.strictEqual(cell.rewritten, 2);
     assert.strictEqual(text.split("\n")[2], 'let response__ <- api.GET("/me") by User("bob")');
-    assert.ok(text.includes("\nmatch response__ {\n"));
+    assert.ok(text.endsWith("\nresponse__"));
   });
 
   it("follows a call that goes over several lines, and drops what comes after it", () => {
     const src = '// @handler\nlet r: HttpResult[Todo] <- api.POST("/todos",\n  Todo { title: "a", done: false })\n  by Visitor\n// done';
     const { text, cell } = handlerSource(src);
     assert.strictEqual(cell.response, "r");
-    assert.ok(text.includes('  by Visitor\nmatch r {'));
+    assert.ok(text.endsWith('  by Visitor\nr'));
     assert.ok(!text.includes("// done"));
   });
 
@@ -80,33 +77,35 @@ describe("handler cells: observing the response (#191)", () => {
       assert.deepStrictEqual(cell, {});
     }
   });
-
-  it("lists no tuple-payload variant, whose body a case cannot name", () => {
-    const m = observe("r");
-    for (const v of ["Raw", "Streaming", "RawCreated"]) assert.ok(!m.includes(`${v}(`) && !m.includes(`${v} =>`), v);
-    for (const v of ["Ok", "Found", "Conflict", "NotFound", "ServerError"]) assert.ok(m.includes(`${v}`), v);
-  });
 });
 
 describe("handler cells: reading the response (#191)", () => {
+  // The shapes `bynk eval` reports (`bynk eval` in bynk-cli.md; read from v1.1.0).
   it("decodes a variant with a payload", () => {
-    const r = decodeResponse('{"variant":"Created","payload":{"title":"a","done":false}}');
+    const r = decodeResponse({ payload: { title: "a", done: false }, status: 201, variant: "Created" });
     assert.deepStrictEqual(r, { variant: "Created", status: 201, hasPayload: true, payload: { title: "a", done: false } });
     assert.strictEqual(renderResponse(r!), 'Created({ done: false, title: "a" })\n: HttpResult · 201');
     assert.deepStrictEqual(responseJson(r!), { variant: "Created", status: 201, payload: { title: "a", done: false } });
   });
-  it("decodes a variant with none, and a message", () => {
-    const nc = decodeResponse('{"variant":"NoContent"}')!;
+  it("decodes a variant with none, a message and a location", () => {
+    const nc = decodeResponse({ status: 204, variant: "NoContent" })!;
     assert.strictEqual(renderResponse(nc), "NoContent\n: HttpResult · 204");
     assert.deepStrictEqual(responseJson(nc), { variant: "NoContent", status: 204 });
-    assert.strictEqual(renderResponse(decodeResponse('{"variant":"Conflict","payload":"exists"}')!), 'Conflict("exists")\n: HttpResult · 409');
+    assert.strictEqual(renderResponse(decodeResponse({ message: "exists", status: 409, variant: "Conflict" })!), 'Conflict("exists")\n: HttpResult · 409');
+    assert.strictEqual(renderResponse(decodeResponse({ location: "/next", status: 302, variant: "Found" })!), 'Found("/next")\n: HttpResult · 302');
   });
   it("writes a unit payload as `()`", () => {
-    assert.strictEqual(renderResponse(decodeResponse('{"variant":"Ok","payload":null}')!), "Ok(())\n: HttpResult · 200");
+    assert.strictEqual(renderResponse(decodeResponse({ payload: null, status: 200, variant: "Ok" })!), "Ok(())\n: HttpResult · 200");
   });
-  it("says so for a variant it cannot show, and for anything that is not a response", () => {
-    assert.deepStrictEqual(decodeResponse('{"variant":null}'), { variant: null, hasPayload: false });
-    for (const v of ["nope", 3, null, '["a"]', '{"x":1}', "{"]) assert.strictEqual(decodeResponse(v), undefined, String(v));
+  it("shows a raw or page answer's fields, under the status the handler chose", () => {
+    const raw = decodeResponse({ variant: "RawError", status: 409, body: "no", contentType: "text/plain" })!;
+    assert.deepStrictEqual(raw, { variant: "RawError", status: 409, hasPayload: false, fields: { body: "no", contentType: "text/plain" } });
+    assert.strictEqual(renderResponse(raw), 'RawError({ body: "no", contentType: "text/plain" })\n: HttpResult · 409');
+    assert.deepStrictEqual(responseJson(raw), { variant: "RawError", status: 409, body: "no", contentType: "text/plain" });
+    assert.strictEqual(renderResponse(decodeResponse({ variant: "Page", status: 200, html: "<p>" })!), 'Page({ html: "<p>" })\n: HttpResult · 200');
+  });
+  it("is undefined for anything that is not a response", () => {
+    for (const v of ["nope", 3, null, ["a"], { x: 1 }, { variant: null }]) assert.strictEqual(decodeResponse(v), undefined, String(v));
   });
 });
 

@@ -34,22 +34,21 @@
 // compared by that body, the later revision sending and the earlier caller
 // receiving, so a type used on both sides is checked in both directions.
 //
-// Two kinds of handler have no response shape in the model:
-//   - an `on call` handler has a response, but `success` is HTTP-only
-//     (bynk-lang/bynk#3687 asks for it to be filled for `on call` too). Until
-//     then `WcModel.types` holds the request's and the response's boundary
-//     types together, so its response is inferred as the types and
-//     instantiations the request does not reach, and a type used on both sides
-//     is checked as a request only (`WIRE_NOTE` says so). Replace that with
-//     `success` when #3687 lands;
-//   - a cron, event, message or websocket handler has no response at all, so
-//     only its request side is classified.
+// An `on call` handler's response is `success`, its whole return type
+// (bynk-lang/bynk#3687, v0.884.8), and is compared the same way. In a project of
+// one context no other context can call it, so the server gives no `success`
+// (`noCrossContext`); its response is then inferred as the types and
+// instantiations the request does not reach, and a type used on both sides is
+// checked as a request only.
+//
+// A cron, event, message or websocket handler has no response at all, so only
+// its request side is classified.
 
 import type { DiffEntry } from "./modelDiffCore";
 import type { WcEnvelope, WcField, WcHttpResponse, WcInst, WcModel, WcRef, WcResponseBody, WcType } from "./webview/wireContractTypes";
 
 export const WIRE_NOTE =
-  "Each handler's wire contract in the two revisions is classified as a caller built against the earlier revision would meet the later one, by the language server's own rules for service contracts: breaking unless every value the sender can produce still decodes. For an HTTP handler each shared response is compared by the body the server reports for it (a value's type, a message, a redirect, raw bytes or a stream), the later revision's body against the earlier caller's, and a response that is new is breaking. The server does not yet report an `on call` handler's response type (bynk-lang/bynk#3687), so that response is inferred from the boundary types the request does not reach, and a type used on both sides is checked as a request only. A cron, event, message or websocket handler has no response, so only its request side applies. Where unsure, it says breaking.";
+  "Each handler's wire contract in the two revisions is classified as a caller built against the earlier revision would meet the later one, by the language server's own rules for service contracts: breaking unless every value the sender can produce still decodes. For an HTTP handler each shared response is compared by the body the server reports for it (a value's type, a message, a redirect, raw bytes or a stream), the later revision's body against the earlier caller's, and a response that is new is breaking. An `on call` handler's response is its return type; in a project of one context, where no other context can call it, the server does not report it, so it is inferred from the boundary types the request does not reach. A cron, event, message or websocket handler has no response, so only its request side applies. Where unsure, it says breaking.";
 
 /** A handler's contract in one revision, and the working-tree file it is in. */
 export interface WireHandler {
@@ -343,7 +342,10 @@ export function classifyWire(before: WcModel, after: WcModel): WireVerdict {
   const res = { sender: a, receiver: b, out: [] as string[], seen: new Set<string>() };
   if (before.kind.kind === "Http" && after.kind.kind === "Http") {
     httpResponses(res, before, after);
-  } else if (before.kind.kind === "Call" && after.kind.kind === "Call") inferredResponse(res, before, after, b, a);
+  } else if (before.kind.kind === "Call" && after.kind.kind === "Call") {
+    if (uncallable(before) || uncallable(after)) inferredResponse(res, before, after, b, a);
+    else callResponse(res, before, after);
+  }
   reasons.push(...res.out);
 
   // A response the callers never saw is one they may not handle.
@@ -382,9 +384,21 @@ function httpResponses(c: Ctx, before: WcModel, after: WcModel): void {
   }
 }
 
-/** An `on call` handler's response, which the model does not carry yet
- *  (bynk-lang/bynk#3687): the types and instantiations its request does not
- *  reach. A type used on both sides is checked as a request only. */
+/** Whether no other context can call the handler (a project of one context), so
+ *  the model carries no return type for it. */
+export const uncallable = (m: WcModel): boolean => m.noCrossContext !== null;
+
+/** An `on call` handler's response: its return type, `null` for a unit one. */
+function callResponse(res: Ctx, before: WcModel, after: WcModel): void {
+  const was = before.success ?? null;
+  const now = after.success ?? null;
+  if (was && now) flows(res, now, was, "response");
+  else if (was || now) bad(res, "response", now ? "it is now a value where it was ()" : "it is now () where it was a value");
+}
+
+/** The response of an `on call` handler with no reported return type: the types
+ *  and instantiations its request does not reach. A type used on both sides is
+ *  checked as a request only. */
 function inferredResponse(res: Ctx, before: WcModel, after: WcModel, b: Side, a: Side): void {
   const bReq = b.closure(requestRefs(before.envelope));
   const aReq = a.closure(requestRefs(after.envelope));
@@ -443,24 +457,23 @@ export function diffWire(before: Record<string, WireHandler>, after: Record<stri
 
 /** Where a boundary type travels in a handler's wire contract (#146): in the
  *  request, in a response, both, or neither. An HTTP handler's response is the
- *  server's own (`success` and each response's body); an `on call` handler's is
- *  inferred as the types the request does not reach (bynk-lang/bynk#3687); other
- *  handlers have no response. A name matches a type by `Name` or `unit.Name`. */
+ *  server's own (`success` and each response's body), and so is an `on call`
+ *  handler's (`success`), unless no other context can call it, when it is the
+ *  types the request does not reach; other handlers have no response. A name matches a type by `Name` or `unit.Name`. */
 export function wireCarries(model: WcModel, name: string): { request: boolean; response: boolean } {
   const side = new Side(model);
   const is = (n: string): boolean => n === name || n.endsWith(`.${name}`);
   const request = [...side.closure(requestRefs(model.envelope)).types].some(is);
   let response = false;
-  if (model.kind.kind === "Http") {
+  if (model.kind.kind === "Call" && uncallable(model)) {
+    response = !request && model.types.some((t) => is(t.name));
+  } else if (model.kind.kind === "Http" || model.kind.kind === "Call") {
     const refs: WcRef[] = model.success ? [model.success] : [];
     for (const r of model.responses) {
       const body = responseBody(r);
       if (body?.kind === "Value") refs.push(body.ref);
     }
     response = [...side.closure(refs).types].some(is);
-  } else if (model.kind.kind === "Call") {
-    // An `on call` handler's response: the types the request does not reach.
-    response = !request && model.types.some((t) => is(t.name));
   }
   return { request, response };
 }

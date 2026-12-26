@@ -32,9 +32,8 @@ import {
 } from "./migrationsCore";
 import { type MigrationsStore } from "./migrationsStore";
 import { bynkPath } from "./tasks";
-import { groupedSweepIssue } from "./workerGroups";
 import { readWorkerGroups } from "./workerGroupsStore";
-import { groupHolding, type WorkerGroup } from "./contextNames";
+import { groupByKey, groupHolding, type WorkerGroup } from "./contextNames";
 
 /** Command arguments that skip a picker, e.g. from a keybinding's `args`:
  *  `{ "environment": "staging", "context": "" }` (`""` is the whole project;
@@ -93,11 +92,12 @@ async function pickScope(classes: ClassStatus[], groups: readonly WorkerGroup[])
   const picked = await vscode.window.showQuickPick(
     [
       { label: "Whole project", description: "every context's classes", context: "" },
-      ...names.map((n) => ({
-        label: n,
-        description: groupHolding(n, groups) ? "in a Worker group: needs bynk-lang/bynk#3686" : "this context's classes alone",
-        context: n,
-      })),
+      ...names.map((n) => {
+        const group = groupHolding(n, groups);
+        // bynk reads a name that is also a group's key as the whole group.
+        const description = groupByKey(n, groups) ? `the whole Worker group ${n}` : `this context's classes alone${group ? `, in Worker group ${group.key}` : ""}`;
+        return { label: n, description, context: n };
+      }),
     ],
     { placeHolder: "What should the sweep cover?" },
   );
@@ -175,14 +175,10 @@ class SweepView implements vscode.Disposable {
     const groups = await readWorkerGroups(root);
     const scope = preset.context ?? (parsed.cls ? contextOf(parsed.cls) : await pickScope(classes, groups));
     if (scope === undefined) return;
-    // The driver cannot yet sweep a Worker group's classes (bynk-lang/bynk#3686).
-    const blocked = groupedSweepIssue(scope, classes.map((c) => contextOf(c.class)), groups);
-    if (blocked) {
-      void vscode.window.showWarningMessage(`Bynk: ${blocked}`);
-      return;
-    }
     const target: SweepTarget = { environments: [] };
     if (scope) target.context = scope;
+    const members = groupByKey(scope, groups)?.contexts;
+    if (members) target.members = members;
     let environment: string | undefined = preset.environment;
     if (environment === undefined) {
       // A preset that names only a context sweeps every recorded environment.

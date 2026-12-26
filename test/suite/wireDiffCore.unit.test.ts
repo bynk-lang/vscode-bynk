@@ -148,12 +148,22 @@ describe("wire contract classification (#154)", () => {
     assert.strictEqual(verdict(cron([record("Out", [field("id", INT)])]), cron([])).verdict, "compatible");
   });
 
-  it("still infers an `on call` handler's response, which the model does not carry (bynk#3687)", () => {
-    const call = (variants: string[]) => handler({ kind: { kind: "Call" }, envelope: keyed(["id", INT]), types: [sum("Status", variants)] });
+  it("compares an `on call` handler's return type, in both directions for a type it also takes (bynk#3687)", () => {
+    const echo = (...variants: string[]) => handler({ kind: { kind: "Call" }, envelope: keyed(["s", named("Status")]), types: [sum("Status", variants)], success: named("Status") });
+    assert.deepStrictEqual(verdict(echo("A"), echo("A", "B")).reasons, ["response: variant B is not accepted"]);
+    assert.strictEqual(verdict(echo("A"), echo("A")).verdict, "compatible");
+    const answers = (success: WcRef | null) => handler({ kind: { kind: "Call" }, success });
+    assert.strictEqual(verdict(answers(null), answers(null)).verdict, "compatible");
+    assert.match(verdict(answers(STR), answers(null)).reasons.join(), /response: it is now \(\)/);
+    assert.match(verdict(answers(null), answers(STR)).reasons.join(), /response: it is now a value/);
+  });
+
+  it("infers an `on call` handler's response where no other context can call it", () => {
+    const call = (variants: string[]) => handler({ kind: { kind: "Call" }, noCrossContext: "SingleContext", envelope: keyed(["id", INT]), types: [sum("Status", variants)] });
     const added = verdict(call(["A"]), call(["A", "B"]));
     assert.deepStrictEqual(added.reasons, ["response Status: variant B is not accepted"]);
     assert.strictEqual(verdict(call(["A", "B"]), call(["A"])).verdict, "compatible");
-    const dropped = verdict(handler({ kind: { kind: "Call" }, types: [record("Out", [field("id", INT)])] }), handler({ kind: { kind: "Call" } }));
+    const dropped = verdict(handler({ kind: { kind: "Call" }, noCrossContext: "SingleContext", types: [record("Out", [field("id", INT)])] }), handler({ kind: { kind: "Call" }, noCrossContext: "SingleContext" }));
     assert.deepStrictEqual(dropped.reasons, ["response Out: is no longer part of the contract"]);
   });
 

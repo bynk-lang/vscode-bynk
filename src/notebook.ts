@@ -317,7 +317,7 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
         if (!(suite !== undefined && evaluated.kind === "error" && evaluated.errorKind === "setup" && noUnitSuite(evaluated.message))) break;
         noSuite = true;
       }
-      // A call whose value has no wire shape (a `QueueResult`) still ran: that is a completed run with nothing to show.
+      // A call whose value has no wire shape still ran: that is a completed run with nothing to show.
       const done = evaluated as EvalResult;
       const unshowable = observed.value !== undefined && done.kind === "error" && done.errorKind === "runtime" ? noWireShape(done.message) : undefined;
       return { result: unshowable !== undefined ? ({ kind: "value", value: NO_VALUE, type: unshowable, diagnostics: done.diagnostics } as EvalResult) : done, snippet, observed };
@@ -332,12 +332,12 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
     const placed = placeDiagnostics(result.diagnostics, snippet.origins);
     // A bare call was bound on its own line: a column there is shifted by the binding.
     const shifted = placed.map((d) => (d.cell === index && d.at !== undefined && d.at === observed.rewritten ? { ...d, col: 1 } : d));
-    // A problem in the `match` the extension appended is not on a line the user wrote.
+    // A problem in the binding the extension appended is not on a line the user wrote.
     const inAppended = (d: CellDiagnostic): boolean => observed.appendedFrom !== undefined && d.cell === index && d.at !== undefined && d.at >= observed.appendedFrom;
     showDiagnostics(codeCells[index], index, shifted.filter((d) => !inAppended(d)), outcomes);
     const notes: string[] = snippetNotes(snippet, (i) => `cell ${codeCells[i].index + 1}`);
     for (const d of shifted.filter((x) => x.cell === undefined || x.cell !== index)) notes.push(describe(d, codeCells, index));
-    for (const d of shifted.filter(inAppended)) notes.push(`The extension's \`match\` over the response didn't check (${d.code || d.severity}): ${d.message} End the cell with a \`match\` of your own to show the response.`);
+    for (const d of shifted.filter(inAppended)) notes.push(`The call's value could not be read (${d.code || d.severity}): ${d.message} End the cell with an expression of your own to show it.`);
     const again = rerunNote(run.runs);
     if (again) notes.push(again);
     const hasStubs = snippet.stubs.length > 0 || analyseCell(source).header.some((h) => h.text.trimStart().startsWith("stub"));
@@ -351,8 +351,8 @@ export function registerNotebook(context: vscode.ExtensionContext): void {
         if (observed.response && !response) {
           items = [vscode.NotebookCellOutputItem.text(`Expected the response of \`${observed.response}\`, got ${renderValue(result.value)}\n: ${result.type}`, "text/plain")];
         } else if (response) {
-          ok = response.variant !== null;
-          items = [vscode.NotebookCellOutputItem.text(ok ? renderResponse(response) : `${renderResponse(response)}: it is a raw or streamed body. End the cell with a \`match\` of your own to read it.`, "text/plain"), vscode.NotebookCellOutputItem.json(responseJson(response), "application/json")];
+          ok = true;
+          items = [vscode.NotebookCellOutputItem.text(renderResponse(response), "text/plain"), vscode.NotebookCellOutputItem.json(responseJson(response), "application/json")];
         } else if (result.value === NO_VALUE) {
           ok = true;
           items = [vscode.NotebookCellOutputItem.text(renderNoValue(result.type), "text/plain")];

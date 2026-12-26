@@ -23,7 +23,7 @@
 // as one group node holding its member contexts.
 
 import { budgetOf, usedBytes, formatBytes, formatPercent, sizeForWorker, trendOf, workerTooltip, type ScopeHistory, type WorkerBudget } from "./workerSizeCore";
-import { contextFromWorker, groupByKey, groupHolding, sameContext, workerKey, type WorkerGroup } from "./contextNames";
+import { contextFromWorker, groupByKey, sameContext, workerKey, type WorkerGroup } from "./contextNames";
 import { type ClassStatus, contextOf, isProductionEnvironment } from "./migrationsCore";
 import type { CdService } from "./webview/contractDiffTypes";
 
@@ -170,20 +170,6 @@ function effectiveGroups(manifest: readonly WorkerGroup[], workers: readonly Wor
   return out;
 }
 
-/** `bynk migrate status` says where a class is deployed by the Worker named
- *  for its context (`bynk/src/migrate.rs` `worker_of`), which is not a group's
- *  Worker: a class in a group member reads as deployed nowhere. The ledger knows
- *  better, so a class whose member's group Worker is deployed here is too.
- *  A workaround for bynk-lang/bynk#3686; drop it when the driver reports groups. */
-function groupedDeployments(classes: ClassStatus[], env: LedgerEnvironment, groups: readonly WorkerGroup[]): ClassStatus[] {
-  if (groups.length === 0) return classes;
-  return classes.map((c) => {
-    const group = groupHolding(contextOf(c.class), groups);
-    const live = group && env.workers.some((w) => w.worker === group.key && w.deployed);
-    return live && !c.deployedTo.includes(env.name) ? { ...c, deployedTo: [...c.deployedTo, env.name] } : c;
-  });
-}
-
 function buildEnvironment(env: LedgerEnvironment, input: EnvironmentsInput): EnvTreeNode {
   const rows = input.drift?.filter((s) => s.environment === env.name) ?? [];
   const groups = effectiveGroups(input.groups ?? [], env.workers);
@@ -222,7 +208,7 @@ function buildEnvironment(env: LedgerEnvironment, input: EnvironmentsInput): Env
   const breaking = states.filter((s) => s === "breaking").length;
 
   const warnings =
-    input.migrations.kind === "status" ? migrationWarnings(groupedDeployments(input.migrations.classes, env, groups), env.name) : [];
+    input.migrations.kind === "status" ? migrationWarnings(input.migrations.classes, env.name) : [];
   const children = [...contexts];
   if (input.migrations.kind === "status") {
     children.push({

@@ -5,6 +5,7 @@ import * as assert from "assert";
 import { clientConfig, type ImpactInput, impactOf, relocate, type WireSite } from "../../src/impactCore";
 import { wireCarries } from "../../src/wireDiffCore";
 import type { ArchLoc, ArchMember, ArchModel, ArchNode } from "../../src/webview/architectureTypes";
+import type { BoundaryUses } from "../../src/webview/boundaryUsesTypes";
 import type { CdModel } from "../../src/webview/contractDiffTypes";
 import type { Range } from "../../src/webview/types";
 import type { WcBody, WcField, WcHttpResponse, WcModel, WcRef } from "../../src/webview/wireContractTypes";
@@ -53,6 +54,7 @@ function input(over: Partial<ImpactInput> = {}): ImpactInput {
     model: model(),
     wires: [],
     contract: { lock: "read", ledger: "read", changes: [], services: [] },
+    uses: null,
     testCases: {},
     client: { configured: false, services: [] },
     ...over,
@@ -119,6 +121,21 @@ describe("impactOf (#146)", () => {
     ]);
     assert.deepStrictEqual(a.boundary.changes.map((r) => [r.label, r.description]), [["event shop.Order", "breaking: field removed"]]);
     assert.deepStrictEqual(a.boundary.deployed.map((r) => [r.label, r.description]), [["prod: shop.Orders", "changed, breaking"]]);
+  });
+
+  it("lists what reaches a type at the boundary, changed or not, and nothing for a name that is not a type", () => {
+    const uses: BoundaryUses = {
+      type: "shop.Item", lock: "read", ledger: "read",
+      events: [{ unit: "shop", name: "Placed", paths: ["item"], standing: "unchanged", lockedVersion: 1, loc: null }],
+      agents: [{ unit: "shop", name: "Cart", paths: ["last?", "lines[]"], standing: "notLocked", loc: null }],
+      services: [{ context: "shop", service: "orders", positions: ["param:item", "return|Ok.item"], deployed: [{ environment: "prod", standing: "unchanged" }, { environment: "staging", standing: "notDeployed" }], loc: null }],
+    };
+    const { entries, services } = impactOf(input({ uses })).boundary;
+    assert.deepStrictEqual(entries?.map((r) => [r.label, r.description]), [["event shop.Placed", "unchanged (locked at v1): item"], ["agent shop.Cart", "not locked yet: last?, lines[]"]]);
+    assert.deepStrictEqual(services?.map((r) => [r.label, r.description]), [["shop.orders", "param:item, return|Ok.item; prod: unchanged; staging: not deployed"]]);
+    const unlocked = impactOf(input({ uses: { ...uses, lock: "absent", events: [{ unit: "shop", name: "Placed", paths: ["item"], loc: null }] } }));
+    assert.strictEqual(unlocked.boundary.entries?.[0].description, "no bynk.schema.lock: item");
+    assert.ok(!("entries" in impactOf(input()).boundary));
   });
 
   it("says the contract diff could not be read, rather than that nothing changed", () => {
@@ -232,7 +249,7 @@ describe("wireCarries (#146)", () => {
     assert.deepStrictEqual(wireCarries(m, "shop.Receipt"), { request: false, response: false }, "a qualified query names a qualified type");
   });
 
-  it("finds a type in both directions, and infers an `on call` handler's response", () => {
+  it("finds a type in both directions, and reads an `on call` handler's return type, inferring it only where none is reported", () => {
     const both = base({
       types: [record("Item", [f("n", STR)])],
       envelope: { kind: "Bare", param: "i", shape: { kind: "Named", name: "Item" } },
@@ -240,7 +257,9 @@ describe("wireCarries (#146)", () => {
       success: { kind: "Named", name: "Item" },
     });
     assert.deepStrictEqual(wireCarries(both, "Item"), { request: true, response: true });
-    const call = base({ kind: { kind: "Call" }, types: [record("Out", [f("n", STR)])] });
+    const echo = base({ kind: { kind: "Call" }, types: both.types, envelope: both.envelope, success: both.success });
+    assert.deepStrictEqual(wireCarries(echo, "Item"), { request: true, response: true });
+    const call = base({ kind: { kind: "Call" }, noCrossContext: "SingleContext", types: [record("Out", [f("n", STR)])] });
     assert.deepStrictEqual(wireCarries(call, "Out"), { request: false, response: true });
     const cron = base({ kind: { kind: "Cron", expr: "* * * * *" }, types: [record("Out", [f("n", STR)])] });
     assert.deepStrictEqual(wireCarries(cron, "Out"), { request: false, response: false });

@@ -375,20 +375,19 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
     (HTTP routes, `on call`, cron, queue and event handlers), and writes the call for
     it with placeholder arguments of the right types: `svc.call(…)`,
     `svc.schedule("<expr>")`, `svc.message(…)` or `svc.event(…)`, and the `by` clause where
-    the handler runs as an actor with an identity. Only HTTP responses are read with a
-    `match`; other kinds show their value as an expression does (a `QueueResult` has none
-    to show: `bynk eval` cannot report it, bynk-lang/bynk#3700), and promoting offers checks that follow the
+    the handler runs as an actor with an identity. Other kinds
+    show their value as an expression does (a queue handler's verdict as
+    `{ variant: "Ack" }`), and promoting offers checks that follow the
     result type (`is Ok(_)`, `is Ack`, …). WebSocket handlers are not offered yet. The cell
     runs inside the unit's own unit-tier suite when it has one (`bynk eval --suite`),
     so its `stub`s, `fn`s and fixtures apply (where the suite and the cell stub the
     same operation, the suite's answers), and on its own otherwise; the output says
     which. The response is read when the call is the cell's last statement; end the
-    cell with a `match` of your own to show something else, or to read a raw or
-    streamed body. A handler cell's `let`s are not sent ahead of later cells (that would
+    cell with an expression of your own to show something else. A raw or page answer shows
+    its fields (`Raw({ body: "…", contentType: "text/plain" })`); a stream is named, not read. A handler cell's `let`s are not sent ahead of later cells (that would
     call the handler again, outside the suite).
-    `trace(Cap.op)` records are not shown: a snippet can count them
-    (`trace(Cap.op).length()`) but `bynk eval` cannot return the list (v0.639.1;
-    bynk-lang/bynk#3699, #3700).
+    A cell that ends in `trace(Cap.op)` shows the calls the capability's `stub` received,
+    each a record of the operation's parameters.
   - **`expect` lines** in an expression or handler cell are checked as in a unit-tier
     `case`. Running the cell shows each as passed (`✓`) or failed (`✗`) in an
     **Expectations** output, a mark after the line in the cell, and, for a failure, an
@@ -431,9 +430,7 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
       variant or its fields, for a refined-type cell each candidate's accepted or refused
       outcome. Only what is ticked is written. An output with no literal to compare with
       (a value of a refined or opaque type, a list of records) is listed in the summary and
-      as a `// Not carried:` comment in the case. One equality is offered per value:
-      `expect a == 1` then `expect a == 2` on the same value doesn't compile
-      (`bynk.codegen.tsc_failed`, bynk-lang/bynk#3775).
+      as a `// Not carried:` comment in the case. One equality is offered per value.
     - **The Markdown narrative comes along.** The Markdown cells directly above a code cell
       become the case's doc comment (`--- text`); the nearest heading above is its name
       (else the cell's first line), which you confirm or edit; the notebook's first heading
@@ -591,10 +588,11 @@ If the stream drops it reconnects (five attempts, with a backoff) and says count
   `bynk.schema.lock`, and the deployed service contracts that changed, with
   their environments); the routes of the **generated TypeScript client**
   (`[build.client]`) that carry it; and the **tests** that mention it, by case.
-  References are by name, as the language server resolves them. Whether a type
-  sits in an *unchanged* lock entry is not in any language-server request, so the
-  view says only what the contract diff reports (bynk-lang/bynk#3688 proposes a
-  request that would list them). It builds on the Query view's
+  For a type, the boundary also lists every **event, agent class and `on call`
+  service that reaches it**, changed or not, with where in it the type sits and
+  how it stands against `bynk.schema.lock` and each environment of
+  `bynk.deploy.lock`.
+  References are by name, as the language server resolves them. It builds on the Query view's
   models and needs a language server from bynk v0.625.3 (v0.634.4 for the calls
   between handlers); the view says what an older one could not tell it.
 - **Live model views** — the sequence diagram, documentation page, architecture

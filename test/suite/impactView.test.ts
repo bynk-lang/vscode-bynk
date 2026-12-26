@@ -20,6 +20,8 @@ type Item = {
   name: String,
 }
 
+event Stored = { item: Item }
+
 service api from http {
   on POST("/items") (body: Item) -> Effect[HttpResult[Item]] by Visitor {
     Ok(body)
@@ -62,6 +64,8 @@ describe("Bynk Show Impact (#146)", () => {
     );
     const route = lines.find((x) => x.includes("POST /items"));
     assert.ok(route?.includes("request and response"), `the route carries it both ways: ${lines.join(" | ")}`);
+    const stored = lines.find((x) => x.includes("event i.Stored"));
+    assert.ok(stored?.includes("item"), `the event that reaches it is listed, though nothing changed: ${lines.join(" | ")}`);
     // No other unit, event, client or test is involved here, and the view says so.
     assert.ok(lines.some((x) => x.includes("No other unit uses it")), lines.join(" | "));
     assert.ok(lines.some((x) => x.includes("No test mentions it")), lines.join(" | "));

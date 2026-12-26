@@ -222,17 +222,17 @@ describe("deploy readiness core (#221)", () => {
       const r = evaluateReadiness(input({ environment: "prod", target: { environment: "prod" }, migrations: { kind: "status", classes: CLASSES } }));
       assert.strictEqual(check(r, "migrations").status, "pass");
     });
-    it("reads a group member's class as deployed where the ledger says", () => {
+    it("reads a group member's class as deployed where the driver says", () => {
       const classes = parseMigrateStatus(
-        JSON.stringify({ classes: [{ class: "shop.orders.Cart", version: 3, floor: 1, oldest_readable: 1, steps: [], without_path: [], deployed_to: [] }] }),
+        JSON.stringify({ classes: [{ class: "shop.orders.Cart", version: 3, floor: 1, oldest_readable: 1, steps: [], without_path: [], deployed_to: ["staging"] }] }),
       );
       const lock = `version = 1\n\n[environments.staging.workers.core]\ndeployed = true\ncontexts = ["shop.orders"]\n`;
       const r = evaluateReadiness(
         input({ migrations: { kind: "status", classes }, lock, groups: [{ key: "core", contexts: ["shop.orders"] }] }),
       );
       assert.strictEqual(check(r, "migrations").status, "warn");
-      const without = evaluateReadiness(input({ migrations: { kind: "status", classes }, lock: undefined, groups: [] }));
-      assert.strictEqual(check(without, "migrations").status, "pass");
+      const elsewhere = evaluateReadiness(input({ migrations: { kind: "status", classes: classes.map((c) => ({ ...c, deployedTo: [] })) }, lock, groups: [{ key: "core", contexts: ["shop.orders"] }] }));
+      assert.strictEqual(check(elsewhere, "migrations").status, "pass");
     });
   });
 
