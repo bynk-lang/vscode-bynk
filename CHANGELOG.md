@@ -12,6 +12,16 @@ version).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+Built against `bynk` v1.3.0. The minimum `bynk` the extension needs is unchanged (v0.909.1).
+
+### Changed
+
+- **The pinned server is `bynk` v1.3.0.** None of its changes is breaking. With it:
+  - **Show Sequence Diagram draws calls it used to leave out**: an agent called through a variable (`let limiter = Limiter(client)`, then `limiter.hit(1)`), an `.outcome(…)` call, a call that is a handler's last expression or a branch's value, and a consumed context called by its full dotted name.
+  - The editor understands the two new experimental features: a webhook actor that names its request headers (`envelope event: String = Header("X-GitHub-Event")`), behind `"bynk.actor.envelope"`, and a function that calls an agent named in its `given`, behind `"bynk.given.agents"`. Each needs its entry in `[unstable] allow` in `bynk.toml`.
+
 ## [1.2.0] - 2026-12-26
 
 Built against `bynk` v1.2.0. The minimum `bynk` the extension needs is unchanged (v0.909.1). There was no 1.1.0 of the extension, so this release brings the changes of `bynk` v1.1.0 too. State migrations can be swept for contexts in a Worker group, and Show Impact lists everything at the boundary that reaches a type.
