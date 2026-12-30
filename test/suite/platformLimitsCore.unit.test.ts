@@ -19,7 +19,7 @@ import {
 import type { WcBody, WcEnvelope, WcInst, WcModel, WcRef, WcType } from "../../src/webview/wireContractTypes";
 
 describe("platform limits table (#225)", () => {
-  const ids: LimitId[] = ["subrequests", "cpuTime", "kvValue", "queueMessage", "durableObjectValue", "durableObjectLegacyValue", "requestBody", "responseBody", "workerSize"];
+  const ids: LimitId[] = ["subrequests", "internalSubrequests", "cpuTime", "kvValue", "queueMessage", "durableObjectValue", "durableObjectLegacyValue", "requestBody", "responseBody", "workerSize"];
 
   it("has every limit the issue names, once, each with a Cloudflare documentation URL", () => {
     assert.deepStrictEqual(PLATFORM_LIMITS.map((l) => l.id).sort(), [...ids].sort());
@@ -38,6 +38,8 @@ describe("platform limits table (#225)", () => {
   it("reads the documented values", () => {
     assert.strictEqual(limitOf("subrequests", "free"), 50);
     assert.strictEqual(limitOf("subrequests", "paid"), 10_000);
+    assert.strictEqual(limitOf("internalSubrequests", "free"), 1_000);
+    assert.strictEqual(limitOf("internalSubrequests", "paid"), 10_000);
     assert.strictEqual(limitOf("durableObjectValue", "free"), 8 * 1024 * 1024);
     assert.strictEqual(limitOf("cpuTime", "free"), 10);
     assert.strictEqual(limitOf("cpuTime", "paid"), 30_000);

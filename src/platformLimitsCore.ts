@@ -22,6 +22,7 @@ export type LimitUnit = "count" | "ms" | "bytes";
 
 export type LimitId =
   | "subrequests"
+  | "internalSubrequests"
   | "cpuTime"
   | "kvValue"
   | "queueMessage"
@@ -55,7 +56,16 @@ export const PLATFORM_LIMITS: readonly PlatformLimit[] = [
     free: 50,
     paid: 10_000,
     source: "https://developers.cloudflare.com/workers/platform/limits/#subrequests",
-    note: "Every capability, service and agent call is a subrequest. Free is 50. Paid is 10,000 by default, configurable up to 10,000,000 with the `subrequests` setting in the Wrangler config.",
+    note: "Calls that leave the Worker: `fetch`, and a call to another Worker through a service binding (a consumed context's service). Free is 50. Paid is 10,000 by default, configurable up to 10,000,000 with the `subrequests` setting in the Wrangler config.",
+  },
+  {
+    id: "internalSubrequests",
+    label: "subrequests to Cloudflare's own services per invocation",
+    unit: "count",
+    free: 1_000,
+    paid: 10_000,
+    source: "https://developers.cloudflare.com/workers/platform/limits/#subrequests",
+    note: "Calls to KV, R2, D1 and the like, and to Durable Objects (Bynk's agents). Cloudflare's page names neither Durable Objects nor service bindings here, so both were measured on a free account on 30 December 2026: Durable Object calls, by RPC and by `fetch`, stopped after 1,000, and service binding calls after 50. Paid matches the configured `subrequests` limit.",
   },
   {
     id: "cpuTime",

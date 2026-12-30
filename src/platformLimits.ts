@@ -117,7 +117,7 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
       // Subrequests (#3791): the calls the server marks as repeated.
       try {
         const seq = await client.sendRequest<SequenceModel | null>("bynk/sequenceModel", { textDocument: { uri: key }, position });
-        for (const hint of seq ? subrequestHints(seq.messages ?? [], plan) : []) {
+        for (const hint of seq ? subrequestHints(seq.messages ?? [], seq.participants ?? [], plan) : []) {
           add(handlerRange, hint.message, "subrequests");
           found.push({ range: handlerRange, text: hint.lens, position });
         }

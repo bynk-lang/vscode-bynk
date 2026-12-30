@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The subrequest hint gives the right limit for calls to agents.** On the free plan it said Workers allow 50 per request, whatever was called. Agents are Durable Objects, which have the higher limit of 1,000. A call to another context's service still has the limit of 50, and a capability's hint gives both numbers, since it may reach either. The paid plan's figure, 10,000, is the same for all of them. The hint also reads "a call sits" where it said "a call sit".
+
 ## [1.3.0] - 2026-12-29
 
 Built against `bynk` v1.3.0. The minimum `bynk` the extension needs is unchanged (v0.909.1).

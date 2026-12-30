@@ -2194,7 +2194,7 @@
             "paid"
           ],
           "enumDescriptions": [
-            "Cloudflare Workers Free: the lower limits (50 subrequests, 10 ms CPU time).",
+            "Cloudflare Workers Free: the lower limits (50 subrequests, or 1,000 to Durable Objects and other Cloudflare services; 10 ms CPU time).",
             "Cloudflare Workers Paid: the higher limits."
           ],
           "default": "free",
