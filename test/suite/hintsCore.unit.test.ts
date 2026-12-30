@@ -89,17 +89,16 @@ describe("subrequest hints (#225)", () => {
     assert.strictEqual(subrequestHints([log], participants, "free").length, 1, "counted when the model does not settle it");
   });
 
-  it("takes a capability to make no request only when the toolchain declares and provides it", () => {
+  it("takes a capability to make no request only when the toolchain declares it", () => {
     const entry = (uses: unknown[], line = 6, uri = "file:///a.bynk") => ({ member: { loc: { uri, range: R(line) } }, uses });
     const use = (capability: string, from: string | null) => ({ capability, from });
-    const free = (uses: unknown[], providers: unknown[] = []) => [
-      ...requestFreeCapabilities({ nodes: [{ providers, uses }] }, "file:///a.bynk", { start: P(5), end: P(9) }, (u) => u),
+    const free = (uses: unknown[]) => [
+      ...requestFreeCapabilities({ nodes: [{ uses }] }, "file:///a.bynk", { start: P(5), end: P(9) }, (u) => u),
     ];
     assert.deepStrictEqual(
       free([entry([use("Logger", "bynk"), use("Fetch", "bynk"), use("Crypto", "bynk.crypto"), use("Kv", "bynk.cloudflare"), use("Clock", "shop"), use("Random", null)])]),
       ["Logger", "Crypto"],
     );
-    assert.deepStrictEqual(free([entry([use("Logger", "bynk")])], [{ capability: "Logger" }]), [], "the unit provides it");
     assert.deepStrictEqual(free([entry([use("Logger", "bynk"), use("Logger", "ops")])]), [], "two of one name");
     assert.deepStrictEqual(free([entry([use("Logger", "bynk")], 20), entry([use("Logger", "bynk")], 6, "file:///b.bynk")]), [], "another handler, another file");
     for (const bad of [null, {}, { nodes: 3 }, { nodes: [null, { uses: [null, { member: {}, uses: [] }, entry([null, { capability: 3 }, use("Logger", "toString")])] }] }]) {

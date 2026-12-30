@@ -84,8 +84,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** The capabilities that the handler in `range` of `uri` uses and that make no request, from
  *  `bynk/architectureModel`, which says which unit declares each one. A name alone settles
- *  nothing, since a project may declare its own `Logger`; nor does the toolchain's `Logger` in a
- *  unit that provides it itself. Anything the model does not settle is left out, so it counts. */
+ *  nothing, since a project may declare its own `Logger`. The unit does: Bynk accepts a provider
+ *  only for a capability of the same unit (`bynk.provider.unknown_capability`), so nothing in the
+ *  project can replace the toolchain's. Anything the model does not settle counts. */
 export function requestFreeCapabilities(
   arch: { nodes?: unknown } | null | undefined,
   uri: string,
@@ -97,7 +98,6 @@ export function requestFreeCapabilities(
   const want = normalise(uri);
   for (const node of Array.isArray(arch?.nodes) ? arch.nodes : []) {
     if (!isObject(node) || !Array.isArray(node.uses)) continue;
-    const provided = (Array.isArray(node.providers) ? node.providers : []).map((p) => (isObject(p) ? p.capability : undefined));
     for (const entry of node.uses) {
       if (!isObject(entry) || !isObject(entry.member) || !Array.isArray(entry.uses)) continue;
       const loc = entry.member.loc;
@@ -107,7 +107,7 @@ export function requestFreeCapabilities(
       for (const use of entry.uses) {
         if (!isObject(use) || typeof use.capability !== "string") continue;
         const known = typeof use.from === "string" && Object.hasOwn(REQUEST_FREE, use.from) ? REQUEST_FREE[use.from] : [];
-        (known.includes(use.capability) && !provided.includes(use.capability) ? free : counted).add(use.capability);
+        (known.includes(use.capability) ? free : counted).add(use.capability);
       }
     }
   }
