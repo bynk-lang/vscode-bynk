@@ -189,7 +189,7 @@ agent Cart {
         60_000,
       );
       assert.strictEqual(lenses.length, 1);
-      assert.match(lenses[0].command?.title ?? "", /may make one subrequest per item of targets \(limit 50\)/);
+      assert.match(lenses[0].command?.title ?? "", /may make one subrequest per item of targets \(limit 50 or 1,000\)/);
       assert.strictEqual(lenses[0].command?.command, "bynk.showSequenceDiagram");
     });
 

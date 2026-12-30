@@ -13,11 +13,20 @@ const P = (line: number, character = 0) => ({ line, character });
 const R = (line: number, character = 0) => ({ start: P(line, character), end: P(line, character + 3) });
 
 describe("subrequest hints (#225)", () => {
-  const call = (line: number, repeated?: unknown, kind = "Call") => ({ kind, range: R(line), ...(repeated === undefined ? {} : { repeated }) });
+  const AGENT = 1;
+  const CAPABILITY = 2;
+  const CONTEXT = 3;
+  const participants = [
+    { id: 0, kind: "Entry" },
+    { id: AGENT, kind: "Agent" },
+    { id: CAPABILITY, kind: "Capability" },
+    { id: CONTEXT, kind: "Context" },
+  ];
+  const call = (line: number, repeated?: unknown, kind = "Call", to = CONTEXT) => ({ kind, to, range: R(line), ...(repeated === undefined ? {} : { repeated }) });
   const loop = (over = "targets") => ({ kind: "loop", over, range: R(6) });
 
   it("warns once per traversal, counting the calls in it, with the plan's limit and 'may'", () => {
-    const hints = subrequestHints([call(5, null), call(6, loop()), call(7, loop())], "free");
+    const hints = subrequestHints([call(5, null), call(6, loop()), call(7, loop())], participants, "free");
     assert.strictEqual(hints.length, 1);
     assert.strictEqual(hints[0].calls, 2);
     assert.match(hints[0].message, /may make one subrequest per item of `targets`/);
@@ -27,29 +36,60 @@ describe("subrequest hints (#225)", () => {
   });
 
   it("follows the plan, citing the table's paid figure", () => {
-    assert.match(subrequestHints([call(6, loop())], "paid")[0].message, /allow 10,000 per request on the paid plan/);
+    assert.match(subrequestHints([call(6, loop())], participants, "paid")[0].message, /allow 10,000 per request on the paid plan/);
+  });
+
+  it("gives agents the limit for Durable Objects, and the lower one once anything else is called", () => {
+    const to = (...ids: number[]) => subrequestHints(ids.map((id) => call(6, loop(), "Call", id)), participants, "free")[0];
+    assert.strictEqual(
+      to(AGENT).message,
+      "This handler may make one subrequest per item of `targets`: a call sits in a loop over it. Workers allow 1,000 calls to agents (Durable Objects) per request on the free plan.",
+    );
+    assert.match(to(AGENT).lens, /\(limit 1,000\)$/);
+    assert.match(to(CAPABILITY).message, /allow 50 per request on the free plan, or 1,000 to Cloudflare's own services such as KV\.$/);
+    assert.match(to(CAPABILITY).lens, /\(limit 50 or 1,000\)$/);
+    assert.match(to(AGENT, CAPABILITY).lens, /\(limit 50 or 1,000\)$/);
+    for (const hint of [to(CONTEXT), to(AGENT, CONTEXT), to(CAPABILITY, CONTEXT), to(99)]) {
+      assert.match(hint.message, /allow 50 per request on the free plan\.$/);
+      assert.match(hint.lens, /\(limit 50\)$/);
+    }
+  });
+
+  it("gives one figure on the paid plan, where the two limits are the same", () => {
+    const to = (id: number) => subrequestHints([call(6, loop(), "Call", id)], participants, "paid")[0];
+    assert.match(to(AGENT).message, /allow 10,000 calls to agents/);
+    assert.match(to(CAPABILITY).message, /allow 10,000 per request on the paid plan\.$/);
+    assert.match(to(CAPABILITY).lens, /\(limit 10,000\)$/);
+  });
+
+  it("agrees in number: a call sits, two calls sit, in a traversal and in a recursion", () => {
+    const rec = { kind: "recursion", over: "walk", range: R(12) };
+    for (const rep of [loop(), rec]) {
+      assert.match(subrequestHints([call(6, rep)], participants, "free")[0].message, /: a call sits in a /);
+      assert.match(subrequestHints([call(6, rep), call(7, rep)], participants, "free")[0].message, /: 2 calls sit in a /);
+    }
   });
 
   it("separates two traversals and words a recursion and a fold for what they are", () => {
     const fold = { kind: "fold", over: "xs()", range: R(9) };
     const rec = { kind: "recursion", over: "walk", range: R(12) };
-    const hints = subrequestHints([call(12, rec), call(6, loop()), call(9, fold)], "free");
+    const hints = subrequestHints([call(12, rec), call(6, loop()), call(9, fold)], participants, "free");
     assert.deepStrictEqual(hints.map((h) => h.kind), ["loop", "fold", "recursion"], "in source order");
     assert.match(hints[1].message, /in a fold over it/);
     assert.match(hints[2].message, /on every recursion of `walk`/);
   });
 
   it("gives no hint without the server's marking", () => {
-    assert.deepStrictEqual(subrequestHints([call(5), call(6, null), call(7, undefined)], "free"), []);
-    assert.deepStrictEqual(subrequestHints([], "free"), []);
+    assert.deepStrictEqual(subrequestHints([call(5), call(6, null), call(7, undefined)], participants, "free"), []);
+    assert.deepStrictEqual(subrequestHints([], participants, "free"), []);
   });
 
   it("refuses a malformed marking and a message that is not a call", () => {
     for (const bad of [{}, "loop", 3, { kind: "while", over: "xs", range: R(1) }, { kind: "loop", over: "", range: R(1) }, { kind: "loop", over: "xs" }, { kind: "loop", over: "xs", range: { start: P(1), end: { line: "2" } } }]) {
       assert.strictEqual(parseRepetition(bad), undefined, JSON.stringify(bad));
-      assert.deepStrictEqual(subrequestHints([call(6, bad)], "free"), []);
+      assert.deepStrictEqual(subrequestHints([call(6, bad)], participants, "free"), []);
     }
-    assert.deepStrictEqual(subrequestHints([call(6, loop(), "Return"), call(7, loop(), "StateWrite")], "free"), []);
+    assert.deepStrictEqual(subrequestHints([call(6, loop(), "Return"), call(7, loop(), "StateWrite")], participants, "free"), []);
   });
 });
 
