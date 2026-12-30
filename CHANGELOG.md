@@ -15,6 +15,7 @@ version).
 ### Fixed
 
 - **The subrequest hint gives the right limit for calls to agents.** On the free plan it said Workers allow 50 per request, whatever was called. Agents are Durable Objects, which have the higher limit of 1,000. A call to another context's service still has the limit of 50, and a capability's hint gives both numbers, since it may reach either. The paid plan's figure, 10,000, is the same for all of them. The hint also reads "a call sits" where it said "a call sit".
+- **The subrequest hint no longer counts calls that make no request.** A loop that only logs was marked. Calls to the toolchain's `Clock`, `Crypto`, `Locale`, `Logger`, `Random`, `Secrets` and `Version` stay inside the Worker and are left out. A project's own capability of the same name still counts.
 
 ## [1.3.0] - 2026-12-29
 

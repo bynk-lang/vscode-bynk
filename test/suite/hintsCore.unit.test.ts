@@ -6,7 +6,7 @@ import * as assert from "assert";
 
 import { producerHints, unboundedInType, within, writesIn } from "../../src/producerHintsCore";
 import { storeHints, storeHintsFor, writesOf } from "../../src/storeHintsCore";
-import { parseRepetition, subrequestHints } from "../../src/subrequestHintsCore";
+import { parseRepetition, requestFreeCapabilities, subrequestHints } from "../../src/subrequestHintsCore";
 import type { WcInst, WcType } from "../../src/webview/wireContractTypes";
 
 const P = (line: number, character = 0) => ({ line, character });
@@ -17,10 +17,10 @@ describe("subrequest hints (#225)", () => {
   const CAPABILITY = 2;
   const CONTEXT = 3;
   const participants = [
-    { id: 0, kind: "Entry" },
-    { id: AGENT, kind: "Agent" },
-    { id: CAPABILITY, kind: "Capability" },
-    { id: CONTEXT, kind: "Context" },
+    { id: 0, kind: "Entry", name: "sweep" },
+    { id: AGENT, kind: "Agent", name: "Logger" },
+    { id: CAPABILITY, kind: "Capability", name: "Logger" },
+    { id: CONTEXT, kind: "Context", name: "billing" },
   ];
   const call = (line: number, repeated?: unknown, kind = "Call", to = CONTEXT) => ({ kind, to, range: R(line), ...(repeated === undefined ? {} : { repeated }) });
   const loop = (over = "targets") => ({ kind: "loop", over, range: R(6) });
@@ -77,6 +77,33 @@ describe("subrequest hints (#225)", () => {
     assert.deepStrictEqual(hints.map((h) => h.kind), ["loop", "fold", "recursion"], "in source order");
     assert.match(hints[1].message, /in a fold over it/);
     assert.match(hints[2].message, /on every recursion of `walk`/);
+  });
+
+  it("leaves out calls to a capability that makes no request, and keeps the rest of the traversal", () => {
+    const free = new Set(["Logger"]);
+    const log = call(6, loop(), "Call", CAPABILITY);
+    assert.deepStrictEqual(subrequestHints([log], participants, "free", free), []);
+    const [hint] = subrequestHints([log, call(7, loop(), "Call", AGENT)], participants, "free", free);
+    assert.strictEqual(hint.calls, 1);
+    assert.match(hint.message, /1,000 calls to agents/, "an agent that shares the name still counts");
+    assert.strictEqual(subrequestHints([log], participants, "free").length, 1, "counted when the model does not settle it");
+  });
+
+  it("takes a capability to make no request only when the toolchain declares it", () => {
+    const entry = (uses: unknown[], line = 6, uri = "file:///a.bynk") => ({ member: { loc: { uri, range: R(line) } }, uses });
+    const use = (capability: string, from: string | null) => ({ capability, from });
+    const free = (uses: unknown[]) => [
+      ...requestFreeCapabilities({ nodes: [{ uses }] }, "file:///a.bynk", { start: P(5), end: P(9) }, (u) => u),
+    ];
+    assert.deepStrictEqual(
+      free([entry([use("Logger", "bynk"), use("Fetch", "bynk"), use("Crypto", "bynk.crypto"), use("Kv", "bynk.cloudflare"), use("Clock", "shop"), use("Random", null)])]),
+      ["Logger", "Crypto"],
+    );
+    assert.deepStrictEqual(free([entry([use("Logger", "bynk"), use("Logger", "ops")])]), [], "two of one name");
+    assert.deepStrictEqual(free([entry([use("Logger", "bynk")], 20), entry([use("Logger", "bynk")], 6, "file:///b.bynk")]), [], "another handler, another file");
+    for (const bad of [null, {}, { nodes: 3 }, { nodes: [null, { uses: [null, { member: {}, uses: [] }, entry([null, { capability: 3 }, use("Logger", "toString")])] }] }]) {
+      assert.strictEqual(requestFreeCapabilities(bad, "file:///a.bynk", { start: P(5), end: P(9) }, (u) => u).size, 0);
+    }
   });
 
   it("gives no hint without the server's marking", () => {

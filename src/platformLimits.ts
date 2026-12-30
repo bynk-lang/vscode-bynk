@@ -22,7 +22,7 @@ import { currentPlan } from "./platformPlan";
 import { payloadHints, type TypeTable } from "./payloadHintsCore";
 import { producerHints, writesIn } from "./producerHintsCore";
 import { storeHintsFor } from "./storeHintsCore";
-import { subrequestHints, type RangeLike } from "./subrequestHintsCore";
+import { requestFreeCapabilities, subrequestHints, type RangeLike } from "./subrequestHintsCore";
 import type { ArchModel } from "./webview/architectureTypes";
 import type { AgentStateModel } from "./webview/stateTypes";
 import type { SequenceModel } from "./webview/types";
@@ -117,7 +117,8 @@ export function registerPlatformLimits(context: vscode.ExtensionContext, hub: Vi
       // Subrequests (#3791): the calls the server marks as repeated.
       try {
         const seq = await client.sendRequest<SequenceModel | null>("bynk/sequenceModel", { textDocument: { uri: key }, position });
-        for (const hint of seq ? subrequestHints(seq.messages ?? [], seq.participants ?? [], plan) : []) {
+        const requestFree = requestFreeCapabilities(arch, key, h.symbol.range, sameUri);
+        for (const hint of seq ? subrequestHints(seq.messages ?? [], seq.participants ?? [], plan, requestFree) : []) {
           add(handlerRange, hint.message, "subrequests");
           found.push({ range: handlerRange, text: hint.lens, position });
         }

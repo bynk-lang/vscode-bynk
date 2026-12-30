@@ -98,13 +98,34 @@ consumes bynk { Logger }
 
 type Target = { name: String, url: String }
 
+agent Visits {
+  key name: String
+
+  store count: Cell[Int]
+
+  on call hit() -> Effect[()] {
+    count := 1
+    ()
+  }
+}
+
 service sweep {
   on call(targets: List[Target]) -> Effect[()] by Caller given Logger {
     do Logger.info("start")
-    do targets.forEach((t: Target) => Logger.info(t.name))
+    do targets.forEach((t: Target) => {
+      do Logger.info(t.name)
+      Visits(t.name).hit()
+    })
     Effect.pure(())
   }
 
+}
+
+service logged {
+  on call(names: List[String]) -> Effect[()] by Caller given Logger {
+    do names.forEach((n: String) => Logger.info(n))
+    Effect.pure(())
+  }
 }
 
 service single {
@@ -170,15 +191,15 @@ agent Cart {
       return { uri, doc };
     };
 
-    it("marks the handler whose call sits in a forEach, with a lens, and leaves the other alone", async function () {
+    it("marks the handler that calls an agent in a forEach, with a lens, and leaves alone one that only logs there", async function () {
       this.timeout(120_000);
       const { uri, doc } = await open("checks.bynk");
       const found = await waitFor(() => limitsOf(uri), (d) => d.some((x) => x.message.includes("subrequest")), "the subrequest hint", 90_000);
       const hint = found.filter((d) => d.message.includes("subrequest"));
-      assert.strictEqual(hint.length, 1, "only the handler with the loop is marked");
+      assert.strictEqual(hint.length, 1, "only the loop with a call that makes a request is marked");
       assert.strictEqual(hint[0].severity, vscode.DiagnosticSeverity.Information);
       assert.match(hint[0].message, /may make one subrequest per item of `targets`/);
-      assert.match(hint[0].message, /allow 50 per request on the free plan/);
+      assert.match(hint[0].message, /: a call sits in a loop over it\. Workers allow 1,000 calls to agents \(Durable Objects\) per request on the free plan/);
       assert.strictEqual((hint[0].code as { value: string }).value, "limits.subrequests");
       assert.ok(doc.lineAt(hint[0].range.start.line).text.includes("call(targets"), "on the loop's handler");
 
@@ -189,7 +210,7 @@ agent Cart {
         60_000,
       );
       assert.strictEqual(lenses.length, 1);
-      assert.match(lenses[0].command?.title ?? "", /may make one subrequest per item of targets \(limit 50 or 1,000\)/);
+      assert.match(lenses[0].command?.title ?? "", /may make one subrequest per item of targets \(limit 1,000\)/);
       assert.strictEqual(lenses[0].command?.command, "bynk.showSequenceDiagram");
     });
 
