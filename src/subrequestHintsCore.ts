@@ -72,13 +72,17 @@ export function parseRepetition(value: unknown): Repetition | undefined {
   return { kind: r.kind as RepeatKind, over: r.over, range };
 }
 
-/** The toolchain's capabilities whose Cloudflare provider never leaves the Worker, by the unit that
- *  declares them: a log line, the clock, Web Crypto, or a binding read from `env`. */
-const REQUEST_FREE: Readonly<Record<string, readonly string[]>> = {
-  bynk: ["Clock", "Locale", "Logger", "Random", "Secrets"],
-  "bynk.cloudflare": ["Version"],
-  "bynk.crypto": ["Crypto"],
-};
+/** The toolchain's capabilities whose Cloudflare provider never leaves the Worker, as `unit.Name`:
+ *  a log line, the clock, Web Crypto, or a binding read from `env`. */
+const REQUEST_FREE: ReadonlySet<string> = new Set([
+  "bynk.Clock",
+  "bynk.Locale",
+  "bynk.Logger",
+  "bynk.Random",
+  "bynk.Secrets",
+  "bynk.cloudflare.Version",
+  "bynk.crypto.Crypto",
+]);
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
@@ -106,8 +110,7 @@ export function requestFreeCapabilities(
       if (!isPos(at) || !within(range, at)) continue;
       for (const use of entry.uses) {
         if (!isObject(use) || typeof use.capability !== "string") continue;
-        const known = typeof use.from === "string" && Object.hasOwn(REQUEST_FREE, use.from) ? REQUEST_FREE[use.from] : [];
-        (known.includes(use.capability) ? free : counted).add(use.capability);
+        (REQUEST_FREE.has(`${use.from}.${use.capability}`) ? free : counted).add(use.capability);
       }
     }
   }
@@ -124,34 +127,27 @@ function reachOf(kinds: ReadonlySet<string | undefined>): Reach {
   return [...kinds].every((k) => k === "Agent" || k === "Capability") ? "capabilities" : "other";
 }
 
-function limitSentence(reach: Reach, plan: Plan): string {
+/** The diagnostic's sentence and the code lens for one traversal. */
+function texts(r: Repetition, calls: number, reach: Reach, plan: Plan): { message: string; lens: string } {
   const lower = formatLimit("subrequests", plan);
   const internal = formatLimit("internalSubrequests", plan);
   const on = `per request on the ${planName(plan)}`;
-  if (reach === "agents") return `Workers allow ${internal} calls to agents (Durable Objects) ${on}`;
-  if (reach === "capabilities" && lower !== internal) {
-    return `Workers allow ${lower} ${on}, or ${internal} to Cloudflare's own services such as KV`;
+  let limit = lower;
+  let allowed = `${lower} ${on}`;
+  if (reach === "agents") {
+    limit = internal;
+    allowed = `${internal} calls to agents (Durable Objects) ${on}`;
+  } else if (reach === "capabilities" && lower !== internal) {
+    limit += ` or ${internal}`;
+    allowed += `, or ${internal} to Cloudflare's own services such as KV`;
   }
-  return `Workers allow ${lower} ${on}`;
-}
-
-function sentence(r: Repetition, calls: number, reach: Reach, plan: Plan): string {
-  const limit = limitSentence(reach, plan);
   const what = calls === 1 ? "a call sits" : `${calls} calls sit`;
-  if (r.kind === "recursion") {
-    return `This handler may make a subrequest on every recursion of \`${r.over}\`: ${what} in a function that calls itself. ${limit}.`;
-  }
-  const verb = r.kind === "fold" ? "fold" : r.kind === "map" ? "traversal" : "loop";
-  return `This handler may make one subrequest per item of \`${r.over}\`: ${what} in a ${verb} over it. ${limit}.`;
-}
-
-function lensText(r: Repetition, reach: Reach, plan: Plan): string {
-  const lower = formatLimit("subrequests", plan);
-  const internal = formatLimit("internalSubrequests", plan);
-  const limit = reach === "agents" ? internal : reach === "capabilities" && lower !== internal ? `${lower} or ${internal}` : lower;
-  return r.kind === "recursion"
-    ? `may make a subrequest per recursion of ${r.over} (limit ${limit})`
-    : `may make one subrequest per item of ${r.over} (limit ${limit})`;
+  const recursion = r.kind === "recursion";
+  const place = recursion ? "function that calls itself" : `${r.kind === "map" ? "traversal" : r.kind} over it`;
+  return {
+    message: `This handler may make ${recursion ? "a subrequest on every recursion" : "one subrequest per item"} of \`${r.over}\`: ${what} in a ${place}. Workers allow ${allowed}.`,
+    lens: `may make ${recursion ? "a subrequest per recursion" : "one subrequest per item"} of ${r.over} (limit ${limit})`,
+  };
 }
 
 /** The hints for one handler's sequence model: one per distinct traversal, in source order.
@@ -179,9 +175,6 @@ export function subrequestHints(
     } else groups.set(key, { rep, calls: 1, kinds: new Set([callee?.kind]) });
   }
   return [...groups.values()]
-    .map(({ rep, calls, kinds }) => {
-      const reach = reachOf(kinds);
-      return { ...rep, calls, message: sentence(rep, calls, reach, plan), lens: lensText(rep, reach, plan) };
-    })
+    .map(({ rep, calls, kinds }) => ({ ...rep, calls, ...texts(rep, calls, reachOf(kinds), plan) }))
     .sort((a, b) => a.range.start.line - b.range.start.line || a.range.start.character - b.range.start.character);
 }
