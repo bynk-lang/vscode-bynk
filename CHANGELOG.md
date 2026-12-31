@@ -12,10 +12,22 @@ version).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-31
+
+Built against `bynk` v1.5.0. The minimum `bynk` the extension needs is unchanged (v0.909.1). There was no 1.4.0 of the extension, so this release brings the changes of `bynk` v1.4.0 too.
+
 ### Fixed
 
 - **The subrequest hint gives the right limit for calls to agents.** On the free plan it said Workers allow 50 per request, whatever was called. Agents are Durable Objects, which have the higher limit of 1,000. A call to another context's service still has the limit of 50, and a capability's hint gives both numbers, since it may reach either. The paid plan's figure, 10,000, is the same for all of them. The hint also reads "a call sits" where it said "a call sit".
 - **The subrequest hint no longer counts calls that make no request.** A loop that only logs was marked. Calls to the toolchain's `Clock`, `Crypto`, `Locale`, `Logger`, `Random`, `Secrets` and `Version` stay inside the Worker and are left out. A project's own capability of the same name still counts.
+
+### Changed
+
+- **The pinned server is `bynk` v1.5.0.** With it:
+  - The editor understands agent timers, a new experimental feature: `on timer` handlers, scheduled with `self.timers`. They need `"bynk.agent.timers"` in `[unstable] allow` in `bynk.toml`.
+  - A new warning, `bynk.types.regex_needs_newer_node`, marks a regex pattern that Node 22 refuses, such as `(?i:…)`.
+  - `bynk.transition.may_violate` no longer warns about a move that a `let … else` rules out.
+  - In an agent handler, a parameter named like a `store` `Cell` now hides the cell, where the parameter was ignored. `bynk` v1.4.0 also refuses some cross-site sign-in requests that v1.3.0 let through. See [Upgrading](https://bynk-lang.org/reference/upgrading/) for both.
 
 ## [1.3.0] - 2026-12-29
 
