@@ -51,6 +51,8 @@
 //   renameContract     the rename middleware's shell (`renameContractShell.ts`): an ordinary rename is forwarded
 //                      to the server's edit with nothing loaded; one whose edit touches a line that could hold an
 //                      agent class or a field loads the body, which classifies it and may ask the user.
+//   faults             the `bynk.faults` view and the `bynk.faults.configured` context key (`faultsShell.ts`); the body
+//                      loads when the view opens or a command runs, and nothing is asked before that.
 //   productionWatch    the `bynk.production.watching` context key, and the Problems entries, the
 //                      code lens and the Production Errors tree (a contributed view and a provider),
 //                      which show an idle watch until the hub loads; the hub, its sessions, the
@@ -113,6 +115,8 @@ import type * as ProjectTree from "./projectTree";
 import { SourceClock } from "./sourceClock";
 import { registerProjectTreeShell, type ProjectTreeShell } from "./projectTreeShell";
 import type { ApprovalState } from "./approvalsShell";
+import type * as Faults from "./faults";
+import { type FaultsShell, registerFaultsShell } from "./faultsShell";
 import type * as Revert from "./revert";
 import type * as TailHub from "./tailHub";
 import { registerProductionProblems } from "./tailProblems";
@@ -434,6 +438,23 @@ export function lazyOpenapi(context: vscode.ExtensionContext): void {
     commands: LAZY_COMMANDS.openapi,
     register: (m) => m.registerOpenapi(context),
   });
+}
+
+/** The Faults view (bynk-lang/bynk#5771): the view and its context key are the shell's (`faultsShell.ts`); the body reads
+ *  the project's copy of Bynk Faults once the view is open. */
+export function lazyFaults(context: vscode.ExtensionContext): void {
+  let shell: FaultsShell | undefined;
+  const feature = lazyFeature<typeof Faults>(context, {
+    name: "faults",
+    label: "Faults",
+    commands: LAZY_COMMANDS.faults,
+    register: (m) => {
+      // Set before anything can trigger the load; a throw here is reported as a failed start.
+      if (!shell) throw new Error("Faults view shell not registered");
+      shell.bind(m.registerFaults(context, shell.view) as Parameters<FaultsShell["bind"]>[0]);
+    },
+  });
+  shell = registerFaultsShell(context, () => feature.ensureLoaded());
 }
 
 export function lazyRevert(context: vscode.ExtensionContext): void {

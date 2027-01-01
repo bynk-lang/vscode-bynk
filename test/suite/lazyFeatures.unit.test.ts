@@ -188,6 +188,7 @@ describe("the lazy features' stubs match their source (#326)", () => {
     edgeCases: ["src/edgeCases.ts"],
     // The command's id is a constant in the shell, which also holds the document provider.
     emittedOutput: ["src/emittedOutput.ts", "src/emittedOutputShell.ts"],
+    faults: ["src/faults.ts"],
     fileDecorations: ["src/fileDecorations.ts"],
     lmTools: ["src/lmTools.ts"],
     renameContract: ["src/renameContract.ts"],

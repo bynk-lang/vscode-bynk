@@ -51,6 +51,7 @@ export const lazyFeatures = [
   { name: "devServer", entry: "src/devServer.ts" },
   { name: "edgeCases", entry: "src/edgeCases.ts" },
   { name: "emittedOutput", entry: "src/emittedOutput.ts" },
+  { name: "faults", entry: "src/faults.ts" },
   { name: "fileDecorations", entry: "src/fileDecorations.ts" },
   { name: "lmTools", entry: "src/lmTools.ts" },
   { name: "livePanels", entry: "src/livePanelsBody.ts" },

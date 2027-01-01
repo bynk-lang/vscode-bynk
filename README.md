@@ -530,6 +530,24 @@ in the Problems panel, and a failing assertion links to its `.bynk` line.
   Review Pending npm Requirements…** shows each package, what asks for it and
   why, and approves one package at a time; **Approve all** asks you to confirm.
 
+#### Faults (experimental)
+
+[Bynk Faults](https://github.com/bynk-lang/faults) collects the faults of your deployed Workers. Say where your copy is, in `bynk.toml`:
+
+```toml
+[faults]
+url = "https://faults.example.com"
+```
+
+A **Faults** view then appears in the Bynk sidebar, listing the open faults, latest first. Select one to open its `.bynk` line, or use its link button to open its page in Bynk Faults, where you can mark it as fixed. A note above each line with a fault says how often it happened and when, and opens the same page.
+
+- **Bynk: Set Faults Read Key…** keeps the read key in VS Code's secret storage, for that address only. `./deploy.sh <folder> --new-read-key` in Bynk Faults makes one. Without it, `BYNK_FAULTS_KEY` from the environment VS Code started in is used.
+- It reads with `bynk faults` when you open the view, when you refresh it, and when you come back to it after five minutes. Nothing runs before you open the view.
+- A fault's message isn't shown, because it can hold your users' data. Its page has it.
+- The line is from the deployed version, so it may have moved in your copy.
+
+It needs a `bynk` later than v1.5.1, and a Bynk Faults later than 0.1.0. A copy behind a sign-in page, such as Cloudflare Access, can't be read yet.
+
 #### Watching production
 
 **Bynk: Watch Production Errors…** runs `bynk tail --format json` for one or more of a project's deployed Workers and shows what it finds in four places while it runs (the sampled-trace overlay follows):

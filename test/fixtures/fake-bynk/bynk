@@ -803,6 +803,22 @@ if (args[0] === "--version") {
   if (state) fs.writeFileSync(state, JSON.stringify([...approved, ...names]));
   process.stderr.write(`fake bynk: approved ${names.join(", ")}\n`);
   process.exit(0);
+} else if (args[0] === "faults") {
+  // `bynk faults --url <url> --format json` (bynk-lang/bynk#5771): refuses any key but `read-key`, in the
+  // driver's words. `BYNK_FAKE_FAULTS=old` is a `bynk` from before the command.
+  if (process.env.BYNK_FAKE_FAULTS === "old") {
+    process.stderr.write("error: unrecognized subcommand 'faults'\n");
+    process.exit(2);
+  }
+  const url = args[args.indexOf("--url") + 1];
+  if (process.env.BYNK_FAULTS_KEY !== "read-key") {
+    process.stderr.write(
+      process.env.BYNK_FAULTS_KEY ? `bynk: error: ${url} refused the key in \`BYNK_FAULTS_KEY\`\n` : `bynk: error: set \`BYNK_FAULTS_KEY\` to the read key of ${url}\n`,
+    );
+    process.exit(1);
+  }
+  process.stdout.write(fs.readFileSync(require("path").join(__dirname, "..", "faults.json"), "utf8"));
+  process.exit(0);
 } else if (args[0] === "check") {
   // `bynk check . --format short`: a clean project, or under
   // `BYNK_FAKE_DEV=rebuilds` the error the failing rebuild reported.

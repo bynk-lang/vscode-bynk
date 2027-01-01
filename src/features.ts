@@ -40,6 +40,7 @@ import {
   lazyDoctor,
   lazyEdgeCases,
   lazyEmittedOutput,
+  lazyFaults,
   lazyFileDecorations,
   lazyLmTools,
   lazyModelDiff,
@@ -102,6 +103,7 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   // #2098: "Explain Diagnostic Code…" and the server's "Explain …" quick fix.
   ({ context, client }) => registerExplainView(context, client),
   // #2478: Explorer badges for each file's context, tints for failed tests and breaks.
+  ({ context }) => lazyFaults(context),
   ({ context }) => lazyFileDecorations(context),
   // #849: in-editor doc-comment rendering; client-side, works before the server is up.
   ({ context }) => registerInlineDocRendering(context),

@@ -1010,6 +1010,24 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.faults.refresh",
+        "title": "Refresh Faults",
+        "category": "Bynk",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "bynk.faults.setKey",
+        "title": "Set Faults Read Key…",
+        "category": "Bynk",
+        "icon": "$(key)"
+      },
+      {
+        "command": "bynk.faults.openPage",
+        "title": "Open in Bynk Faults",
+        "category": "Bynk",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "bynk.environments.refresh",
         "title": "Refresh Environments",
         "category": "Bynk",
@@ -1477,6 +1495,18 @@
         {
           "command": "bynk.environments.refresh",
           "when": "!isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.refresh",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.setKey",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.openPage",
+          "when": "false"
         }
       ],
       "testing/item/context": [
@@ -1634,6 +1664,16 @@
           "command": "bynk.environments.refresh",
           "when": "view == bynk.environments && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
+        },
+        {
+          "command": "bynk.faults.refresh",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace",
+          "group": "navigation@1"
+        },
+        {
+          "command": "bynk.faults.setKey",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -1756,6 +1796,11 @@
           "command": "bynk.environments.revert",
           "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem =~ /^bynkEnv(ironment|Context|Worker)$/",
           "group": "9_revert"
+        },
+        {
+          "command": "bynk.faults.openPage",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace && viewItem == bynkFault",
+          "group": "inline@1"
         }
       ]
     },
@@ -1792,6 +1837,12 @@
           "id": "bynk.environments",
           "name": "Environments",
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
+          "contextualTitle": "Bynk"
+        },
+        {
+          "id": "bynk.faults",
+          "name": "Faults",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         },
         {
@@ -2090,18 +2141,35 @@
         },
         "bynk.production.status": {
           "type": "string",
-          "enum": ["all", "error"],
+          "enum": [
+            "all",
+            "error"
+          ],
           "default": "all",
           "markdownDescription": "Which requests the stream keeps. `all` is no filter. `error` passes `--status error` to Wrangler, which reduces what leaves Cloudflare but filters by the request's outcome, so it can miss an exception a handler reported in a request that ended `ok`, and it hides sampled request traces. Applied at the next start."
         },
         "bynk.production.method": {
           "type": "array",
-          "items": { "type": "string", "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] },
+          "items": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ]
+          },
           "default": [],
           "markdownDescription": "HTTP methods to keep (`--method`); empty keeps all. Applied at the next start."
         },
         "bynk.production.samplingRate": {
-          "type": ["number", "null"],
+          "type": [
+            "number",
+            "null"
+          ],
           "default": null,
           "exclusiveMinimum": 0,
           "maximum": 1,
@@ -2109,7 +2177,10 @@
         },
         "bynk.production.messages": {
           "type": "string",
-          "enum": ["redacted", "hidden"],
+          "enum": [
+            "redacted",
+            "hidden"
+          ],
           "default": "redacted",
           "markdownDescription": "What is kept of an exception's message. `redacted` strips control characters, replaces email-shaped strings, long numbers, UUIDs and token-shaped runs, and truncates it, best effort: a message can carry anything the Worker wrote. `hidden` keeps no message text."
         },

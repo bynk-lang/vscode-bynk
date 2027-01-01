@@ -89,6 +89,8 @@ export const LAZY_COMMANDS = {
     "bynk.environments.showContractDiff",
     "bynk._environmentsSnapshot",
   ],
+  // The Faults view (bynk-lang/bynk#5771).
+  faults: ["bynk.faults.refresh", "bynk.faults.setKey", "bynk.faults.openPage", "bynk._faultsSnapshot"],
   revert: ["bynk.revert"],
   notebook: ["bynk.notebook.new", "bynk.notebook.insertHandlerCall", "bynk.notebook.chooseUnit", "bynk.notebook.promoteCell", "bynk.notebook.promoteNotebook"],
   testing: [

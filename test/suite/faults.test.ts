@@ -1,0 +1,101 @@
+// The Faults view (bynk-lang/bynk#5771) against the stand-in `bynk`: nothing runs before it is asked for, the
+// key goes to `bynk` in the environment for its own address only, and a fault's line gets its lens.
+
+import * as assert from "assert";
+import * as fs from "fs";
+import * as path from "path";
+
+import * as vscode from "vscode";
+
+import { useFakeBynk } from "./fakeBynk";
+
+interface Row {
+  kind: string;
+  label: string;
+  fault?: { id: number; url: string };
+}
+
+describe("Bynk Faults view", () => {
+  let dir: string;
+  let file: vscode.Uri;
+  let fake: Awaited<ReturnType<typeof useFakeBynk>>;
+  const win = vscode.window as unknown as Record<string, unknown>;
+  const originals: Record<string, unknown> = {};
+  let typed: string | undefined;
+  let warnings: string[] = [];
+
+  const manifest = (url: string) => `[project]\nname = "faulty"\n\n[paths]\ninclude = ["src"]\n\n[faults]\nurl = "${url}"\n`;
+  const rows = () => vscode.commands.executeCommand<Row[]>("bynk._faultsSnapshot");
+  const runs = () => fake.read().filter((e) => e.argv?.[0] === "faults");
+  const setKey = (key: string) => {
+    typed = key;
+    return vscode.commands.executeCommand("bynk.faults.setKey");
+  };
+
+  before(async function () {
+    if (process.platform === "win32") this.skip();
+    this.timeout(120_000);
+    await vscode.extensions.getExtension("bynk-lang.bynk-vscode")?.activate();
+    dir = fs.realpathSync(fs.mkdtempSync(path.join(path.resolve(__dirname, "../../../test/fixtures/workspace"), ".faults-")));
+    fs.mkdirSync(path.join(dir, "src", "shop"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
+    file = vscode.Uri.file(path.join(dir, "src", "shop", "api.bynk"));
+    fs.writeFileSync(file.fsPath, "commons shop.api\n\nfn total(a: Int) -> Int {\n  a * 2\n}\n");
+    fake = await useFakeBynk();
+    for (const k of ["showInputBox", "showWarningMessage"]) originals[k] = win[k];
+    win.showInputBox = async () => typed;
+    win.showWarningMessage = async (m: string) => (warnings.push(m), undefined);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+  });
+
+  after(async () => {
+    for (const [k, v] of Object.entries(originals)) win[k] = v;
+    delete process.env.BYNK_FAKE_FAULTS;
+    await fake?.restore();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("opening a file asks for nothing; the view asks once, and without a key offers to set it", async function () {
+    this.timeout(60_000);
+    assert.deepStrictEqual(runs(), []);
+    const shown = await rows();
+    assert.deepStrictEqual(shown.map((r) => r.kind), ["trouble", "setKey"]);
+    await rows();
+    assert.deepStrictEqual(runs().map((e) => e.argv), [["faults", "--url", "https://faults.example.com", "--format", "json"]]);
+  });
+
+  it("with the key, lists the faults and puts a lens on the line", async function () {
+    this.timeout(60_000);
+    await setKey("read-key");
+    assert.deepStrictEqual((await rows()).map((r) => r.fault?.id), [12, 9, 7, undefined]);
+    assert.ok(!JSON.stringify(runs()).includes("read-key"), "the key is never an argument");
+    const lenses = (await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", file, 50)) ?? [];
+    const mine = lenses.filter((l) => l.command?.command === "bynk.faults.openPage");
+    assert.deepStrictEqual(mine.map((l) => l.range.start.line), [2]);
+  });
+
+  it("doesn't open a page that isn't on the project's copy", async () => {
+    warnings = [];
+    await vscode.commands.executeCommand("bynk.faults.openPage", (await rows())[1]);
+    assert.strictEqual(warnings.length, 1);
+  });
+
+  it("doesn't send the key to another address, should `bynk.toml` change", async function () {
+    this.timeout(60_000);
+    fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://other.example.com"));
+    await vscode.commands.executeCommand("bynk.faults.refresh");
+    assert.match((await rows())[0].label, /set `BYNK_FAULTS_KEY` to the read key of https:\/\/other/);
+    fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
+  });
+
+  it("says to update a `bynk` without the command, and an empty key forgets the stored one", async function () {
+    this.timeout(60_000);
+    process.env.BYNK_FAKE_FAULTS = "old";
+    await vscode.commands.executeCommand("bynk.faults.refresh");
+    assert.match((await rows())[0].label, /after 1\.5\.1/);
+    delete process.env.BYNK_FAKE_FAULTS;
+    await setKey("");
+    assert.deepStrictEqual((await rows()).map((r) => r.kind), ["trouble", "setKey"]);
+  });
+});

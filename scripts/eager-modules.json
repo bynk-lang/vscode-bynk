@@ -171,6 +171,10 @@
     "kib": 8,
     "reason": "activation entry (`activate`)"
   },
+  "src/faultsShell.ts": {
+    "kib": 1,
+    "reason": "the bynk.faults view, its provider and the `bynk.faults.configured` context key (bynk-lang/bynk#5771)"
+  },
   "src/features.ts": {
     "kib": 1,
     "reason": "feature table and registration (shell 2)"
