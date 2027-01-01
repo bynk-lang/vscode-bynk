@@ -36,8 +36,9 @@ export interface FaultList {
 }
 
 /** The `[faults] url` of a `bynk.toml`, without a trailing slash, when it is one `bynk` accepts: `https` and a
- *  host, or `http` for this machine. The read key is kept and sent for this address only. */
-export function faultsUrl(toml: string): string | undefined {
+ *  host, or `http` for this machine; `null` when it is one `bynk` refuses. The read key is kept and sent for this
+ *  address only. */
+export function faultsUrl(toml: string): string | null | undefined {
   let inTable = false;
   for (const raw of toml.split(/\r?\n/)) {
     const line = raw.trim();
@@ -48,7 +49,7 @@ export function faultsUrl(toml: string): string | undefined {
     const m = inTable ? /^url\s*=\s*(?:"([^"\\]*)"|'([^']*)')\s*(#.*)?$/.exec(line) : null;
     if (!m) continue;
     const url = (m[1] ?? m[2]).replace(/\/$/, "");
-    return /^(https:\/\/[A-Za-z0-9.:-]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(url) ? url : undefined;
+    return /^(https:\/\/[A-Za-z0-9.:-]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(url) ? url : null;
   }
   return undefined;
 }

@@ -94,6 +94,27 @@ describe("Bynk Faults view", () => {
     fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
   });
 
+  it("doesn't show another project's faults in place of an address it refuses", async function () {
+    this.timeout(60_000);
+    fs.mkdirSync(path.join(dir, "other"));
+    fs.writeFileSync(path.join(dir, "other", "bynk.toml"), manifest("https://faults.example.com"));
+    fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("http://faults.example.com"));
+    await vscode.commands.executeCommand("bynk.faults.refresh");
+    assert.match((await rows())[0].label, /must be `https:\/\/`/);
+    fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
+    fs.rmSync(path.join(dir, "other"), { recursive: true });
+  });
+
+  it("reads with a new key, though a read with the old one is under way", async function () {
+    this.timeout(60_000);
+    const before = runs().length;
+    const slow = setKey("slow-key");
+    while (runs().length === before) await new Promise((r) => setTimeout(r, 50));
+    await setKey("read-key");
+    await slow;
+    assert.strictEqual((await rows())[0].fault?.id, 12);
+  });
+
   it("says to update a `bynk` without the command, and an empty key forgets the stored one", async function () {
     this.timeout(60_000);
     process.env.BYNK_FAKE_FAULTS = "old";

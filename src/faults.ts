@@ -32,20 +32,22 @@ interface Project {
 
 const secretName = (url: string): string => `bynk.faults.key:${url}`;
 
-async function projectAt(root: vscode.Uri | undefined): Promise<Project | undefined> {
+/** The project at `root` when it names its Bynk Faults; `null` when the address it gives is refused. */
+async function projectAt(root: vscode.Uri | undefined): Promise<Project | null | undefined> {
   if (!root) return undefined;
   try {
     const url = faultsUrl(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "bynk.toml"))));
-    return url === undefined ? undefined : { root, url };
+    return typeof url === "string" ? { root, url } : url;
   } catch {
     return undefined;
   }
 }
 
-/** The project the user is in when it names its Bynk Faults, else the first in the workspace that does. */
+/** The project the user is in when it names its Bynk Faults, else the first in the workspace that does. One
+ *  whose own address is refused gets no other project's faults in their place. */
 async function faultsProject(): Promise<Project | undefined> {
   const active = await projectAt(await activeProjectRoot(true));
-  if (active) return active;
+  if (active !== undefined) return active ?? undefined;
   const manifests = await vscode.workspace.findFiles("**/bynk.toml", "**/{node_modules,.bynk}/**");
   for (const uri of manifests.sort((a, b) => a.path.localeCompare(b.path))) {
     const project = uri.scheme === "file" ? await projectAt(vscode.Uri.joinPath(uri, "..")) : undefined;
@@ -54,7 +56,7 @@ async function faultsProject(): Promise<Project | undefined> {
   return undefined;
 }
 
-class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvider {
+export class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvider {
   private readonly changed = new vscode.EventEmitter<FaultNode | undefined>();
   private readonly lensesChanged = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
@@ -190,7 +192,7 @@ class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvi
   async setKey(): Promise<void> {
     const project = await faultsProject();
     if (!project) {
-      void vscode.window.showInformationMessage("Bynk: no `bynk.toml` here says where its Bynk Faults is. Add `[faults]` with a `url`.");
+      void vscode.window.showInformationMessage("Bynk: no `bynk.toml` here says where its Bynk Faults is. Add `[faults]` with a `url` that starts with `https://`.");
       return;
     }
     const key = await vscode.window.showInputBox({
@@ -202,6 +204,8 @@ class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvi
     if (key === undefined) return;
     if (key.trim() === "") await this.secrets.delete(secretName(project.url));
     else await this.secrets.store(secretName(project.url), key.trim());
+    // A read under way began with the key before this one.
+    await this.reading;
     await this.refresh();
   }
 
@@ -211,7 +215,7 @@ class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvi
   }
 }
 
-export function registerFaults(context: vscode.ExtensionContext, view: vscode.TreeView<FaultNode>): vscode.TreeDataProvider<FaultNode> & { onDidChangeTreeData: vscode.Event<FaultNode | undefined> } {
+export function registerFaults(context: vscode.ExtensionContext, view: vscode.TreeView<FaultNode>): Faults {
   const faults = new Faults(context.secrets, view);
   context.subscriptions.push(
     faults,

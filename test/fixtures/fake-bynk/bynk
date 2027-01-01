@@ -811,6 +811,8 @@ if (args[0] === "--version") {
     process.exit(2);
   }
   const url = args[args.indexOf("--url") + 1];
+  // `slow-key` is refused too, a second later.
+  if (process.env.BYNK_FAULTS_KEY === "slow-key") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
   if (process.env.BYNK_FAULTS_KEY !== "read-key") {
     process.stderr.write(
       process.env.BYNK_FAULTS_KEY ? `bynk: error: ${url} refused the key in \`BYNK_FAULTS_KEY\`\n` : `bynk: error: set \`BYNK_FAULTS_KEY\` to the read key of ${url}\n`,

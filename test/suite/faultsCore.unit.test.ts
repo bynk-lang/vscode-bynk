@@ -23,7 +23,7 @@ describe("faultsUrl", () => {
 
   it("refuses what `bynk` refuses, because the key is sent there", () => {
     for (const url of ["http://faults.example.com", "https://faults.example.com/x", "https://a@b.example.com", "https://", "http://localhost.example.com", "file:///x"]) {
-      assert.strictEqual(faultsUrl(`[faults]\nurl = "${url}"\n`), undefined, url);
+      assert.strictEqual(faultsUrl(`[faults]\nurl = "${url}"\n`), null, url);
     }
   });
 });

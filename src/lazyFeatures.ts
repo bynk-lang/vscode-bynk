@@ -451,7 +451,7 @@ export function lazyFaults(context: vscode.ExtensionContext): void {
     register: (m) => {
       // Set before anything can trigger the load; a throw here is reported as a failed start.
       if (!shell) throw new Error("Faults view shell not registered");
-      shell.bind(m.registerFaults(context, shell.view) as Parameters<FaultsShell["bind"]>[0]);
+      shell.bind(m.registerFaults(context, shell.view));
     },
   });
   shell = registerFaultsShell(context, () => feature.ensureLoaded());
