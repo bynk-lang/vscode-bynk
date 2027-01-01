@@ -89,6 +89,10 @@ describe("a Faults link and a Faults failure", () => {
       text: "https://f.example.com refused the key in `BYNK_FAULTS_KEY`",
       key: true,
     });
+    assert.deepStrictEqual(failureText("bynk: error: set `BYNK_FAULTS_KEY` to the read key of https://f.example.com; `./deploy.sh` makes one"), {
+      text: "No read key yet for https://f.example.com",
+      key: true,
+    });
     assert.strictEqual(failureText("bynk: error: could not reach https://f.example.com: timeout").key, false);
     assert.match(failureText("").text, /said nothing/);
   });

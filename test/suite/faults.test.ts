@@ -85,7 +85,7 @@ describe("Bynk Faults view", () => {
     this.timeout(60_000);
     fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://other.example.com"));
     await vscode.commands.executeCommand("bynk.faults.refresh");
-    assert.match((await rows())[0].label, /set `BYNK_FAULTS_KEY` to the read key of https:\/\/other/);
+    assert.match((await rows())[0].label, /No read key yet for https:\/\/other\.example\.com$/);
     fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
   });
 
