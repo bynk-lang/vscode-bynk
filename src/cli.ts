@@ -86,12 +86,14 @@ export function runBynk(
   /** Text written to the child's stdin (then closed): `--sources-stdin`'s
    *  unsaved buffers. Without it stdin is ignored. */
   stdin?: string,
+  /** Added to the child's environment. */
+  env?: Record<string, string>,
 ): Promise<BynkResult> {
   return new Promise((resolve, reject) => {
     const command = bynkPath();
     let child: ChildProcess;
     try {
-      child = spawnBynk(args, cwd, { stdin: stdin === undefined ? "ignore" : "pipe" });
+      child = spawnBynk(args, cwd, { stdin: stdin === undefined ? "ignore" : "pipe", env });
     } catch (e) {
       reject(new BynkNotFoundError(command, e));
       return;
@@ -144,9 +146,9 @@ export async function bynkVersionOutput(cwd: string): Promise<string | undefined
 export function spawnBynk(
   args: string[],
   cwd: string,
-  opts: { stdin?: "ignore" | "pipe"; output?: OutputSink } = {},
+  opts: { stdin?: "ignore" | "pipe"; output?: OutputSink; env?: Record<string, string> } = {},
 ): ChildProcess {
-  return spawnTree(bynkPath(), args, { cwd, env: bynkEnv(), ...opts });
+  return spawnTree(bynkPath(), args, { cwd, ...opts, env: { ...bynkEnv(), ...opts.env } });
 }
 
 /** Stop a `spawnBynk` child and its process tree. */

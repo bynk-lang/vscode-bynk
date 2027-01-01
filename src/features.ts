@@ -40,6 +40,7 @@ import {
   lazyDoctor,
   lazyEdgeCases,
   lazyEmittedOutput,
+  lazyFaults,
   lazyFileDecorations,
   lazyLmTools,
   lazyModelDiff,
@@ -101,6 +102,8 @@ export const FEATURES: readonly ((env: FeatureEnv) => void)[] = [
   ({ context, viewRefresh }) => lazyEmittedOutput(context, viewRefresh),
   // #2098: "Explain Diagnostic Code…" and the server's "Explain …" quick fix.
   ({ context, client }) => registerExplainView(context, client),
+  // bynk-lang/bynk#5771: the open faults of the project's deployed Workers, and a lens on each line with one.
+  ({ context }) => lazyFaults(context),
   // #2478: Explorer badges for each file's context, tints for failed tests and breaks.
   ({ context }) => lazyFileDecorations(context),
   // #849: in-editor doc-comment rendering; client-side, works before the server is up.

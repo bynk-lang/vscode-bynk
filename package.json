@@ -1010,6 +1010,24 @@
         "category": "Bynk"
       },
       {
+        "command": "bynk.faults.refresh",
+        "title": "Refresh Faults",
+        "category": "Bynk",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "bynk.faults.setKey",
+        "title": "Set Faults Read Key…",
+        "category": "Bynk",
+        "icon": "$(key)"
+      },
+      {
+        "command": "bynk.faults.openPage",
+        "title": "Open in Bynk Faults",
+        "category": "Bynk",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "bynk.environments.refresh",
         "title": "Refresh Environments",
         "category": "Bynk",
@@ -1477,6 +1495,18 @@
         {
           "command": "bynk.environments.refresh",
           "when": "!isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.refresh",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.setKey",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace"
+        },
+        {
+          "command": "bynk.faults.openPage",
+          "when": "false"
         }
       ],
       "testing/item/context": [
@@ -1634,6 +1664,16 @@
           "command": "bynk.environments.refresh",
           "when": "view == bynk.environments && !isWeb && !virtualWorkspace",
           "group": "navigation@1"
+        },
+        {
+          "command": "bynk.faults.refresh",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace",
+          "group": "navigation@1"
+        },
+        {
+          "command": "bynk.faults.setKey",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -1756,6 +1796,11 @@
           "command": "bynk.environments.revert",
           "when": "view == bynk.environments && !isWeb && !virtualWorkspace && viewItem =~ /^bynkEnv(ironment|Context|Worker)$/",
           "group": "9_revert"
+        },
+        {
+          "command": "bynk.faults.openPage",
+          "when": "view == bynk.faults && !isWeb && !virtualWorkspace && viewItem == bynkFault",
+          "group": "inline@1"
         }
       ]
     },
@@ -1792,6 +1837,12 @@
           "id": "bynk.environments",
           "name": "Environments",
           "when": "bynk.hasProject && !isWeb && !virtualWorkspace",
+          "contextualTitle": "Bynk"
+        },
+        {
+          "id": "bynk.faults",
+          "name": "Faults",
+          "when": "bynk.faults.configured && !isWeb && !virtualWorkspace",
           "contextualTitle": "Bynk"
         },
         {

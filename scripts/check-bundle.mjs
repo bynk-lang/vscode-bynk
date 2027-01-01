@@ -94,6 +94,7 @@ const DESKTOP_BUDGETS = {
   "features/doctor.js": 10 * 1024, // target: stay under it; 8.6 KiB measured, 9 Dec 2026
   "features/edgeCases.js": 22 * 1024, // target: stay under it; 20.7 KiB measured, 9 Dec 2026
   "features/emittedOutput.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 9 Dec 2026
+  "features/faults.js": 10 * 1024, // target: stay under it; 8.7 KiB measured, 1 Jan 2027
   "features/fileDecorations.js": 9 * 1024, // target: stay under it; 8.5 KiB measured, 9 Dec 2026
   "features/livePanels.js": 20 * 1024, // target: stay under it; 18.9 KiB measured, 9 Dec 2026
   "features/lmArchitecture.js": 4 * 1024, // target: stay under it; 3.3 KiB measured, 9 Dec 2026

@@ -12,6 +12,10 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Faults, a view of what has gone wrong in your deployed Workers** (experimental). When `bynk.toml` has a `[faults] url`, the Bynk sidebar lists the open faults in your copy of [Bynk Faults](https://github.com/bynk-lang/faults). A fault opens its `.bynk` line, and a note above that line says how often it happened and when. Set the read key with **Bynk: Set Faults Read Key…**. It needs a `bynk` later than v1.5.1 and a Bynk Faults later than 0.1.0.
+
 ## [1.5.0] - 2026-12-31
 
 Built against `bynk` v1.5.0. The minimum `bynk` the extension needs is unchanged (v0.909.1). There was no 1.4.0 of the extension, so this release brings the changes of `bynk` v1.4.0 too.
