@@ -2165,7 +2165,10 @@
           "markdownDescription": "What is kept of an exception's message. `redacted` strips control characters, replaces email-shaped strings, long numbers, UUIDs and token-shaped runs, and truncates it, best effort: a message can carry anything the Worker wrote. `hidden` keeps no message text."
         },
         "bynk.dev.basePort": {
-          "type": ["number", "null"],
+          "type": [
+            "number",
+            "null"
+          ],
           "default": null,
           "minimum": 1,
           "maximum": 65535,
