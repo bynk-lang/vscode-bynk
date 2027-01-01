@@ -541,7 +541,7 @@ url = "https://faults.example.com"
 
 A **Faults** view then appears in the Bynk sidebar, listing the open faults, latest first. Select one to open its `.bynk` line, or use its link button to open its page in Bynk Faults, where you can mark it as fixed. A note above each line with a fault says how often it happened and when, and opens the same page.
 
-- **Bynk: Set Faults Read Key…** keeps the read key in VS Code's secret storage, for that address only. `./deploy.sh <folder> --new-read-key` in Bynk Faults makes one. Without it, `BYNK_FAULTS_KEY` from the environment VS Code started in is used.
+- **Bynk: Set Faults Read Key…** keeps the read key in VS Code's secret storage, for that address only. `./deploy.sh <folder> --new-read-key` in Bynk Faults makes one. Nothing is read until you set it: `BYNK_FAULTS_KEY` from your environment isn't used here, because a project you open could name any address.
 - It reads with `bynk faults` when you open the view, when you refresh it, and when you come back to it after five minutes. Nothing runs before you open the view.
 - A fault's message isn't shown, because it can hold your users' data. Its page has it.
 - The line is from the deployed version, so it may have moved in your copy.

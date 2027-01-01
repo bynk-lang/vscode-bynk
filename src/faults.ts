@@ -5,7 +5,7 @@
 //   Nothing polls, and opening a file never asks.
 // - The read key is in VS Code's secret storage, under the address it was given for, and goes to `bynk`
 //   in the environment. The address is passed as `--url`, so a `bynk.toml` that changes its address can't
-//   have the key sent there: a new address asks for its own key.
+//   have the key sent there: a new address asks for its own key, and nothing runs without one.
 // - No Problems entries: every extension and the language model tools can read those (as for the production
 //   watch, docs/design/production-observability.md, 4.2).
 
@@ -22,6 +22,8 @@ import { registerLocalCommand } from "./virtualWorkspace";
 const KEY_VARIABLE = "BYNK_FAULTS_KEY";
 /** How long an answer is fresh when the view is shown again. */
 const FRESH_MS = 5 * 60_000;
+/** Longer than the command's own limit of 20 seconds, so that its message is the one shown. */
+const TIMEOUT_MS = 30_000;
 
 interface Project {
   root: vscode.Uri;
@@ -91,21 +93,33 @@ class Faults implements vscode.TreeDataProvider<FaultNode>, vscode.CodeLensProvi
   private async read(): Promise<void> {
     this.list = undefined;
     this.problem = undefined;
-    this.project = await faultsProject();
-    if (!this.project) {
-      this.problem = { text: "`[faults] url` in `bynk.toml` must be `https://` and a host", key: false };
-      return;
-    }
-    const { root, url } = this.project;
-    const key = await this.secrets.get(secretName(url));
+    const timeout = new vscode.CancellationTokenSource();
+    const timer = setTimeout(() => timeout.cancel(), TIMEOUT_MS);
     try {
+      this.project = await faultsProject();
+      if (!this.project) {
+        this.problem = { text: "`[faults] url` in `bynk.toml` must be `https://` and a host", key: false };
+        return;
+      }
+      const { root, url } = this.project;
+      const key = await this.secrets.get(secretName(url));
+      // Only a key given for this address: without one nothing runs, so a `BYNK_FAULTS_KEY` in VS Code's own
+      // environment can't go to whatever address a cloned `bynk.toml` names.
+      if (key === undefined) {
+        this.problem = { text: `No read key yet for ${url}`, key: true };
+        return;
+      }
       const run = await vscode.window.withProgress({ location: { viewId: "bynk.faults" } }, () =>
-        runBynk(["faults", "--url", url, "--format", "json"], root.fsPath, undefined, undefined, key === undefined ? undefined : { [KEY_VARIABLE]: key }),
+        runBynk(["faults", "--url", url, "--format", "json"], root.fsPath, timeout.token, undefined, { [KEY_VARIABLE]: key }),
       );
-      if (run.code === 0) this.list = parseFaults(run.stdout);
+      if (timeout.token.isCancellationRequested) this.problem = { text: `No answer from ${url} in ${TIMEOUT_MS / 1000} seconds`, key: false };
+      else if (run.code === 0) this.list = parseFaults(run.stdout);
       else this.problem = failureText(run.stderr);
     } catch (e) {
       this.problem = { text: e instanceof Error ? e.message : String(e), key: false };
+    } finally {
+      clearTimeout(timer);
+      timeout.dispose();
     }
   }
 

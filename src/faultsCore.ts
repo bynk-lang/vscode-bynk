@@ -179,9 +179,7 @@ export function failureText(stderr: string): { text: string; key: boolean } {
   if (/unrecognized subcommand/.test(stderr)) {
     return { text: "This `bynk` has no `faults` command: it came after 1.5.1. Update the toolchain.", key: false };
   }
-  // The command's own advice is for a terminal; the view keeps a key itself.
-  const unset = /^bynk: error: set `BYNK_FAULTS_KEY` to the read key of ([^\s;]+)/.exec(stderr);
-  if (unset) return { text: `No read key yet for ${clean(unset[1])}`, key: true };
   const text = clean(stderr.replace(/^bynk: error: /, "").trim()) || "`bynk faults` failed and said nothing";
-  return { text, key: /BYNK_FAULTS_KEY/.test(stderr) };
+  // The variable is this extension's business, not the reader's.
+  return { text: text.replace(/the key in `BYNK_FAULTS_KEY`/, "the read key"), key: /BYNK_FAULTS_KEY/.test(stderr) };
 }

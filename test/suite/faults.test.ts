@@ -56,19 +56,22 @@ describe("Bynk Faults view", () => {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("opening a file asks for nothing; the view asks once, and without a key offers to set it", async function () {
+  it("without a key for the address nothing runs, whatever the environment holds, and the view offers to set one", async function () {
     this.timeout(60_000);
     assert.deepStrictEqual(runs(), []);
+    process.env.BYNK_FAULTS_KEY = "read-key";
+    await vscode.commands.executeCommand("bynk.faults.refresh");
     const shown = await rows();
+    delete process.env.BYNK_FAULTS_KEY;
     assert.deepStrictEqual(shown.map((r) => r.kind), ["trouble", "setKey"]);
-    await rows();
-    assert.deepStrictEqual(runs().map((e) => e.argv), [["faults", "--url", "https://faults.example.com", "--format", "json"]]);
+    assert.deepStrictEqual(runs(), [], "nothing runs without a key for this address");
   });
 
   it("with the key, lists the faults and puts a lens on the line", async function () {
     this.timeout(60_000);
     await setKey("read-key");
     assert.deepStrictEqual((await rows()).map((r) => r.fault?.id), [12, 9, 7, undefined]);
+    assert.deepStrictEqual(runs().map((e) => e.argv), [["faults", "--url", "https://faults.example.com", "--format", "json"]]);
     assert.ok(!JSON.stringify(runs()).includes("read-key"), "the key is never an argument");
     const lenses = (await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider", file, 50)) ?? [];
     const mine = lenses.filter((l) => l.command?.command === "bynk.faults.openPage");
@@ -84,7 +87,9 @@ describe("Bynk Faults view", () => {
   it("doesn't send the key to another address, should `bynk.toml` change", async function () {
     this.timeout(60_000);
     fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://other.example.com"));
+    const before = runs().length;
     await vscode.commands.executeCommand("bynk.faults.refresh");
+    assert.strictEqual(runs().length, before);
     assert.match((await rows())[0].label, /No read key yet for https:\/\/other\.example\.com$/);
     fs.writeFileSync(path.join(dir, "bynk.toml"), manifest("https://faults.example.com"));
   });
