@@ -1,8 +1,9 @@
 # Changelog
 
-The extension's versions follow the Bynk toolchain's: `0.436.0` is the first
-extension release built against `bynk` v0.436.0, and a fix to the extension alone
-is the next patch (`0.436.1`). The pinned server is `bynkServerVersion` in
+The extension has version numbers of its own. They matched the Bynk toolchain's up
+to 1.7.0, but a release that changes only the extension also takes a new number,
+so the two can differ. Each section names the `bynk` it was built against, which
+is `bynkServerVersion` in
 `package.json`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 A change goes under **Unreleased** in the pull request that makes it. When a
@@ -11,6 +12,10 @@ version is tagged, rename that heading to the version and date, and add a fresh
 version).
 
 ## [Unreleased]
+
+## [1.8.0] - 2027-01-02
+
+Built against `bynk` v1.7.0, as 1.7.0 was: this release changes only the extension. The minimum `bynk` the extension needs is unchanged (v0.909.1), apart from the Faults view, which needs v1.6.0.
 
 ### Added
 
