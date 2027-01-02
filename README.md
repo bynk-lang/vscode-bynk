@@ -546,7 +546,7 @@ A **Faults** view then appears in the Bynk sidebar, listing the open faults, lat
 - A fault's message isn't shown, because it can hold your users' data. Its page has it.
 - The line is from the deployed version, so it may have moved in your copy.
 
-It needs a `bynk` later than v1.5.1, and a Bynk Faults later than 0.1.0. A copy behind a sign-in page, such as Cloudflare Access, can't be read yet.
+It needs `bynk` v1.6.0 or later, and Bynk Faults 0.2.0 or later. A copy behind a sign-in page, such as Cloudflare Access, can't be read yet.
 
 #### Watching production
 
