@@ -12,6 +12,11 @@ version).
 
 ## [Unreleased]
 
+### Added
+
+- **Compare Model shows what handlers do differently.** **Bynk: Compare Model with…** lists each handler whose sequence diagram differs between the two revisions, with the calls it gained and lost. Opening one draws its diagram before and after, with added, removed and changed steps marked. Until now, a handler whose body changed but whose wire contract did not was missing from the page.
+- **Compare Model shows changed stored fields**: each agent's `store` fields added, removed, or stored in another shape.
+
 ## [1.7.0] - 2027-01-02
 
 Built against `bynk` v1.7.0. The minimum `bynk` the extension needs is unchanged (v0.909.1), apart from the Faults view, which needs v1.6.0. There was no 1.6.0 of the extension, so this release brings the changes of `bynk` v1.5.1 and v1.6.0 too.

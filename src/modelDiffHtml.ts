@@ -37,8 +37,14 @@ const CSS = `
   .diagram path.diff-removed { stroke: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39) !important; stroke-dasharray: 4 3; opacity: 0.7; }
   .diagram .label.diff-removed { text-decoration: line-through; }
   #root svg, .diagram svg { max-width: 100%; }
+  details.seq .diagram svg { max-width: none; }
   h3 { font-size: 0.95em; margin: 1em 0 0.2em; }
   .warning { border-left: 3px solid var(--vscode-editorWarning-foreground); padding: 2px 8px; }
+  details.seq { border-bottom: 1px solid var(--vscode-panel-border); padding: 3px 8px; }
+  details.seq summary { cursor: pointer; }
+  details.seq code { margin-right: 0.8em; }
+  details.seq button { margin: 0.4em 0.4em 0 0; padding: 2px 10px; cursor: pointer; font: inherit; border: 1px solid var(--vscode-button-border, var(--vscode-panel-border)); color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+  details.seq button[aria-pressed="true"] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
   .compatible { color: var(--vscode-testing-iconPassed, var(--vscode-descriptionForeground)); }
 `;
 
@@ -50,6 +56,14 @@ function row(e: DiffEntry): string {
   const verdict = e.verdict ? ` <span class="${e.verdict}">${e.verdict}</span>` : "";
   const detail = e.detail ? escapeHtml(e.detail) : "";
   return `<tr${attrs}><td class="sign">${SIGN[e.change]}</td><td class="element">${escapeHtml(e.element)}</td><td class="name">${escapeHtml(e.name)}</td><td>${detail}${verdict}</td></tr>`;
+}
+
+/** A handler whose sequence diagram differs: its row, which opens to the diagram
+ *  before and after, drawn by the page from `graphs.sequences[i]`. */
+function sequenceRow(e: DiffEntry, i: number): string {
+  const loc = e.loc;
+  const source = loc ? `<button type="button" data-uri="${escapeHtml(loc.uri)}" data-range="${escapeHtml(JSON.stringify(loc.range))}">Open source</button>` : "";
+  return `<details class="seq" data-sequence="${i}"><summary><code>${escapeHtml(e.name)}</code>${escapeHtml(e.detail ?? "")}</summary><button type="button" data-side="before" aria-pressed="false">Before</button><button type="button" data-side="after" aria-pressed="true">After</button>${source}<div class="diagram"></div></details>`;
 }
 
 export interface ModelDiffPage {
@@ -112,7 +126,9 @@ export function renderModelDiffHtml(diff: ModelDiff, page: ModelDiffPage): strin
         ? `<p class="muted">Not compared: ${escapeHtml(s.unavailable)}.</p>`
         : s.entries.length === 0
           ? `<p class="muted">No differences.</p>`
-          : `<table>${s.entries.map(row).join("")}</table>`;
+          : s.id === "sequences" && page.scriptUri && page.graphs?.sequences
+            ? s.entries.map(sequenceRow).join("")
+            : `<table>${s.entries.map(row).join("")}</table>`;
       const note = s.note ? `<p class="muted note">${escapeHtml(s.note)}</p>` : "";
       return `<section id="${s.id}"><h2>${escapeHtml(s.title)} (${s.unavailable ? "n/a" : s.entries.length})</h2>${note}${body}</section>`;
     })

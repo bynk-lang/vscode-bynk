@@ -105,6 +105,12 @@ export const DIAGRAM_CSS = `
 .bynk-diagram .bynk-diff-removed { opacity: 0.6; }
 .bynk-diagram .bynk-diff-removed > .bynk-snode-box,
 .bynk-diagram .bynk-diff-removed .bynk-sedge-line { stroke: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); stroke-width: 2; stroke-dasharray: 4 3; }
+.bynk-diagram .bynk-diff-added .bynk-msg-line, .bynk-diagram .bynk-diff-added .bynk-note-box { stroke: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); stroke-width: 2.5; }
+.bynk-diagram .bynk-diff-added .bynk-label, .bynk-diagram .bynk-guard.bynk-diff-added { fill: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); }
+.bynk-diagram .bynk-diff-changed .bynk-msg-line, .bynk-diagram .bynk-diff-changed .bynk-note-box { stroke: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); stroke-width: 2.5; }
+.bynk-diagram .bynk-diff-changed .bynk-label, .bynk-diagram .bynk-guard.bynk-diff-changed { fill: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); }
+.bynk-diagram .bynk-diff-removed .bynk-msg-line, .bynk-diagram .bynk-diff-removed .bynk-note-box { stroke: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); stroke-width: 2.5; }
+.bynk-diagram .bynk-diff-removed .bynk-label, .bynk-diagram .bynk-guard.bynk-diff-removed { fill: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
 .bynk-cov-bar { margin: 0.4em 0; font-size: 0.95em; }
 .bynk-cov-bar .bynk-cov-count { color: var(--vscode-descriptionForeground); }
 .bynk-cov-bar p { margin: 0.2em 0; color: var(--vscode-descriptionForeground); font-size: 0.9em; }

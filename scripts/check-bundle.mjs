@@ -78,7 +78,7 @@ const DESKTOP_BUDGETS = {
   "sendRequest.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 9 Dec 2026
   "state.js": 18 * 1024, // target: stay under it; 16.8 KiB measured, 9 Dec 2026
   "timing.js": 22 * 1024, // target: stay under it; 20.2 KiB measured, 9 Dec 2026
-  "webview.js": 38 * 1024, // target: stay under it; 35.2 KiB measured, 9 Dec 2026
+  "webview.js": 23 * 1024, // target: stay under it; 21.1 KiB measured, 2 Jan 2027
   "wireContract.js": 10 * 1024, // target: stay under it; 9.5 KiB measured, 9 Dec 2026
   "runtime-diagram.js": 92 * 1024, // target: stay under it; 87.1 KiB measured, 2 Jan 2027 (#441)
   "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 9 Dec 2026

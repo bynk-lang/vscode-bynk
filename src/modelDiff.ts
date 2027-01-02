@@ -7,7 +7,7 @@
 // project from the file's nearest `bynk.toml`, and reads the rest of the tree
 // from disk; the tree need not be a workspace folder), and the same custom
 // requests the live views use (`bynk/architectureModel`, `bynk/contractDiff`,
-// `bynk/agentStateModel`) are sent for it. The working-tree side goes through
+// `bynk/agentStateModel`, `bynk/sequenceModel`, `bynk/agentShape`) are sent for it. The working-tree side goes through
 // the live views' own requests. The two models are diffed client-side
 // (`modelDiffCore.ts`). The worktree is removed afterwards. The page lists the
 // differences and, through `modelDiffGraphCore.ts` and `webview/model-diff.ts`,
@@ -51,6 +51,7 @@ import { scratchProblems, SCRATCH_PREFIX } from "./modelDiffScratchCore";
 import { buildGraphs } from "./modelDiffGraphCore";
 import { renderModelDiffHtml } from "./modelDiffHtml";
 import { handlerSymbols, type SymbolLike } from "./refreshScheduler";
+import { type HandlerSequence, readStoredFields, sequenceKey, type StoredFields } from "./sequenceDiffCore";
 import { wireHandlerKey, type WireHandler } from "./wireDiffCore";
 import { activeProjectRoot, projectRootFor } from "./projectRoots";
 import type { ViewRefresh } from "./viewRefresh";
@@ -59,6 +60,7 @@ import { runtimeUrlsFor } from "./webviewRuntimesCore";
 import type { ArchModel } from "./webview/architectureTypes";
 import type { CdModel } from "./webview/contractDiffTypes";
 import type { AgentStateModel } from "./webview/stateTypes";
+import type { SequenceModel } from "./webview/types";
 import type { WcModel } from "./webview/wireContractTypes";
 
 const execGit: Git = {
@@ -117,27 +119,34 @@ function allBynkFiles(dir: string): string[] {
   return out;
 }
 
-/** Read each handler's wire contract (#154), given a way to list a file's
- *  handlers. A handler the server has no wire contract for (an agent's, say)
- *  is left out. */
-async function wireContracts(
+/** Read what each handler is to its callers and what it does: its wire contract
+ *  (#154) and its sequence model, given a way to list a file's handlers. A handler
+ *  the server has no wire contract for (an agent's, say) has only the second. */
+async function handlerModels(
   client: LanguageClient,
+  arch: ArchModel,
   files: string[],
   symbolsOf: (file: string) => Promise<SymbolLike[]>,
-): Promise<Record<string, WireHandler>> {
-  const out: Record<string, WireHandler> = {};
+): Promise<Required<Pick<ModelSnapshot, "wire" | "sequences">>> {
+  const wire: Record<string, WireHandler> = {};
+  const sequences: Record<string, HandlerSequence> = {};
   for (const file of files) {
     const uri = vscode.Uri.file(file).toString();
     const handlers = handlerSymbols(await symbolsOf(file));
     for (const h of handlers) {
-      const params = { textDocument: { uri }, position: h.symbol.selectionRange.start };
+      const range = h.symbol.selectionRange;
+      const params = { textDocument: { uri }, position: range.start };
       // The revision's first round is committed by now (its architecture model
       // was answered), so a null is a handler with no wire contract.
-      const model = await client.sendRequest<WcModel | null>("bynk/wireContract", params);
-      if (model) out[wireHandlerKey(model, h.symbol.name)] = { model, uri };
+      const [contract, sequence] = await Promise.all([
+        client.sendRequest<WcModel | null>("bynk/wireContract", params),
+        client.sendRequest<SequenceModel | null>("bynk/sequenceModel", params),
+      ]);
+      if (contract) wire[wireHandlerKey(contract, h.symbol.name)] = { model: contract, uri };
+      if (sequence) sequences[sequenceKey(arch, uri, h.owner, h.symbol.name, sequence)] = { model: sequence, loc: { uri, range } };
     }
   }
-  return out;
+  return { wire, sequences };
 }
 
 /** A project of a scratch checkout, open in the language server: one of its
@@ -170,12 +179,12 @@ async function treeBasics(client: LanguageClient, tree: OpenTree): Promise<Pick<
   return { architecture, contracts };
 }
 
-/** Each handler's wire contract in an open tree: its other files are opened in
- *  the server for the length of the read. */
-async function treeWire(client: LanguageClient, tree: OpenTree): Promise<Record<string, WireHandler>> {
+/** Each handler's models in an open tree: its other files are opened in the
+ *  server for the length of the read. */
+async function treeHandlers(client: LanguageClient, tree: OpenTree, arch: ArchModel): ReturnType<typeof handlerModels> {
   const opened: string[] = [];
   try {
-    return await wireContracts(client, tree.files, async (f) => {
+    return await handlerModels(client, arch, tree.files, async (f) => {
       const fileUri = vscode.Uri.file(f).toString();
       if (fileUri !== tree.uri) {
         await client.sendNotification("textDocument/didOpen", {
@@ -209,8 +218,8 @@ async function snapshotOfTree(
     // Agent state is per agent: the ones both revisions have, asked while the
     // revision's file is still open in the server.
     const agents =
-      architecture && live ? await agentModels(client, sharedAgents(architecture, live), "before") : {};
-    return { architecture, contracts, agents, wire: architecture ? await treeWire(client, tree) : undefined };
+      architecture && live ? await agentModels(client, sharedAgents(architecture, live), "before") : { agents: {} };
+    return { architecture, contracts, ...agents, ...(architecture ? await treeHandlers(client, tree, architecture) : {}) };
   } finally {
     await closeTree(client, tree);
   }
@@ -228,10 +237,10 @@ async function snapshotsOfTwoTrees(
     if (!bt || !at) return { before: EMPTY, after: EMPTY };
     const [bb, ab] = [await treeBasics(client, bt), await treeBasics(client, at)];
     const pairs = bb.architecture && ab.architecture ? sharedAgents(bb.architecture, ab.architecture) : [];
-    const before: ModelSnapshot = { ...bb, agents: await agentModels(client, pairs, "before") };
-    const after: ModelSnapshot = { ...ab, agents: await agentModels(client, pairs, "after") };
-    if (bb.architecture) before.wire = await treeWire(client, bt);
-    if (ab.architecture) after.wire = await treeWire(client, at);
+    const before: ModelSnapshot = { ...bb, ...(await agentModels(client, pairs, "before")) };
+    const after: ModelSnapshot = { ...ab, ...(await agentModels(client, pairs, "after")) };
+    if (bb.architecture) Object.assign(before, await treeHandlers(client, bt, bb.architecture));
+    if (ab.architecture) Object.assign(after, await treeHandlers(client, at, ab.architecture));
     return { before, after };
   } finally {
     if (bt) await closeTree(client, bt);
@@ -243,17 +252,24 @@ async function agentModels(
   client: LanguageClient,
   pairs: ReturnType<typeof sharedAgents>,
   side: "before" | "after",
-): Promise<Record<string, AgentStateModel>> {
-  const out: Record<string, AgentStateModel> = {};
+): Promise<Required<Pick<ModelSnapshot, "agents" | "stored">>> {
+  const agents: Record<string, AgentStateModel> = {};
+  const stored: Record<string, StoredFields> = {};
+  // An older server does not answer `bynk/agentShape`: no stored field is compared.
+  const experimental = client.initializeResult?.capabilities.experimental as { agentShape?: unknown } | undefined;
+  const shapes = experimental?.agentShape === true;
   for (const p of pairs) {
     const loc = p[side];
     const model = await client.sendRequest<AgentStateModel | null>("bynk/agentStateModel", {
       textDocument: { uri: loc.uri },
       position: loc.range.start,
     });
-    if (model) out[p.key] = model;
+    if (model) agents[p.key] = model;
+    const textDocument = { uri: loc.uri };
+    const fields = shapes ? readStoredFields(await client.sendRequest<unknown>("bynk/agentShape", { textDocument, agent: p.key })) : undefined;
+    if (fields) stored[p.key] = fields;
   }
-  return out;
+  return { agents, stored };
 }
 
 /** One side of a comparison: a revision git resolves to a commit, with how to
@@ -420,7 +436,7 @@ export function registerModelDiff(
           ]);
           const after: ModelSnapshot = { architecture, contracts, agents: {} };
           if (architecture) {
-            after.wire = await wireContracts(client, allBynkFiles(root.fsPath), async (f) => {
+            const handlers = await handlerModels(client, architecture, allBynkFiles(root.fsPath), async (f) => {
               const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(f));
               const syms = await vscode.commands.executeCommand<vscode.DocumentSymbol[] | undefined>(
                 "vscode.executeDocumentSymbolProvider",
@@ -428,6 +444,7 @@ export function registerModelDiff(
               );
               return (syms ?? []).filter((x) => "selectionRange" in x) as SymbolLike[];
             });
+            Object.assign(after, handlers);
           }
           const before = await withRevisionTree(
             execGit,
@@ -439,7 +456,7 @@ export function registerModelDiff(
             async ({ projectDir }) => {
               const snap = await snapshotOfTree(client, projectDir, architecture);
               if (snap.architecture && architecture) {
-                after.agents = await agentModels(client, sharedAgents(snap.architecture, architecture), "after");
+                Object.assign(after, await agentModels(client, sharedAgents(snap.architecture, architecture), "after"));
               }
               const found = scratchProblems.take(projectDir);
               if (found.length > 0) warnings.push(dependencyWarning(from.label, found));
