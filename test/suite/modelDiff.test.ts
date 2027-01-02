@@ -197,7 +197,7 @@ async function diffAgainst(file: string, rev: string): Promise<ModelDiff> {
 }
 
 describe("compare model: agent invariants (#154)", () => {
-  const AGENT = (rule: string) => `
+  const AGENT = (rule: string, extra = { field: "", call: "" }) => `
 type OrderStatus = enum { Pending, Placed, Paid }
 
 agent Order {
@@ -205,10 +205,13 @@ agent Order {
 
   store status: Cell[OrderStatus] = Pending
   store paymentRef: Cell[Option[String]] = None
+  ${extra.field}
 
   ${rule}
 
-  on call place() -> Effect[()] {
+  on call place() -> Effect[()] given Logger {
+    let _ <- Logger.info("placed")
+    ${extra.call}
     status := Placed
   }
 }
@@ -223,7 +226,10 @@ agent Order {
     repo = twoCommitRepo(
       "bynk-md-rules-",
       HEAD + AGENT("invariant paid_has_ref: status is Paid implies paymentRef.isSome()"),
-      HEAD + AGENT("transition paid_is_terminal: old.status is Paid implies new.status is Paid"),
+      HEAD + AGENT("transition paid_is_terminal: old.status is Paid implies new.status is Paid", {
+        field: "store seen: Set[String]",
+        call: 'let _ <- Logger.warn("slow")',
+      }),
     );
   });
 
@@ -244,6 +250,17 @@ agent Order {
       "added transition rule md.Order: paid_is_terminal",
       "removed invariant md.Order: paid_has_ref",
     ]);
+  });
+
+  it("reports the stored field added and the call the handler gained", async function () {
+    this.timeout(120_000);
+    const diff = (await diffAgainst(repo.file, repo.first)) as ModelDiff & { graphs: DiffGraphs };
+    const stored = diff.sections.find((s) => s.id === "agents")!.entries.filter((e) => e.element === "stored field");
+    assert.deepStrictEqual(stored.map((e) => `${e.change} ${e.name}`), ["added md.Order: seen"]);
+    const handlers = diff.sections.find((s) => s.id === "sequences")!.entries;
+    assert.deepStrictEqual(handlers.map((e) => [e.name, e.detail]), [["md.Order: call place", "+Logger.warn"]]);
+    assert.ok(handlers[0].loc?.uri.endsWith("/md.bynk"), "its row opens the working tree's source");
+    assert.strictEqual(diff.graphs.sequences?.length, 1, "the page is given both diagrams");
   });
 });
 

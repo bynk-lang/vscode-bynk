@@ -144,13 +144,20 @@ export function calleesOf(diagram: SequenceDiagram): Map<string, { uri: string; 
   return out;
 }
 
+export interface RenderOptions {
+  measure: TextMeasurer;
+  fontFamily: string;
+  overrides?: ReadonlyMap<string, boolean>;
+}
+
 /** Lay out and draw `model`, with `overrides` (fragment id → folded) applied
  *  over the default folds. */
-export function renderSequence(
-  model: SequenceModel,
-  opts: { measure: TextMeasurer; fontFamily: string; overrides?: ReadonlyMap<string, boolean>; fullLabels?: boolean },
-): SequenceRender {
-  const diagram = toSequenceDiagram(model, { fullLabels: opts.fullLabels === true });
+export function renderSequence(model: SequenceModel, opts: RenderOptions & { fullLabels?: boolean }): SequenceRender {
+  return renderDiagram(toSequenceDiagram(model, { fullLabels: opts.fullLabels === true }), opts);
+}
+
+/** `renderSequence`, for a diagram already made from its model. */
+export function renderDiagram(diagram: SequenceDiagram, opts: RenderOptions): SequenceRender {
   const folded = foldedSet(diagram, opts.overrides ?? new Map());
   const scene = layoutSequence(diagram, opts.measure, { folded });
   const entry = diagram.lifelines.find((l) => l.kind === "entry");

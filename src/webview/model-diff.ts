@@ -16,6 +16,7 @@
 import { initTabOrder, wireInteraction } from "../diagram/interact";
 import { canvasMeasurer, type TextMeasurer } from "../diagram/measure";
 import { toArchitectureDiagram } from "../diagram/structure/architecture";
+import { renderSequenceDiff } from "../diagram/sequence/diff";
 import { drawStructure } from "../diagram/structure/draw";
 import type { StructDiagram } from "../diagram/structure/ir";
 import { layoutStructure, type StructLayoutOptions } from "../diagram/structure/layout";
@@ -25,7 +26,7 @@ import { ensureDiagramStyles } from "../diagram/style";
 import type { ArchLoc, ArchModel } from "./architectureTypes";
 import type { ArchMarks } from "./diffMarks";
 import type { StateMachine } from "./stateTypes";
-import type { Range, RevealMessage } from "./types";
+import type { Range, RevealMessage, SequenceModel } from "./types";
 import type { VsCodeApi } from "./live";
 
 declare function acquireVsCodeApi(): VsCodeApi;
@@ -34,6 +35,7 @@ interface Graphs {
   linked?: boolean;
   architecture: { model: ArchModel; marks: ArchMarks } | null;
   agents: Array<{ key: string; uri: string; machines: StateMachine[] }>;
+  sequences?: Array<{ uri: string; before: SequenceModel; after: SequenceModel }>;
 }
 
 const vscodeApi = acquireVsCodeApi();
@@ -118,6 +120,44 @@ async function drawMachine(root: HTMLElement, uri: string, machine: StateMachine
   await drawInto(holder, diagram, `States of ${machine.field}, compared`, { direction: "DOWN" });
 }
 
+/** A changed handler's diagrams, drawn when its row is first opened: a week of
+ *  work can change a hundred. Only the later one links to its source. */
+function wireSequence(row: HTMLDetailsElement, s: NonNullable<Graphs["sequences"]>[number]): void {
+  const holder = row.querySelector<HTMLElement>(".diagram");
+  if (!holder) return;
+  const folds = { before: new Map<string, boolean>(), after: new Map<string, boolean>() };
+  const locs = new Map<string, ArchLoc>();
+  let side: "before" | "after" = "after";
+  let folded = new Set<string>();
+  const draw = (): void => {
+    const font = fontFamily();
+    measurer ??= canvasMeasurer(font);
+    const r = renderSequenceDiff(s, side, { measure: measurer, fontFamily: font, overrides: folds[side] });
+    folded = r.folded;
+    locs.clear();
+    if (side === "after") for (const [id, range] of r.ranges) locs.set(id, { uri: range.uri ?? s.uri, range });
+    holder.replaceChildren(r.drawing.head, r.drawing.body);
+    for (const b of row.querySelectorAll<HTMLElement>("[data-side]")) b.setAttribute("aria-pressed", String(b.dataset.side === side));
+    initTabOrder(holder);
+  };
+  wireInteraction<ArchLoc>(holder, locs, {
+    reveal: (loc) => reveal(loc.uri, loc.range),
+    toggleFold: (id) => {
+      folds[side].set(id, !folded.has(id));
+      draw();
+    },
+  });
+  row.addEventListener("toggle", () => {
+    if (row.open && !holder.firstChild) draw();
+  });
+  for (const b of row.querySelectorAll<HTMLElement>("[data-side]")) {
+    b.addEventListener("click", () => {
+      side = b.dataset.side === "before" ? "before" : "after";
+      draw();
+    });
+  }
+}
+
 async function main(): Promise<void> {
   const graphs = ((window as unknown as { __BYNK_MODEL_DIFF__?: Graphs }).__BYNK_MODEL_DIFF__ ?? {
     architecture: null,
@@ -134,6 +174,10 @@ async function main(): Promise<void> {
     return;
   }
   ensureDiagramStyles(document);
+  for (const row of document.querySelectorAll<HTMLDetailsElement>("details[data-sequence]")) {
+    const pair = graphs.sequences?.[Number(row.dataset.sequence)];
+    if (pair) wireSequence(row, pair);
+  }
   if (arch && graphs.architecture) await drawArchitecture(arch, graphs.architecture);
   const states = document.getElementById("diff-states");
   if (states) {
@@ -149,9 +193,9 @@ async function main(): Promise<void> {
   }
 }
 
-// The tables' rows open their source in the working tree.
+// The tables' rows and the Open source buttons open their source in the working tree.
 document.addEventListener("click", (ev) => {
-  const row = (ev.target as Element | null)?.closest?.("tr[data-uri]") as HTMLElement | null;
+  const row = (ev.target as Element | null)?.closest?.("[data-uri]") as HTMLElement | null;
   if (!row?.dataset.uri || !row.dataset.range) return;
   reveal(row.dataset.uri, JSON.parse(row.dataset.range) as Range);
 });

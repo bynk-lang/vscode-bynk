@@ -14,6 +14,7 @@ import type { SymbolLike } from "./refreshScheduler";
 import type { ArchLoc, ArchModel } from "./webview/architectureTypes";
 import type { CdModel } from "./webview/contractDiffTypes";
 import type { AgentInvariant, AgentStateModel } from "./webview/stateTypes";
+import { diffSequences, diffStored, SEQUENCES_NOTE, type HandlerSequence, type StoredFields } from "./sequenceDiffCore";
 import { diffWire, WIRE_NOTE, type WireHandler } from "./wireDiffCore";
 
 // ---------------------------------------------------------------- git side
@@ -257,6 +258,12 @@ export interface ModelSnapshot {
   /** #154: each handler's wire contract, keyed by `wireHandlerKey`. Absent when
    *  the revision's handlers could not be read. */
   wire?: Record<string, WireHandler>;
+  /** Each handler's sequence model, keyed by `sequenceKey`. Absent when the
+   *  revision's handlers could not be read. */
+  sequences?: Record<string, HandlerSequence>;
+  /** Each agent's stored fields, keyed by `agentKey`; an agent the server gave
+   *  no shape for is left out. */
+  stored?: Record<string, StoredFields>;
 }
 
 export type ChangeKind = "added" | "removed" | "changed";
@@ -275,7 +282,7 @@ export interface DiffEntry {
   loc: ArchLoc | null;
 }
 
-export type SectionId = "architecture" | "contracts" | "wire" | "agents" | "capabilities";
+export type SectionId = "architecture" | "contracts" | "wire" | "sequences" | "agents" | "capabilities";
 
 export interface DiffSection {
   id: SectionId;
@@ -635,6 +642,14 @@ export function diffSnapshots(before: ModelSnapshot, after: ModelSnapshot): Mode
     () => diffWire(before.wire!, after.wire!),
   );
   wire.note = WIRE_NOTE;
+  const sequences = section(
+    "sequences",
+    "What handlers do",
+    !!before.sequences && !!after.sequences,
+    "the handlers' sequence diagrams of one of the revisions could not be read",
+    () => diffSequences(before.sequences!, after.sequences!).map((p) => p.entry),
+  );
+  sequences.note = SEQUENCES_NOTE;
   return {
     sections: [
       section("architecture", "Architecture", arch, archReason, () =>
@@ -642,13 +657,18 @@ export function diffSnapshots(before: ModelSnapshot, after: ModelSnapshot): Mode
       ),
       contracts,
       wire,
-      section("agents", "Agent states", arch, archReason, () => {
+      sequences,
+      section("agents", "Agents", arch, archReason, () => {
         const out: DiffEntry[] = [];
         const locs = new Map<string, ArchLoc>();
         for (const n of after.architecture!.nodes) for (const a of n.agents) locs.set(agentKey(n.name, a.name), a.loc);
         for (const [key, a] of Object.entries(after.agents)) {
           const b = before.agents[key];
           if (b) out.push(...diffAgentModel(key, b, a, locs.get(key) ?? null));
+        }
+        for (const [key, a] of Object.entries(after.stored ?? {})) {
+          const b = before.stored?.[key];
+          if (b) out.push(...diffStored(key, b, a, locs.get(key) ?? null));
         }
         return out;
       }),

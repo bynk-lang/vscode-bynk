@@ -8,9 +8,11 @@
 
 import type { ModelSnapshot } from "./modelDiffCore";
 import { sharedAgents, transitionKey } from "./modelDiffCore";
+import { diffSequences } from "./sequenceDiffCore";
 import type { ArchModel, ArchNode } from "./webview/architectureTypes";
 import { type ArchMarks, type DiffMark, edgeKey, type MemberKind, memberKey } from "./webview/diffMarks";
 import type { StateEdge, StateMachine } from "./webview/stateTypes";
+import type { SequenceModel } from "./webview/types";
 
 /** Elements of two keyed lists: those only in `after` are added, only in
  *  `before` removed (and kept, as ghosts), in both and unequal changed (the
@@ -150,6 +152,8 @@ export interface DiffGraphs {
   linked?: boolean;
   architecture: { model: ArchModel; marks: ArchMarks } | null;
   agents: AgentDiagram[];
+  /** Each handler whose sequence diagram differs, in the order of its rows. */
+  sequences?: Array<{ uri: string; before: SequenceModel; after: SequenceModel }>;
 }
 
 export function buildGraphs(before: ModelSnapshot, after: ModelSnapshot): DiffGraphs {
@@ -170,5 +174,10 @@ export function buildGraphs(before: ModelSnapshot, after: ModelSnapshot): DiffGr
       .filter((m): m is StateMachine => !!m && machineChanged(m));
     if (machines.length > 0) agents.push({ key, uri: uris.get(key) ?? "", machines });
   }
-  return { architecture, agents };
+  const sequences = diffSequences(before.sequences ?? {}, after.sequences ?? {}).map((p) => ({
+    uri: p.entry.loc?.uri ?? "",
+    before: p.before,
+    after: p.after,
+  }));
+  return { architecture, agents, sequences };
 }
