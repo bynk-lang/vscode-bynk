@@ -12,9 +12,22 @@ version).
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-02
+
+Built against `bynk` v1.7.0. The minimum `bynk` the extension needs is unchanged (v0.909.1), apart from the Faults view, which needs v1.6.0. There was no 1.6.0 of the extension, so this release brings the changes of `bynk` v1.5.1 and v1.6.0 too.
+
 ### Added
 
-- **Faults, a view of what has gone wrong in your deployed Workers** (experimental). When `bynk.toml` has a `[faults] url`, the Bynk sidebar lists the open faults in your copy of [Bynk Faults](https://github.com/bynk-lang/faults). A fault opens its `.bynk` line, and a note above that line says how often it happened and when. Set the read key with **Bynk: Set Faults Read Key…**. It needs a `bynk` later than v1.5.1 and a Bynk Faults later than 0.1.0.
+- **Faults, a view of what has gone wrong in your deployed Workers** (experimental). When `bynk.toml` has a `[faults] url`, the Bynk sidebar lists the open faults in your copy of [Bynk Faults](https://github.com/bynk-lang/faults). A fault opens its `.bynk` line, and a note above that line says how often it happened and when. Set the read key with **Bynk: Set Faults Read Key…**. It needs `bynk` v1.6.0 or later and Bynk Faults 0.2.0 or later.
+
+### Changed
+
+- **The pinned server is `bynk` v1.7.0.** With it:
+  - A regex pattern with a flag group inside it, such as `(?i:…)`, or with a group name used twice is now an error, `bynk.types.regex_needs_newer_node`. It was a warning. A history property that repeats a declared `transition` or `invariant` written with alternatives or a payload pattern is an error too. See [Upgrading](https://bynk-lang.org/reference/upgrading/) for both.
+  - A word or sign from TypeScript that Bynk writes another way, such as `return`, `const` or `===`, gets a note saying what to write instead. An `Ok(…)` around a value that should be plain is told to drop the `Ok`.
+  - The SQL of a commons function that takes its database as a parameter (`given Store: D1`, experimental) is checked against your migrations.
+  - `Events.emit` in a provider, which never built, is now an error.
+  - Find References and Rename cover a `store` cell read by a record shorthand.
 
 ## [1.5.0] - 2026-12-31
 
