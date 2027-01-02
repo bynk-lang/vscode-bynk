@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
+import { gzipSync } from "node:zlib";
 
 import type * as vscode from "vscode";
 
@@ -46,7 +47,7 @@ describe("managed toolchain cache", function () {
   });
 
   /** Serve `files` (asset name → bytes) plus a SHA256SUMS listing `sums`. */
-  function serve(files: Record<string, string>, sums: Record<string, string>): void {
+  function serve(files: Record<string, string | Uint8Array<ArrayBuffer>>, sums: Record<string, string>): void {
     globalThis.fetch = (async (url: string) => {
       const name = String(url).split("/").pop()!;
       const body =
@@ -94,6 +95,28 @@ describe("managed toolchain cache", function () {
     await assert.rejects(downloadToolchain(ctx, output), /checksum mismatch/);
     assert.strictEqual(fs.existsSync(cachedToolPath(ctx, VERSION, target!, "bynk")), false);
     assert.strictEqual(cachedToolchain(ctx), undefined);
+  });
+
+  it("takes the gzipped asset when the release has one, and caches the binary in it", async () => {
+    const ctx = fakeContext(dir);
+    const server = toolAssetName("bynk-lsp", target!);
+    const gz = new Uint8Array(gzipSync("server"));
+    // The plain asset is listed but not served: fetching it would fail.
+    serve({ [`${server}.gz`]: gz }, { [server]: sha("server"), [`${server}.gz`]: sha(Buffer.from(gz)) });
+    const lsp = await downloadServer(ctx, output);
+    assert.strictEqual(lsp, cachedToolPath(ctx, VERSION, target!, "bynk-lsp"));
+    assert.strictEqual(fs.readFileSync(lsp, "utf8"), "server");
+  });
+
+  it("caches nothing when the gzipped asset, or the binary in it, fails verification", async () => {
+    const ctx = fakeContext(dir);
+    const server = toolAssetName("bynk-lsp", target!);
+    const gz = new Uint8Array(gzipSync("tampered"));
+    serve({ [`${server}.gz`]: gz }, { [server]: sha("server"), [`${server}.gz`]: sha("another file") });
+    await assert.rejects(downloadServer(ctx, output), /checksum mismatch for .*\.gz:/);
+    serve({ [`${server}.gz`]: gz }, { [server]: sha("server"), [`${server}.gz`]: sha(Buffer.from(gz)) });
+    await assert.rejects(downloadServer(ctx, output), new RegExp(`checksum mismatch for ${server}:`));
+    assert.strictEqual(fs.existsSync(cachedToolPath(ctx, VERSION, target!, "bynk-lsp")), false);
   });
 
   it("fails on a release that predates the toolchain assets", async () => {

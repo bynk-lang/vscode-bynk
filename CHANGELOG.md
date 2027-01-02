@@ -13,6 +13,10 @@ version).
 
 ## [Unreleased]
 
+### Changed
+
+- **The language server and the `bynk` driver download compressed**, at about a third of the size, from a `bynk` release that publishes them that way. The checksum is verified on the download and on the binary inside it. An older release's files download as before.
+
 ## [1.8.0] - 2027-01-02
 
 Built against `bynk` v1.7.0, as 1.7.0 was: this release changes only the extension. The minimum `bynk` the extension needs is unchanged (v0.909.1), apart from the Faults view, which needs v1.6.0.
