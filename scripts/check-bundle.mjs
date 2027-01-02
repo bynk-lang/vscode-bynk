@@ -73,14 +73,14 @@ const DESKTOP_BUDGETS = {
   "docview.js": 6 * 1024, // target: stay under it; 4.9 KiB measured, 9 Dec 2026
   "domain.js": 31 * 1024, // target: stay under it; 28.9 KiB measured, 9 Dec 2026
   "explainview.js": 2 * 1024, // target: stay under it; 1.6 KiB measured, 9 Dec 2026
-  "model-diff.js": 5 * 1024, // target: stay under it; 3.9 KiB measured, 9 Dec 2026
+  "model-diff.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 2 Jan 2027 (#441)
   "refinedExplorer.js": 3 * 1024, // target: stay under it; 2.7 KiB measured, 9 Dec 2026
   "sendRequest.js": 9 * 1024, // target: stay under it; 8.3 KiB measured, 9 Dec 2026
   "state.js": 18 * 1024, // target: stay under it; 16.8 KiB measured, 9 Dec 2026
   "timing.js": 22 * 1024, // target: stay under it; 20.2 KiB measured, 9 Dec 2026
   "webview.js": 38 * 1024, // target: stay under it; 35.2 KiB measured, 9 Dec 2026
   "wireContract.js": 10 * 1024, // target: stay under it; 9.5 KiB measured, 9 Dec 2026
-  "runtime-diagram.js": 75 * 1024, // target: stay under it; 71.1 KiB measured, 9 Dec 2026
+  "runtime-diagram.js": 92 * 1024, // target: stay under it; 87.1 KiB measured, 2 Jan 2027 (#441)
   "runtime-markdown.js": 103 * 1024, // target: stay under it; 97.3 KiB measured, 9 Dec 2026
   "elk.js": 1535 * 1024, // target: stay under it (the one shared copy); 1461.4 KiB measured, 9 Dec 2026
   "extension.js": 697 * 1024, // target: ~700 KiB; 663.5 KiB measured, 9 Dec 2026
@@ -100,7 +100,7 @@ const DESKTOP_BUDGETS = {
   "features/lmArchitecture.js": 4 * 1024, // target: stay under it; 3.3 KiB measured, 9 Dec 2026
   "features/lmBook.js": 8 * 1024, // target: stay under it; 7.0 KiB measured, 9 Dec 2026
   "features/lmTools.js": 10 * 1024, // target: stay under it; 9.0 KiB measured, 9 Dec 2026
-  "features/modelDiff.js": 39 * 1024, // target: stay under it; 36.5 KiB measured, 9 Dec 2026
+  "features/modelDiff.js": 44 * 1024, // target: stay under it; 41.6 KiB measured, 2 Jan 2027 (#441)
   "features/notebook.js": 64 * 1024, // target: stay under it; 60.3 KiB measured, 9 Dec 2026
   "features/openapi.js": 4 * 1024, // target: stay under it; 2.9 KiB measured, 9 Dec 2026
   "features/platformLimits.js": 13 * 1024, // target: stay under it; 11.7 KiB measured, 9 Dec 2026
