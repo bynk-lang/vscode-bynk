@@ -9,9 +9,10 @@
 //      this version's GitHub Release, verify it against the release's
 //      SHA256SUMS, cache it, and use it.
 //
-// The download fetches the *raw* binary asset (`bynk-lsp-<target>[.exe]`), not
-// an archive, so the extension needs no tar/zip handling — just fetch + verify
-// + chmod.
+// The download fetches the single binary (`bynk-lsp-<target>[.exe]`), not an
+// archive, so the extension needs no tar/zip handling: just fetch + verify +
+// chmod. A release that publishes it gzipped as well (`….gz`, about a third of
+// the size) is fetched that way; an older one as it is.
 //
 // The same mechanism provisions the rest of the toolchain, the `bynk` driver,
 // so a user needs no `cargo install` to check, test, run and deploy. Since bynk
@@ -24,6 +25,8 @@ import * as path from "node:path";
 import * as fs from "node:fs";
 import * as cp from "node:child_process";
 import * as crypto from "node:crypto";
+import * as util from "node:util";
+import * as zlib from "node:zlib";
 
 import * as vscode from "vscode";
 
@@ -288,6 +291,22 @@ export function expectedSha(sumsText: string, basename: string): string | undefi
   return undefined;
 }
 
+/** The checksum SHA256SUMS lists for `asset`; throws when it lists none. */
+function requireSha(sums: string, asset: string): string {
+  const want = expectedSha(sums, asset);
+  if (!want) throw new Error(`SHA256SUMS has no entry for ${asset}`);
+  return want;
+}
+
+/** Throws unless `bytes` are what SHA256SUMS lists for `asset`. */
+function verifySha(sums: string, asset: string, bytes: Buffer): void {
+  const want = requireSha(sums, asset);
+  const got = crypto.createHash("sha256").update(bytes).digest("hex");
+  if (got !== want) throw new Error(`checksum mismatch for ${asset}: expected ${want}, got ${got}`);
+}
+
+const gunzip = util.promisify(zlib.gunzip) as (bytes: Buffer) => Promise<Buffer>;
+
 /** A download is abandoned when no bytes arrive for this long: a slow but
  *  healthy transfer keeps resetting it, a stalled one doesn't. */
 const STALL_TIMEOUT_MS = 60_000;
@@ -380,17 +399,17 @@ async function downloadTools(
         const verified: [Tool, Buffer][] = [];
         for (const tool of tools) {
           const asset = toolAssetName(tool, target);
-          const want = expectedSha(sums, asset);
-          if (!want) {
-            throw new Error(`SHA256SUMS has no entry for ${asset}`);
-          }
-          output.appendLine(`${log} fetching ${base}/${asset}`);
-          const bin = await fetchBuffer(`${base}/${asset}`, signal);
-          const got = crypto.createHash("sha256").update(bin).digest("hex");
-          if (got !== want) {
-            throw new Error(
-              `checksum mismatch for ${asset}: expected ${want}, got ${got}`,
-            );
+          const packed = `${asset}.gz`;
+          const fetched = expectedSha(sums, packed) ? packed : asset;
+          // The plain binary is checked as well as the file it came in, so both must be listed.
+          requireSha(sums, asset);
+          output.appendLine(`${log} fetching ${base}/${fetched}`);
+          const bytes = await fetchBuffer(`${base}/${fetched}`, signal);
+          verifySha(sums, fetched, bytes);
+          let bin = bytes;
+          if (fetched === packed) {
+            bin = await gunzip(bytes);
+            verifySha(sums, asset, bin);
           }
           verified.push([tool, bin]);
         }
